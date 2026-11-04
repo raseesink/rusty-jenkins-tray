@@ -26,6 +26,13 @@ fn step(path: &str, jobs: Vec<Value>) -> (String, u16, Value) {
 // Bounded accept/read deadlines make missing traversal requests fail, not hang.
 // @BASE@ is expanded only after binding the ephemeral loopback port.
 fn server(steps: Vec<(String, u16, Value)>) -> (String, JoinHandle<()>) {
+    server_with_auth(steps, None)
+}
+
+fn server_with_auth(
+    steps: Vec<(String, u16, Value)>,
+    expected_auth: Option<&'static str>,
+) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
@@ -54,6 +61,12 @@ fn server(steps: Vec<(String, u16, Value)>) -> (String, JoinHandle<()>) {
                 request.push(byte[0]);
             }
             let request = String::from_utf8(request).unwrap();
+            let authorization = request.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("authorization")
+                    .then_some(value.trim())
+            });
+            assert_eq!(authorization, expected_auth);
             let target = request.split_whitespace().nth(1).unwrap();
             let parsed = reqwest::Url::parse(&format!("http://fixture{target}")).unwrap();
             assert_eq!(parsed.path(), path);
@@ -298,5 +311,40 @@ fn walks_deep_hierarchy_without_losing_ancestors() {
     assert_eq!(jobs[0].path.len(), depth + 1);
     assert_eq!(jobs[0].path.first().unwrap(), "folder-0");
     assert_eq!(jobs[0].path.last().unwrap(), "leaf");
+    fixture.join().unwrap();
+}
+
+#[test]
+fn recursive_requests_retain_exact_token_authentication() {
+    let (base, fixture) = server_with_auth(
+        vec![
+            step("", vec![entry("folder", "job/folder/", Some(FOLDER), None)]),
+            step(
+                "job/folder/",
+                vec![entry("job", "job/folder/job/job/", None, Some("blue"))],
+            ),
+        ],
+        Some("Basic dXNlcjp0b2tlbg=="),
+    );
+    let api = JenkinsClient::new(
+        &base,
+        Some(("user".into(), "token".into())),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(api.discover(3).unwrap()[0].path, vec!["folder", "job"]);
+    fixture.join().unwrap();
+}
+
+#[test]
+fn exhausted_budget_stops_before_reading_another_container() {
+    let (base, fixture) = server(vec![step(
+        "",
+        vec![entry("folder", "job/folder/", Some(FOLDER), None)],
+    )]);
+    assert_eq!(
+        client(&base).discover(1),
+        Err(DiscoveryError::LimitExceeded)
+    );
     fixture.join().unwrap();
 }

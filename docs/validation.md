@@ -32,3 +32,4 @@
 - Fixed fixture portability: accepted sockets inherited nonblocking mode on macOS; explicitly restored blocking mode before applying the read deadline.
 - Formatting, Clippy with warnings denied, and strict OpenSpec validation pass. Local coverage: 393/393 regions, 18/18 functions, 230/230 lines (100% each), no project-source exclusions.
 - Live Jenkins, native desktop/tray integration and Windows runtime verification remain outstanding.
+- Review adds exact recursive authentication assertions and proof that the resource budget prevents an additional container request. 31 tests pass; coverage remains 393/393 regions, 18/18 functions, 230/230 lines. See `docs/reviews/recursive-job-discovery.md`.
