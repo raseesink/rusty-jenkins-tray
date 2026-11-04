@@ -1,15 +1,21 @@
+# Controller credentials Specification
+
 ## Purpose
 
 Persist Jenkins authentication in supported operating-system secure stores and supply credentials to monitoring without secret configuration files.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Native credential identity and persistence
-The production vault SHALL use macOS Keychain on macOS and Windows Credential Manager on Windows, without a plaintext or process-memory fallback. Username/token pairs SHALL be stored together under service `RustyJenkinsTray.credentials.v1` and the normalized controller directory URL as account. Save SHALL create or replace that controller's credentials. Different origins or context directories SHALL have independent entries. Relocation SHALL NOT implicitly copy credentials to a new endpoint.
+The production vault SHALL use macOS Keychain on macOS and Windows Credential Manager on Windows, without a plaintext or process-memory fallback. Username/token pairs SHALL be stored together under service `RustyJenkinsTray.credentials.v1`. The account SHALL be `controller:` followed by the lowercase hexadecimal SHA-256 digest of the normalized controller directory URL's UTF-8 bytes. Save SHALL create or replace that controller's credentials. Different origins or case-sensitive context directories SHALL have independent entries. Relocation SHALL NOT implicitly copy credentials to a new endpoint.
 
 #### Scenario: Normalized identity and replacement
 - **WHEN** credentials are saved for a controller URL and loaded through its equivalent normalized URL
 - **THEN** the same pair is returned, including after replacement and through a fresh vault instance on the same secure store
+
+#### Scenario: Case-insensitive native target matching
+- **WHEN** two controller context paths differ only by case and the secure store compares target names without case
+- **THEN** credentials remain independent and deleting one does not delete the other
 
 ### Requirement: Explicit absence and storage failures
 Load SHALL return absence only when the selected entry operation reports NoEntry. Delete SHALL succeed for an already-absent entry. Other entry-construction or secure-store failures SHALL return an unavailable error. Malformed, unsupported-version, unknown-field or invalid-credential payload bytes SHALL return a corruption error. Errors SHALL contain no raw backend error, username, token, payload or controller URL.

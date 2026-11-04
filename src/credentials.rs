@@ -4,6 +4,7 @@
 use crate::jenkins::{JenkinsClient, ReadError, directory_url};
 use keyring_core::{CredentialStore, Entry, Error};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{fmt, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
@@ -115,8 +116,17 @@ impl CredentialVault {
 
     fn entry(&self, controller: &str) -> Result<Entry, CredentialError> {
         let key = directory_url(controller).map_err(|_| CredentialError::InvalidUrl)?;
+        // Windows target names ignore case, but Jenkins context paths do not.
+        // A fixed-width lowercase digest preserves identity on both platforms
+        // without making URL length consume the native account-name limit.
+        let mut account = String::from("controller:");
+        let hex = b"0123456789abcdef";
+        for byte in Sha256::digest(key.as_str().as_bytes()) {
+            account.push(char::from(hex[usize::from(byte >> 4)]));
+            account.push(char::from(hex[usize::from(byte & 15)]));
+        }
         self.store
-            .build(SERVICE, key.as_str(), None)
+            .build(SERVICE, &account, None)
             .map_err(unavailable)
     }
 }

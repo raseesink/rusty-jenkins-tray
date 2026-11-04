@@ -26,6 +26,14 @@ fn error_once(entry: &Entry, error: Error) {
         .set_error(error);
 }
 
+fn only_entry(store: &mock::Store) -> Entry {
+    let mut entries = store
+        .search(&HashMap::from([("service", SERVICE)]))
+        .unwrap();
+    assert_eq!(entries.len(), 1);
+    entries.pop().unwrap()
+}
+
 struct FailedStore(fn() -> Error);
 impl CredentialStoreApi for FailedStore {
     fn vendor(&self) -> String {
@@ -41,6 +49,33 @@ impl CredentialStoreApi for FailedStore {
         _: Option<&HashMap<&str, &str>>,
     ) -> keyring_core::Result<Entry> {
         Err((self.0)())
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+// Windows Credential Manager target names are case-insensitive. Model that
+// storage behavior independently of the vault's identity encoding.
+struct CaseInsensitiveStore(Arc<mock::Store>);
+impl CredentialStoreApi for CaseInsensitiveStore {
+    fn vendor(&self) -> String {
+        "case-insensitive test store".into()
+    }
+    fn id(&self) -> String {
+        "case-insensitive".into()
+    }
+    fn build(
+        &self,
+        service: &str,
+        user: &str,
+        modifiers: Option<&HashMap<&str, &str>>,
+    ) -> keyring_core::Result<Entry> {
+        self.0.build(
+            &service.to_ascii_lowercase(),
+            &user.to_ascii_lowercase(),
+            modifiers,
+        )
     }
     fn as_any(&self) -> &dyn Any {
         self
@@ -162,9 +197,9 @@ fn entry_construction_failures_never_masquerade_as_absence() {
 fn backend_errors_are_redacted_and_do_not_silently_succeed() {
     let (store, vault) = injected();
     let url = "https://ci.example/";
-    let entry = store.build(SERVICE, url, None).unwrap();
     let pair = Credentials::new("user", "token").unwrap();
     vault.save(url, &pair).unwrap();
+    let entry = only_entry(&store);
     for error in [
         failed(),
         locked(),
@@ -193,7 +228,10 @@ fn backend_errors_are_redacted_and_do_not_silently_succeed() {
 fn corrupt_payloads_are_not_treated_as_anonymous_credentials() {
     let (store, vault) = injected();
     let url = "https://ci.example/";
-    let entry = store.build(SERVICE, url, None).unwrap();
+    vault
+        .save(url, &Credentials::new("initial", "token").unwrap())
+        .unwrap();
+    let entry = only_entry(&store);
     for raw in [
         b"not JSON".as_slice(),
         b"\xff",
@@ -270,5 +308,55 @@ fn clients_use_exact_saved_authentication_or_genuine_anonymous_access() {
             vault.client(&base, Duration::ZERO).err(),
             Some(ClientError::Client(ReadError::InvalidTimeout))
         );
+    }
+}
+
+#[test]
+fn path_case_remains_distinct_even_on_a_case_insensitive_secure_store() {
+    let backend = mock::Store::new().unwrap();
+    let vault = CredentialVault::with_store(Arc::new(CaseInsensitiveStore(backend)));
+    let upper = "https://ci.example/Team/";
+    let lower = "https://ci.example/team/";
+    vault
+        .save(
+            upper,
+            &Credentials::new("upper-user", "upper-token").unwrap(),
+        )
+        .unwrap();
+    assert!(vault.load(lower).unwrap().is_none());
+    vault
+        .save(
+            lower,
+            &Credentials::new("lower-user", "lower-token").unwrap(),
+        )
+        .unwrap();
+    assert_eq!(vault.load(upper).unwrap().unwrap().token(), "upper-token");
+    assert_eq!(vault.load(lower).unwrap().unwrap().token(), "lower-token");
+    vault.delete(lower).unwrap();
+    assert_eq!(vault.load(upper).unwrap().unwrap().username(), "upper-user");
+}
+
+#[test]
+fn native_account_format_is_stable_and_bounded_for_long_controller_urls() {
+    let (store, vault) = injected();
+    let pair = Credentials::new("user", "token").unwrap();
+    vault.save("https://CI.example:443/jenkins", &pair).unwrap();
+    let specifiers = only_entry(&store).get_specifiers().unwrap();
+    assert_eq!(
+        specifiers,
+        (
+            SERVICE.into(),
+            "controller:0362c6d21a868cc47b512c1fb009a95fdd05130d3a640f5b1bc925b444bd2d4a".into()
+        )
+    );
+    let long_url = format!("https://ci.example/{}/", "context".repeat(200));
+    vault.save(&long_url, &pair).unwrap();
+    assert_eq!(vault.load(&long_url).unwrap().unwrap().token(), "token");
+    for entry in store
+        .search(&HashMap::from([("service", SERVICE)]))
+        .unwrap()
+    {
+        let (_, account) = entry.get_specifiers().unwrap();
+        assert_eq!(account.len(), 75);
     }
 }

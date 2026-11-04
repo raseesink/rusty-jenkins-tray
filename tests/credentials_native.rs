@@ -50,4 +50,20 @@ fn disposable_native_credentials_survive_a_fresh_provider_and_are_deleted() {
     fresh.delete(&url).unwrap();
     assert!(vault.load(&url).unwrap().is_none());
     vault.delete(&url).unwrap();
+    let upper = url.replace("/jenkins/", "/Team/");
+    let lower = url.replace("/jenkins/", "/team/");
+    let _upper_cleanup = Cleanup(&vault, &upper);
+    let _lower_cleanup = Cleanup(&vault, &lower);
+    vault
+        .save(&upper, &Credentials::new("upper", "upper-token").unwrap())
+        .unwrap();
+    assert!(fresh.load(&lower).unwrap().is_none());
+    fresh
+        .save(&lower, &Credentials::new("lower", "lower-token").unwrap())
+        .unwrap();
+    assert_eq!(fresh.load(&upper).unwrap().unwrap().token(), "upper-token");
+    assert_eq!(vault.load(&lower).unwrap().unwrap().token(), "lower-token");
+    fresh.delete(&lower).unwrap();
+    assert_eq!(fresh.load(&upper).unwrap().unwrap().username(), "upper");
+    vault.delete(&upper).unwrap();
 }
