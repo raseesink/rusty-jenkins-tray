@@ -2,7 +2,7 @@
 
 Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray), targeting macOS and Windows.
 
-Currently a tested domain, tray-rendering, [Jenkins read-client](docs/jenkins-client.md), [persistent configuration](docs/configuration.md), [native credential](docs/credentials.md), and [background polling](docs/polling.md) library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
+Currently a tested domain, tray-rendering, [Jenkins read-client](docs/jenkins-client.md), [persistent configuration](docs/configuration.md), [native credential](docs/credentials.md), [background polling](docs/polling.md), and [notification policy](docs/notifications.md) library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
 
 Install Rust using rustup; `rust-toolchain.toml` selects the exact compiler and components. Then:
 

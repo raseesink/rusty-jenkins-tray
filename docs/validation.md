@@ -59,3 +59,11 @@
 - Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Local coverage: 1104/1104 regions, 77/77 functions, 695/695 lines (100% each), without project-source exclusions. Native worker code is included; branch coverage is not measured.
 - Blocking operations are cooperatively cancelled after returning; secure-store authorization cannot be forcibly interrupted. Native UI/tray, live Jenkins and Windows runtime verification remain outstanding.
 - Review adds distinct-controller authentication/result isolation and label/endpoint relocation checks. 67 default tests pass; coverage totals remain unchanged. See `docs/reviews/selected-job-polling.md`.
+
+## Build notification policy
+
+- TDD red: `cargo test --test build_notifications --offline` failed with E0432 for the missing notifications module before implementation.
+- Green: 75 default tests pass, including eight new policy tests. A complete four-by-four terminal transition matrix checks exact event kinds and owned identity. Multi-step histories verify starts/completions, silent startup, duplicate/lower-number suppression, missing/unknown details, stale/cancelled reports, fallback building metadata and muted-history advancement.
+- Acknowledgement tests verify build expiration, project persistence/clearing, independent activity, stale visibility/recovery, selection/controller isolation and real Poller report integration without raw snapshot mutation.
+- Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Coverage: 1357/1357 regions, 98/98 functions, 865/865 lines (100% each), no project-source exclusions. Branch coverage is not measured.
+- This validates portable policy. Native notifications/sounds and desktop controls, live Jenkins and Windows runtime verification remain outstanding.

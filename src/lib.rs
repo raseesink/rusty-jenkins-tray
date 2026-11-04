@@ -3,6 +3,7 @@
 pub mod config;
 pub mod credentials;
 pub mod jenkins;
+pub mod notifications;
 pub mod polling;
 pub mod tray;
 

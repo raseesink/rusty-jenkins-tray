@@ -1,0 +1,244 @@
+//! Session notification/acknowledgement policy. Call only with reports accepted
+//! for the current worker selection revision; native delivery belongs to the UI.
+
+use crate::{
+    BuildResult, BuildStatus, aggregate,
+    polling::{JobKey, JobView, PollReport},
+};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum NotificationKind {
+    Started,
+    Successful,
+    Regressed,
+    Fixed,
+    Improved,
+    StillFailing,
+    StillUnstable,
+    Aborted,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Notification {
+    pub key: JobKey,
+    pub path: Vec<String>,
+    pub build_number: u64,
+    pub result: BuildResult,
+    pub kind: NotificationKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NotificationSettings {
+    pub enabled: bool,
+    pub muted: BTreeSet<NotificationKind>,
+}
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            muted: BTreeSet::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct Completed {
+    number: u64,
+    result: BuildResult,
+}
+#[derive(Clone, Copy)]
+struct Observed {
+    build: Completed,
+    running: bool,
+}
+fn observed(view: &JobView) -> Option<Observed> {
+    if view.error.is_some() {
+        return None;
+    }
+    let snapshot = view.snapshot.as_ref()?;
+    let build = snapshot.last_build.as_ref()?;
+    Some(Observed {
+        build: Completed {
+            number: build.number,
+            result: BuildResult::from_jenkins(build.result.as_deref()),
+        },
+        running: build.building.unwrap_or_else(|| snapshot.status().building),
+    })
+}
+fn eligible(view: &JobView) -> Option<Completed> {
+    let current = observed(view)?;
+    (!current.running
+        && matches!(
+            current.build.result,
+            BuildResult::Failed | BuildResult::Unstable | BuildResult::Aborted
+        )
+        && current.build.result == view.status().result)
+        .then_some(current.build)
+}
+fn completion_kind(previous: Option<Completed>, current: BuildResult) -> Option<NotificationKind> {
+    use BuildResult as R;
+    use NotificationKind as K;
+    let previous = previous.map(|build| build.result);
+    match (previous, current) {
+        (Some(R::Failed), R::Failed) => Some(K::StillFailing),
+        (Some(R::Failed), R::Unstable) => Some(K::Improved),
+        (Some(R::Unstable), R::Unstable) => Some(K::StillUnstable),
+        (Some(R::Failed | R::Unstable), R::Successful) => Some(K::Fixed),
+        (_, R::Failed | R::Unstable) => Some(K::Regressed),
+        (_, R::Successful) => Some(K::Successful),
+        (_, R::Aborted) => Some(K::Aborted),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct History {
+    highest: Option<u64>,
+    completed: Option<Completed>,
+}
+impl History {
+    fn seed(current: Option<Observed>) -> Self {
+        let mut history = Self::default();
+        history.advance(current);
+        history
+    }
+    fn advance(&mut self, current: Option<Observed>) -> Option<NotificationKind> {
+        let current = current?;
+        let number = current.build.number;
+        if self.highest.is_some_and(|highest| number < highest) {
+            return None;
+        }
+        let new_number = self.highest != Some(number);
+        self.highest = Some(number);
+        if current.running {
+            return new_number.then_some(NotificationKind::Started);
+        }
+        if self.completed.is_some_and(|build| number <= build.number) {
+            return None;
+        }
+        let kind = completion_kind(self.completed, current.build.result)?;
+        self.completed = Some(current.build);
+        Some(kind)
+    }
+}
+
+#[derive(Default)]
+pub struct NotificationState {
+    views: BTreeMap<JobKey, JobView>,
+    history: BTreeMap<JobKey, History>,
+    build_acknowledgements: BTreeMap<JobKey, Completed>,
+    project_acknowledgements: BTreeSet<JobKey>,
+    cancelled: bool,
+}
+impl NotificationState {
+    pub fn observe(
+        &mut self,
+        report: &PollReport,
+        settings: &NotificationSettings,
+    ) -> Vec<Notification> {
+        self.views = report.jobs.clone();
+        self.cancelled = report.cancelled;
+        self.history.retain(|key, _| self.views.contains_key(key));
+        self.build_acknowledgements
+            .retain(|key, _| self.views.contains_key(key));
+        self.project_acknowledgements
+            .retain(|key| self.views.contains_key(key));
+        let mut notifications = Vec::new();
+        for (key, view) in &self.views {
+            if self.cancelled || view.error.is_some() {
+                continue;
+            }
+            let current = observed(view);
+            if current.is_some()
+                && self
+                    .build_acknowledgements
+                    .get(key)
+                    .is_some_and(|ack| eligible(view) != Some(*ack))
+            {
+                self.build_acknowledgements.remove(key);
+            }
+            let kind = match self.history.entry(key.clone()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(History::seed(current));
+                    None
+                }
+                Entry::Occupied(mut entry) => entry.get_mut().advance(current),
+            };
+            if let Some(kind) = kind
+                && settings.enabled
+                && !settings.muted.contains(&kind)
+                && !self.is_acknowledged(key)
+            {
+                // A history event always has an observed build.
+                let build = current.expect("history events require a build").build;
+                notifications.push(Notification {
+                    key: key.clone(),
+                    path: view.path.clone(),
+                    build_number: build.number,
+                    result: build.result,
+                    kind,
+                });
+            }
+        }
+        notifications
+    }
+    pub fn acknowledge_build(&mut self, key: &JobKey) -> bool {
+        if self.cancelled {
+            return false;
+        }
+        let Some(build) = self.views.get(key).and_then(eligible) else {
+            return false;
+        };
+        self.build_acknowledgements.insert(key.clone(), build);
+        true
+    }
+    pub fn clear_build_acknowledgement(&mut self, key: &JobKey) -> bool {
+        self.build_acknowledgements.remove(key).is_some()
+    }
+    pub fn set_project_acknowledged(&mut self, key: &JobKey, acknowledged: bool) -> bool {
+        if !self.views.contains_key(key) {
+            return false;
+        }
+        if acknowledged {
+            self.project_acknowledgements.insert(key.clone());
+        } else {
+            self.project_acknowledgements.remove(key);
+        }
+        true
+    }
+    pub fn is_acknowledged(&self, key: &JobKey) -> bool {
+        let Some(view) = self.views.get(key) else {
+            return false;
+        };
+        !self.cancelled
+            && view.error.is_none()
+            && (self.project_acknowledgements.contains(key)
+                || self
+                    .build_acknowledgements
+                    .get(key)
+                    .is_some_and(|ack| eligible(view) == Some(*ack)))
+    }
+    pub fn tray(&self) -> BuildStatus {
+        aggregate(self.views.iter().map(|(key, view)| {
+            let raw = view.status();
+            if self.cancelled {
+                return BuildStatus {
+                    result: raw.result.max(BuildResult::Indeterminate),
+                    building: false,
+                    stuck: false,
+                };
+            }
+            if self.is_acknowledged(key) {
+                let project = self.project_acknowledgements.contains(key);
+                BuildStatus {
+                    result: BuildResult::Successful,
+                    building: !project && raw.building,
+                    stuck: !project && raw.stuck,
+                }
+            } else {
+                raw
+            }
+        }))
+    }
+}
