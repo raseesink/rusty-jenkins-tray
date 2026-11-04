@@ -1,0 +1,256 @@
+//! Validated non-secret settings. ConfigStore is the single writer for its file.
+
+use crate::jenkins::{DiscoveredJob, JobEntry, directory_url, validated_resource};
+use atomicwrites::{AllowOverwrite, AtomicFile};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConfigError {
+    InvalidUrl,
+    DuplicateServer,
+    UnknownServer,
+    InvalidSelection,
+    InvalidDocument,
+    UnsupportedVersion,
+    Storage,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ServerSettings {
+    pub display_name: String,
+    /// Normalized relative job directory -> hierarchical name components.
+    pub selected: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Configuration {
+    servers: BTreeMap<String, ServerSettings>,
+}
+
+impl Configuration {
+    pub fn servers(&self) -> &BTreeMap<String, ServerSettings> {
+        &self.servers
+    }
+
+    pub fn add_server(&mut self, url: &str, display_name: &str) -> Result<String, ConfigError> {
+        let key = controller(url)?.to_string();
+        if self.servers.contains_key(&key) {
+            return Err(ConfigError::DuplicateServer);
+        }
+        self.servers.insert(
+            key.clone(),
+            ServerSettings {
+                display_name: display_name.into(),
+                selected: BTreeMap::new(),
+            },
+        );
+        Ok(key)
+    }
+
+    pub fn edit_server(
+        &mut self,
+        old_url: &str,
+        new_url: &str,
+        display_name: &str,
+    ) -> Result<String, ConfigError> {
+        let old = controller(old_url)?.to_string();
+        let new = controller(new_url)?.to_string();
+        let mut settings = self
+            .servers
+            .get(&old)
+            .cloned()
+            .ok_or(ConfigError::UnknownServer)?;
+        if old != new && self.servers.contains_key(&new) {
+            return Err(ConfigError::DuplicateServer);
+        }
+        settings.display_name = display_name.into();
+        self.servers.remove(&old);
+        self.servers.insert(new.clone(), settings);
+        Ok(new)
+    }
+
+    pub fn remove_server(&mut self, url: &str) -> Result<(), ConfigError> {
+        let key = controller(url)?;
+        self.servers
+            .remove(key.as_str())
+            .map(|_| ())
+            .ok_or(ConfigError::UnknownServer)
+    }
+
+    /// Select/unselect a batch atomically. Unmentioned jobs remain unchanged.
+    pub fn set_selected(
+        &mut self,
+        server: &str,
+        jobs: &[DiscoveredJob],
+        selected: bool,
+    ) -> Result<(), ConfigError> {
+        let base = controller(server)?;
+        let settings = self
+            .servers
+            .get_mut(base.as_str())
+            .ok_or(ConfigError::UnknownServer)?;
+        let mut staged = settings.selected.clone();
+        for job in jobs {
+            let url =
+                validated_resource(&base, &job.job.url).map_err(|_| ConfigError::InvalidUrl)?;
+            let relative = &url.path()[base.path().len()..];
+            if relative.is_empty() || job.path.is_empty() || job.path.iter().any(String::is_empty) {
+                return Err(ConfigError::InvalidSelection);
+            }
+            if selected {
+                staged.insert(relative.into(), job.path.clone());
+            } else {
+                staged.remove(relative);
+            }
+        }
+        settings.selected = staged;
+        Ok(())
+    }
+
+    pub fn clear_selected(&mut self, server: &str) -> Result<(), ConfigError> {
+        let base = controller(server)?;
+        self.servers
+            .get_mut(base.as_str())
+            .ok_or(ConfigError::UnknownServer)?
+            .selected
+            .clear();
+        Ok(())
+    }
+}
+
+/// Own one store per path. Mutations publish only after atomic persistence.
+pub struct ConfigStore {
+    path: PathBuf,
+    current: Configuration,
+}
+
+impl ConfigStore {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        Self::open_path(path.as_ref())
+    }
+
+    fn open_path(path: &Path) -> Result<Self, ConfigError> {
+        let path = path.to_owned();
+        let current = match fs::read(&path) {
+            Ok(bytes) => decode(&bytes)?,
+            Err(error) if error.kind() == ErrorKind::NotFound => Configuration::default(),
+            Err(_) => return Err(ConfigError::Storage),
+        };
+        Ok(Self { path, current })
+    }
+
+    pub fn config(&self) -> &Configuration {
+        &self.current
+    }
+
+    pub fn update<T>(
+        &mut self,
+        change: impl FnOnce(&mut Configuration) -> Result<T, ConfigError>,
+    ) -> Result<T, ConfigError> {
+        let mut candidate = self.current.clone();
+        let output = change(&mut candidate)?;
+        self.persist(candidate)?;
+        Ok(output)
+    }
+
+    fn persist(&mut self, candidate: Configuration) -> Result<(), ConfigError> {
+        let bytes = encode(&candidate);
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::create_dir_all(parent).map_err(|_| ConfigError::Storage)?;
+        AtomicFile::new(&self.path, AllowOverwrite)
+            .write(|file| file.write_all(&bytes))
+            .map_err(|_| ConfigError::Storage)?;
+        self.current = candidate;
+        Ok(())
+    }
+}
+
+fn controller(raw: &str) -> Result<reqwest::Url, ConfigError> {
+    directory_url(raw).map_err(|_| ConfigError::InvalidUrl)
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    version: u32,
+    servers: Vec<ServerDocument>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ServerDocument {
+    url: String,
+    display_name: String,
+    selected: Vec<SelectionDocument>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectionDocument {
+    relative_url: String,
+    path: Vec<String>,
+}
+
+fn encode(config: &Configuration) -> Vec<u8> {
+    let document = Document {
+        version: 1,
+        servers: config
+            .servers
+            .iter()
+            .map(|(url, settings)| ServerDocument {
+                url: url.clone(),
+                display_name: settings.display_name.clone(),
+                selected: settings
+                    .selected
+                    .iter()
+                    .map(|(relative_url, path)| SelectionDocument {
+                        relative_url: relative_url.clone(),
+                        path: path.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    };
+    // These concrete schema types contain no fallible/custom serializers.
+    serde_json::to_vec_pretty(&document)
+        .expect("non-secret configuration schema is JSON serializable")
+}
+
+fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
+    let document: Document =
+        serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
+    if document.version != 1 {
+        return Err(ConfigError::UnsupportedVersion);
+    }
+    let mut config = Configuration::default();
+    for server in document.servers {
+        let key = config.add_server(&server.url, &server.display_name)?;
+        let mut jobs = Vec::new();
+        for selection in server.selected {
+            if selection.relative_url.starts_with('/') || selection.relative_url.contains("://") {
+                return Err(ConfigError::InvalidSelection);
+            }
+            jobs.push(DiscoveredJob {
+                path: selection.path,
+                job: JobEntry {
+                    name: String::new(),
+                    url: format!("{key}{}", selection.relative_url),
+                    class: None,
+                    color: None,
+                },
+            });
+        }
+        config.set_selected(&key, &jobs, true)?;
+    }
+    Ok(config)
+}

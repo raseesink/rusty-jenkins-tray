@@ -145,11 +145,7 @@ impl JenkinsClient {
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {
-        let url = directory_url(resource)?;
-        if url.origin() != self.base.origin() || !url.path().starts_with(self.base.path()) {
-            return Err(ReadError::InvalidUrl);
-        }
-        Ok(url)
+        validated_resource(&self.base, resource)
     }
 
     fn get<T: DeserializeOwned>(&self, resource: &str, tree: &str) -> Result<T, ReadError> {
@@ -176,7 +172,15 @@ impl JenkinsClient {
     }
 }
 
-fn directory_url(raw: &str) -> Result<Url, ReadError> {
+pub(crate) fn validated_resource(base: &Url, resource: &str) -> Result<Url, ReadError> {
+    let url = directory_url(resource)?;
+    if url.origin() != base.origin() || !url.path().starts_with(base.path()) {
+        return Err(ReadError::InvalidUrl);
+    }
+    Ok(url)
+}
+
+pub(crate) fn directory_url(raw: &str) -> Result<Url, ReadError> {
     let mut url = Url::parse(raw).map_err(|_| ReadError::InvalidUrl)?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()

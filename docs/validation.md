@@ -33,3 +33,10 @@
 - Formatting, Clippy with warnings denied, and strict OpenSpec validation pass. Local coverage: 393/393 regions, 18/18 functions, 230/230 lines (100% each), no project-source exclusions.
 - Live Jenkins, native desktop/tray integration and Windows runtime verification remain outstanding.
 - Review adds exact recursive authentication assertions and proof that the resource budget prevents an additional container request. 31 tests pass; coverage remains 393/393 regions, 18/18 functions, 230/230 lines. See `docs/reviews/recursive-job-discovery.md`.
+
+## Persistent project selection
+
+- TDD red: configuration tests failed for missing config module and tempfile dependency before implementation.
+- Green: 42 tests pass, including 11 settings tests. Real filesystem tests cover directory creation, initial save, overwrite/restart, relative filenames, empty documents, corrupt/unsupported/secret-bearing documents, actual storage failures, mutation rollback, independent selections, endpoint relocation, and complete-document reads during 20 replacements.
+- Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Local coverage: 666/666 regions, 37/37 functions, 401/401 lines (100% each), no project-source exclusions.
+- atomicwrites 0.4.4 provides platform replacement and syncing; tempfile 3.27.0 supplies isolated test paths. Native credential storage, live Jenkins, native desktop/tray and Windows runtime verification remain outstanding.
