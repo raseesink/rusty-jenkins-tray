@@ -50,3 +50,11 @@
 - Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Coverage: 823/823 regions, 55/55 functions, 498/498 lines (100% each), without project-source exclusions.
 - Explicit dependencies: keyring-core 1.0.1, apple-native-keyring-store 1.0.2, windows-native-keyring-store 1.1.0 and zeroize 1.9.1. Owned Jenkins client credentials now zeroize, including initialization-failure paths. Native UI/tray, live-controller and Windows runtime verification remain outstanding.
 - Review regression reproduced raw-URL account collisions on a case-insensitive store. Fixed identity with lowercase SHA-256 (sha2 0.11.1), and added a stable account-format vector, long-URL bound and extended native smoke. 53 default tests plus the explicitly invoked macOS Keychain smoke pass. Coverage is now 839/839 regions, 55/55 functions, 504/504 lines. See `docs/reviews/native-controller-credentials.md`.
+
+## Selected job polling
+
+- TDD red: `cargo test --test selected_job_polling --offline` failed for the missing polling module and WorkerUpdate before implementation.
+- Green: 65 default tests pass, with 12 new polling tests. Deterministic clocks verify stale snapshots, recovery, selection reconciliation, cancelled-batch rollback and completion-relative scheduling. Gated threads verify coalescing, request IDs, cancellation, stop/join, receiver closure and panic handling. An actual worker timer starts the second batch at least 15 seconds after the first completion.
+- Real loopback HTTP verifies per-batch client reuse, credential rotation, setup-failure caching and saved-selection → vault → HTTP → worker → tray integration despite independent job failures.
+- Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Local coverage: 1104/1104 regions, 77/77 functions, 695/695 lines (100% each), without project-source exclusions. Native worker code is included; branch coverage is not measured.
+- Blocking operations are cooperatively cancelled after returning; secure-store authorization cannot be forcibly interrupted. Native UI/tray, live Jenkins and Windows runtime verification remain outstanding.

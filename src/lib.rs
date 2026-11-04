@@ -3,6 +3,7 @@
 pub mod config;
 pub mod credentials;
 pub mod jenkins;
+pub mod polling;
 pub mod tray;
 
 /// Result severity in the original Jenkins Tray ordering.
