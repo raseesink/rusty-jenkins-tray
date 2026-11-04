@@ -1,0 +1,13 @@
+[package]
+name = "rusty-jenkins-tray"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Cross-platform Jenkins tray monitor"
+license = "MIT"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
