@@ -1,5 +1,7 @@
 //! Portable Jenkins monitoring domain.
 
+pub mod tray;
+
 /// Result severity in the original Jenkins Tray ordering.
 /// Unknown is lower than successful; indeterminate represents known uncertainty.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

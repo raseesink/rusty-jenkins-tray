@@ -2,7 +2,7 @@
 
 Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray), targeting macOS and Windows.
 
-Currently a tested domain library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
+Currently a tested domain and tray-rendering library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
 
 Install Rust using rustup; `rust-toolchain.toml` selects the exact compiler and components. Then:
 
