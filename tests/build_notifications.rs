@@ -354,6 +354,48 @@ fn deselection_prunes_history_and_acknowledgements_by_controller() {
     assert!(!state.set_project_acknowledged(&second, false));
 }
 
+#[test]
+fn completion_uses_build_metadata_even_while_job_color_shows_activity() {
+    let mut state = NotificationState::default();
+    feed(&mut state, job(1, "SUCCESS", false));
+    let mut completed = job(2, "FAILURE", false);
+    completed.snapshot.as_mut().unwrap().color = "blue_anime".into();
+    assert_eq!(feed(&mut state, completed.clone()), [Kind::Regressed]);
+    assert_eq!(state.tray().result, BuildResult::Successful);
+    assert!(state.tray().building);
+    assert!(!state.acknowledge_build(&key("https://ci.example/")));
+    completed.snapshot.as_mut().unwrap().color = "red".into();
+    assert!(feed(&mut state, completed).is_empty());
+    assert!(state.acknowledge_build(&key("https://ci.example/")));
+}
+
+#[test]
+fn build_acknowledgement_survives_missing_details_and_read_errors_but_not_changed_result() {
+    let mut state = NotificationState::default();
+    let key = key("https://ci.example/");
+    let original = job(1, "FAILURE", false);
+    feed(&mut state, original.clone());
+    assert!(state.acknowledge_build(&key));
+    let mut missing = original.clone();
+    missing.snapshot.as_mut().unwrap().last_build = None;
+    assert!(feed(&mut state, missing).is_empty());
+    assert!(!state.is_acknowledged(&key));
+    assert_eq!(state.tray().result, BuildResult::Failed);
+    assert!(feed(&mut state, original.clone()).is_empty());
+    assert!(state.is_acknowledged(&key));
+    let mut stale = original.clone();
+    stale.error = Some(PollError::Read(ReadError::Transport));
+    assert!(feed(&mut state, stale).is_empty());
+    assert!(!state.is_acknowledged(&key));
+    assert_eq!(state.tray().result, BuildResult::Failed);
+    assert!(feed(&mut state, original).is_empty());
+    assert!(state.is_acknowledged(&key));
+    assert!(feed(&mut state, job(1, "UNSTABLE", false)).is_empty());
+    assert!(!state.is_acknowledged(&key));
+    assert!(!state.clear_build_acknowledgement(&key));
+    assert_eq!(state.tray().result, BuildResult::Unstable);
+}
+
 struct Source(JobSnapshot);
 impl SnapshotSource for Source {
     fn begin_refresh(&mut self) {}

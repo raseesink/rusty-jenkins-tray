@@ -67,3 +67,4 @@
 - Acknowledgement tests verify build expiration, project persistence/clearing, independent activity, stale visibility/recovery, selection/controller isolation and real Poller report integration without raw snapshot mutation.
 - Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Coverage: 1357/1357 regions, 98/98 functions, 865/865 lines (100% each), no project-source exclusions. Branch coverage is not measured.
 - This validates portable policy. Native notifications/sounds and desktop controls, live Jenkins and Windows runtime verification remain outstanding.
+- Review adds concurrent-build metadata/color distinction and acknowledgement recovery/result-change checks. 77 default tests pass; coverage totals remain unchanged. See `docs/reviews/build-notification-policy.md`.
