@@ -167,6 +167,55 @@ fn client_setup_failures_are_cached_only_for_the_current_batch() {
 }
 
 #[test]
+fn controllers_with_identical_job_paths_keep_credentials_and_results_separate() {
+    let (first, first_server) = server(vec![(503, "red", Some("Basic dXNlcjph"))]);
+    let (second, second_server) = server(vec![(200, "blue", Some("Basic dXNlcjpi"))]);
+    let vault = CredentialVault::with_store(mock::Store::new().unwrap());
+    let mut config = Configuration::default();
+    for (base, token) in [(&first, "a"), (&second, "b")] {
+        vault
+            .save(base, &Credentials::new("user", token).unwrap())
+            .unwrap();
+        config.add_server(base, token).unwrap();
+        config
+            .set_selected(
+                base,
+                &[DiscoveredJob {
+                    path: vec![token.into(), "same job".into()],
+                    job: JobEntry {
+                        name: "same job".into(),
+                        url: format!("{base}job/same/"),
+                        class: None,
+                        color: None,
+                    },
+                }],
+                true,
+            )
+            .unwrap();
+    }
+    let (mut worker, events) = Worker::spawn(
+        config,
+        Box::new(JenkinsSource::new(vault, Duration::from_secs(2))),
+    );
+    let report = events.recv_timeout(Duration::from_secs(3)).unwrap().report;
+    worker.shutdown().unwrap();
+    first_server.join().unwrap();
+    second_server.join().unwrap();
+    assert_eq!(report.jobs.len(), 2);
+    for (key, view) in report.jobs {
+        assert_eq!(key.relative_url, "job/same/");
+        if key.controller == first {
+            assert_eq!(view.error, Some(PollError::Read(ReadError::Http(503))));
+            assert!(view.snapshot.is_none());
+        } else {
+            assert_eq!(key.controller, second);
+            assert!(view.error.is_none());
+            assert_eq!(view.snapshot.unwrap().color, "blue");
+        }
+    }
+}
+
+#[test]
 fn worker_connects_saved_selection_vault_http_and_tray_while_other_jobs_fail() {
     let (base, server) = server(vec![(503, "blue", None), (200, "blue", None)]);
     let mut config = Configuration::default();

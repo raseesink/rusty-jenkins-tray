@@ -58,3 +58,4 @@
 - Real loopback HTTP verifies per-batch client reuse, credential rotation, setup-failure caching and saved-selection → vault → HTTP → worker → tray integration despite independent job failures.
 - Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Local coverage: 1104/1104 regions, 77/77 functions, 695/695 lines (100% each), without project-source exclusions. Native worker code is included; branch coverage is not measured.
 - Blocking operations are cooperatively cancelled after returning; secure-store authorization cannot be forcibly interrupted. Native UI/tray, live Jenkins and Windows runtime verification remain outstanding.
+- Review adds distinct-controller authentication/result isolation and label/endpoint relocation checks. 67 default tests pass; coverage totals remain unchanged. See `docs/reviews/selected-job-polling.md`.

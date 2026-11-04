@@ -141,6 +141,53 @@ fn selected_jobs_retain_stale_details_recover_and_disappear_when_deselected() {
 }
 
 #[test]
+fn selection_labels_refresh_but_relocated_controllers_do_not_inherit_history() {
+    let clock = Arc::new(AtomicU64::new(0));
+    let now = || Duration::from_secs(clock.load(Ordering::SeqCst));
+    let control = PollControl::default();
+    let mut poller = Poller::default();
+    let mut settings = config(&["job/a/"]);
+    let original = "https://ci.example/jenkins/";
+    let mut source = Script::new(vec![Ok(snapshot("original", "red"))], clock.clone());
+    let first = poller.refresh(&settings, &mut source, &control, &now);
+    settings
+        .set_selected(
+            original,
+            &[DiscoveredJob {
+                path: vec!["renamed folder".into(), "renamed job".into()],
+                job: JobEntry {
+                    name: "renamed job".into(),
+                    url: format!("{original}job/a/"),
+                    class: None,
+                    color: None,
+                },
+            }],
+            true,
+        )
+        .unwrap();
+    let mut source = Script::new(
+        vec![Err(PollError::Read(ReadError::Transport))],
+        clock.clone(),
+    );
+    let renamed = poller.refresh(&settings, &mut source, &control, &now);
+    let view = renamed.jobs.values().next().unwrap();
+    assert_eq!(view.path, ["renamed folder", "renamed job"]);
+    assert_eq!(view.snapshot, first.jobs.values().next().unwrap().snapshot);
+    let replacement = settings
+        .edit_server(original, "https://other.example/new-context/", "New CI")
+        .unwrap();
+    let mut source = Script::new(vec![Err(PollError::Read(ReadError::Http(401)))], clock);
+    let moved = poller.refresh(&settings, &mut source, &control, &|| Duration::from_secs(3));
+    let (key, view) = moved.jobs.first_key_value().unwrap();
+    assert_eq!(key.controller, replacement);
+    assert_eq!(source.calls, [format!("{replacement}job/a/")]);
+    assert!(view.snapshot.is_none());
+    assert!(view.last_success.is_none());
+    assert_eq!(view.error, Some(PollError::Read(ReadError::Http(401))));
+    assert_eq!(moved.tray.result, BuildResult::Indeterminate);
+}
+
+#[test]
 fn cancellation_rolls_back_the_entire_staged_batch_and_retains_last_success() {
     let clock = Arc::new(AtomicU64::new(0));
     let now = || Duration::from_secs(clock.load(Ordering::SeqCst));
