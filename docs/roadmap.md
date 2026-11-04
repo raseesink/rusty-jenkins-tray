@@ -15,7 +15,7 @@ Preserve fast scanning and server grouping. Use clearer spacing, typography, lig
 Every cycle includes explore/propose/commit, apply via TDD/commit, review/fix, sync/archive/commit, and reassessment. Maintain 100% production-source line/function/region coverage as the project grows; do not exempt native adapters to make the number pass. Native runtime behavior also needs platform smoke tests.
 
 1. **Status core (implemented and reviewed):** parse results, combine severity and activity, establish quality gates.
-2. **Tray presentation (implemented, review pending):** map each domain status to color, accessible tooltip, and deterministic animation frames; test mappings and activity timing before the native adapter.
+2. **Tray presentation (implemented and reviewed):** map each domain status to color, accessible tooltip, and deterministic animation frames; test mappings and activity timing before the native adapter.
 3. **Jenkins client:** HTTP/API boundary with token authentication, timeouts/errors, server validation, folder/multibranch discovery, build details/causes/last success/failure. Test with local fixtures and mock HTTP transport.
 4. **Configuration and selection:** multiple servers, add/edit/remove, project selection and select-all, durable atomic persistence, OS credential storage and migration strategy.
 5. **Polling and application state:** refresh on demand and 15 seconds after completion, cancellation, stale/error state, no overlapping refresh, regression/fixed/still-failing notifications, per-build acknowledgements.

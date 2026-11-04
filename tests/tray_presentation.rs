@@ -115,3 +115,26 @@ fn animation_has_eight_frames_fixed_boundaries_and_safe_wraparound() {
         }
     }
 }
+
+#[test]
+fn activity_never_overwrites_the_health_disk_or_glyph() {
+    for (result, _, _) in CASES {
+        let idle = icon_rgba(state(result, false, false), 0);
+        for frame in 0..8 {
+            let active = icon_rgba(state(result, true, true), frame * 125);
+            for y in 0..32 {
+                for x in 0..32 {
+                    let dx = x as i32 - 15;
+                    let dy = y as i32 - 15;
+                    if dx * dx + dy * dy <= 121 {
+                        assert_eq!(
+                            pixel(&active, x, y),
+                            pixel(&idle, x, y),
+                            "frame {frame} pixel {x},{y}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

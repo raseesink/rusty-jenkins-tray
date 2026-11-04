@@ -51,8 +51,9 @@ pub fn icon_rgba(status: BuildStatus, elapsed_ms: u64) -> Vec<u8> {
         for x in 0..ICON_SIZE {
             let dx = x as i32 - 15;
             let dy = y as i32 - 15;
+            let on_health_disk = dx * dx + dy * dy <= 121;
             let mut pixel = [0, 0, 0, 0];
-            if dx * dx + dy * dy <= 121 {
+            if on_health_disk {
                 pixel = color;
             }
             if (10..20).contains(&x)
@@ -63,7 +64,8 @@ pub fn icon_rgba(status: BuildStatus, elapsed_ms: u64) -> Vec<u8> {
             }
             let orbit_dx = x as i32 - dot_x;
             let orbit_dy = y as i32 - dot_y;
-            if status.building && orbit_dx * orbit_dx + orbit_dy * orbit_dy <= 4 {
+            if status.building && !on_health_disk && orbit_dx * orbit_dx + orbit_dy * orbit_dy <= 4
+            {
                 pixel = [255, 255, 255, 255];
             }
             if status.stuck && (24..30).contains(&x) && (24..30).contains(&y) {
