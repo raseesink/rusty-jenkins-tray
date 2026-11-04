@@ -20,21 +20,17 @@ fn status(result: BuildResult, building: bool, stuck: bool) -> BuildStatus {
 
 #[test]
 fn parses_jenkins_results_case_insensitively() {
-    for (raw, expected) in [
-        ("SUCCESS", BuildResult::Successful),
-        ("FAILURE", BuildResult::Failed),
-        ("UNSTABLE", BuildResult::Unstable),
-        ("ABORTED", BuildResult::Aborted),
-        ("NOT_BUILT", BuildResult::Indeterminate),
+    for (raw, mixed, expected) in [
+        ("SUCCESS", "sUcCeSs", BuildResult::Successful),
+        ("FAILURE", "fAiLuRe", BuildResult::Failed),
+        ("UNSTABLE", "uNsTaBlE", BuildResult::Unstable),
+        ("ABORTED", "aBoRtEd", BuildResult::Aborted),
+        ("NOT_BUILT", "nOt_BuIlT", BuildResult::Indeterminate),
     ] {
-        for input in [raw.to_owned(), raw.to_ascii_lowercase()] {
+        for input in [raw.to_owned(), raw.to_ascii_lowercase(), mixed.to_owned()] {
             assert_eq!(BuildResult::from_jenkins(Some(&input)), expected);
         }
     }
-    assert_eq!(
-        BuildResult::from_jenkins(Some("sUcCeSs")),
-        BuildResult::Successful
-    );
 }
 
 #[test]
@@ -110,4 +106,21 @@ fn multiple_servers_preserve_flags_from_jobs_other_than_the_worst() {
         );
     }
     assert_eq!(aggregate(jobs.into_iter().rev()), expected);
+}
+
+#[test]
+fn grouping_jobs_by_server_does_not_change_the_tray_summary() {
+    for first in RESULTS {
+        for second in RESULTS {
+            for third in RESULTS {
+                let a = status(first, true, false);
+                let b = status(second, false, true);
+                let c = status(third, false, false);
+                let flat = aggregate([a, b, c]);
+                assert_eq!(aggregate([aggregate([a, b]), c]), flat);
+                assert_eq!(aggregate([a, aggregate([b, c])]), flat);
+                assert_eq!(aggregate([aggregate([]), flat]), flat);
+            }
+        }
+    }
 }
