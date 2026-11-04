@@ -10,6 +10,14 @@ use std::{
 };
 
 fn fixture(response: String, delay: Duration) -> (String, JoinHandle<String>) {
+    streamed_fixture(String::new(), response, delay)
+}
+
+fn streamed_fixture(
+    prefix: String,
+    suffix: String,
+    delay: Duration,
+) -> (String, JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/jenkins/", listener.local_addr().unwrap());
     let handle = thread::spawn(move || {
@@ -23,8 +31,9 @@ fn fixture(response: String, delay: Duration) -> (String, JoinHandle<String>) {
             stream.read_exact(&mut byte).unwrap();
             request.push(byte[0]);
         }
+        let _ = stream.write_all(prefix.as_bytes());
         thread::sleep(delay);
-        let _ = stream.write_all(response.as_bytes());
+        let _ = stream.write_all(suffix.as_bytes());
         String::from_utf8(request).unwrap()
     });
     (url, handle)
@@ -77,11 +86,12 @@ fn lists_typed_children_and_sends_token_to_the_context_api() {
             .starts_with("GET /jenkins/api/json?tree=jobs%5Bname%2Curl%2C_class%5D HTTP/1.1\r\n"),
         "{request}"
     );
-    assert!(
-        request
-            .to_ascii_lowercase()
-            .contains("authorization: basic dxnlcjp0b2tlbg==\r\n")
-    );
+    let authorization = request.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("authorization")
+            .then_some(value.trim())
+    });
+    assert_eq!(authorization, Some("Basic dXNlcjp0b2tlbg=="));
 }
 
 #[test]
@@ -169,6 +179,7 @@ fn validates_configuration_and_resource_boundaries_before_any_connection() {
         "file:///tmp/job",
         "ftp://ci/",
         "http://user:token@ci/",
+        "http://:token@ci/",
         "http://ci/?secret=token",
         "http://ci/#token",
         "http://",
@@ -249,5 +260,42 @@ fn refuses_oversized_bodies_and_reports_truncated_or_failed_transport() {
     let (url, server) = fixture(response(200, r#"{"jobs":[]}"#), Duration::from_millis(200));
     let api = JenkinsClient::new(&url, None, Duration::from_millis(50)).unwrap();
     assert_eq!(api.children(&url), Err(ReadError::Transport));
+    server.join().unwrap();
+}
+
+#[test]
+fn accepts_a_valid_response_exactly_at_the_size_limit() {
+    let mut body = String::from(r#"{"jobs":[]}"#);
+    body.push_str(&" ".repeat(4 * 1024 * 1024 - body.len()));
+    let (url, server) = fixture(response(200, &body), Duration::ZERO);
+    assert!(client(&url).children(&url).unwrap().is_empty());
+    server.join().unwrap();
+}
+
+#[test]
+fn timeout_covers_body_reads_after_successful_headers() {
+    let body = r#"{"jobs":[]}"#;
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let (url, server) = streamed_fixture(headers, body.into(), Duration::from_millis(200));
+    let api = JenkinsClient::new(&url, None, Duration::from_millis(50)).unwrap();
+    assert_eq!(api.children(&url), Err(ReadError::Transport));
+    server.join().unwrap();
+}
+
+#[test]
+fn custom_transport_cannot_enable_redirects() {
+    let raw = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/secret-token\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let (url, server) = fixture(raw.into(), Duration::ZERO);
+    let api = JenkinsClient::with_builder(
+        &url,
+        Some(("user".into(), "secret-token".into())),
+        Duration::from_secs(1),
+        reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::limited(10)),
+    )
+    .unwrap();
+    assert_eq!(api.children(&url), Err(ReadError::Http(302)));
     server.join().unwrap();
 }
