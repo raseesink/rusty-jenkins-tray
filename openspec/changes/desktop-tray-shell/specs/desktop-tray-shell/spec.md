@@ -1,0 +1,33 @@
+## Purpose
+
+Run Jenkins monitoring as a desktop application with a readable job window and an independently operating native status tray.
+
+## ADDED Requirements
+
+### Requirement: Start monitoring from saved configuration
+The executable SHALL load a supplied configuration file or start empty, use the native credential vault and background polling, and accept only updates matching the latest requested worker revision. Startup/configuration and worker failures SHALL be explicit and redacted. Refresh and cancel SHALL remain available without blocking the event thread.
+
+#### Scenario: Obsolete refresh finishes
+- **WHEN** a manual refresh supersedes an in-flight request
+- **THEN** the old report does not replace current window/tray state
+
+### Requirement: Present monitored jobs
+The window SHALL group jobs by server, provide case-insensitive search and light/dark theme controls, and display hierarchical job names, readable status, last build number and stale/error state. Empty and no-search-match states SHALL be explicit. Acknowledgement controls SHALL update effective tray health while preserving raw row status.
+
+#### Scenario: Search nested job
+- **WHEN** the user searches for any hierarchical name component with different case
+- **THEN** matching jobs remain visible beneath their server and other jobs are hidden
+
+### Requirement: Operate native tray while hidden
+The application SHALL create its tray icon on the desktop event thread, reuse the existing health renderer/tooltip and advance building animation every 125 milliseconds. Closing the window SHALL hide it while monitoring continues. The tray SHALL offer open, hide, refresh and quit; open SHALL show/focus the window. A tray failure SHALL be visible and SHALL NOT strand a hidden window.
+
+#### Scenario: Close to tray and reopen
+- **WHEN** the window is closed and later opened from its tray menu
+- **THEN** the process keeps monitoring between those actions and the same window becomes visible again
+
+### Requirement: Shut down and verify native integration
+Quit SHALL request cooperative worker stop, keep the event thread responsive while a current read finishes, then close the window and release native tray resources. The project SHALL provide automated UI/lifecycle tests and a native smoke mode that creates a real window/tray, updates status, hides/reopens and exits without accessing user credentials or settings. Production-source coverage SHALL include the executable and native adapter.
+
+#### Scenario: Quit during a read
+- **WHEN** quit is requested while a job read is active
+- **THEN** no new work starts and the event loop remains responsive until the worker can be joined
