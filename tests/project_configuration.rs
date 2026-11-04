@@ -386,3 +386,10 @@ fn the_same_update_operation_handles_success_rejection_and_storage_failure() {
     assert_eq!(other.update(operation), Err(ConfigError::Storage));
     assert!(other.config().servers().is_empty());
 }
+
+#[test]
+fn paths_without_a_destination_filename_are_rejected_at_open() {
+    for path in ["", ".", ".."] {
+        assert_eq!(ConfigStore::open(path).err(), Some(ConfigError::Storage));
+    }
+}

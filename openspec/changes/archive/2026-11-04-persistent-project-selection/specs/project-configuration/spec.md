@@ -23,7 +23,7 @@ Configuration SHALL support selecting/unselecting supplied discovered jobs indiv
 - **THEN** only that controller becomes unselected
 
 ### Requirement: Validate selection transactions
-Every selected/unselected job URL SHALL be below the configured controller's origin/context and SHALL NOT equal the controller itself. Name paths SHALL contain at least one nonempty component. A batch containing an invalid job SHALL fail without applying any of that batch's changes.
+Every selected/unselected job URL SHALL be below the configured controller's origin/context and SHALL NOT equal the controller itself. Name paths SHALL contain at least one component, and every component SHALL be nonempty. A batch containing an invalid job SHALL fail without applying any of that batch's changes.
 
 #### Scenario: Invalid job in a batch
 - **WHEN** a batch includes a valid job followed by an out-of-context job or empty name path

@@ -1,6 +1,6 @@
 # Persistent project configuration
 
-`config::Configuration` validates controller settings and monitoring choices in memory. `config::ConfigStore::open(path)` loads them from disk; only a missing file initializes an empty configuration. `store.update(|config| ...)` stages edits on a clone and atomically saves them before publishing the new in-memory state.
+`config::Configuration` validates controller settings and monitoring choices in memory. `config::ConfigStore::open(path)` loads them from disk; only a missing file initializes an empty configuration. Empty paths and paths without a destination filename are rejected at open. `store.update(|config| ...)` stages edits on a clone and atomically saves them before publishing the new in-memory state.
 
 Operations:
 

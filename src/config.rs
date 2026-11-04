@@ -136,6 +136,9 @@ impl ConfigStore {
     }
 
     fn open_path(path: &Path) -> Result<Self, ConfigError> {
+        if path.file_name().is_none() {
+            return Err(ConfigError::Storage);
+        }
         let path = path.to_owned();
         let current = match fs::read(&path) {
             Ok(bytes) => decode(&bytes)?,
