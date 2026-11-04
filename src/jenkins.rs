@@ -8,6 +8,7 @@ use reqwest::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{io::Read, time::Duration};
+use zeroize::Zeroizing;
 
 const MAX_BODY: u64 = 4 * 1024 * 1024;
 const BUILD_FIELDS: &str =
@@ -92,7 +93,7 @@ impl JobSnapshot {
 pub struct JenkinsClient {
     base: Url,
     http: Client,
-    credentials: Option<(String, String)>,
+    credentials: Option<(Zeroizing<String>, Zeroizing<String>)>,
 }
 
 impl JenkinsClient {
@@ -112,6 +113,8 @@ impl JenkinsClient {
         timeout: Duration,
         builder: ClientBuilder,
     ) -> Result<Self, ReadError> {
+        let credentials =
+            credentials.map(|(username, token)| (Zeroizing::new(username), Zeroizing::new(token)));
         if timeout.is_zero() {
             return Err(ReadError::InvalidTimeout);
         }
@@ -154,7 +157,7 @@ impl JenkinsClient {
         url.query_pairs_mut().append_pair("tree", tree);
         let mut request = self.http.get(url).header("Accept", "application/json");
         if let Some((username, token)) = &self.credentials {
-            request = request.basic_auth(username, Some(token));
+            request = request.basic_auth(username.as_str(), Some(token.as_str()));
         }
         let response = request.send().map_err(transport_error)?;
         if !response.status().is_success() {

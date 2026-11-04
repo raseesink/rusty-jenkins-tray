@@ -41,3 +41,11 @@
 - Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Local coverage: 666/666 regions, 37/37 functions, 401/401 lines (100% each), no project-source exclusions.
 - atomicwrites 0.4.4 provides platform replacement and syncing; tempfile 3.27.0 supplies isolated test paths. Native credential storage, live Jenkins, native desktop/tray and Windows runtime verification remain outstanding.
 - Review regression: opening an empty path was accepted as a missing file; a failing test reproduced this before filename validation was added. 43 tests now pass; coverage is 670/670 regions, 37/37 functions, 404/404 lines. See `docs/reviews/persistent-project-selection.md`.
+
+## Native controller credentials
+
+- TDD red: credential tests failed for missing credentials module and keyring-core dependency before implementation.
+- Green: 51 tests pass in the default suite; one native smoke is separately invoked. Injected keyring-store tests cover identity, replacement/delete, corruption/unknown versions/invalid payload fields, entry/backend errors, invalid inputs, redacted diagnostics and exact authenticated/anonymous HTTP behavior.
+- Actual macOS Keychain smoke passed: a generated disposable controller entry survived a fresh native provider, was replaced, and was deleted. Windows native smoke is configured in CI, not yet executed.
+- Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Coverage: 823/823 regions, 55/55 functions, 498/498 lines (100% each), without project-source exclusions.
+- Explicit dependencies: keyring-core 1.0.1, apple-native-keyring-store 1.0.2, windows-native-keyring-store 1.1.0 and zeroize 1.9.1. Owned Jenkins client credentials now zeroize, including initialization-failure paths. Native UI/tray, live-controller and Windows runtime verification remain outstanding.

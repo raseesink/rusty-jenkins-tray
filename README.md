@@ -2,7 +2,7 @@
 
 Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray), targeting macOS and Windows.
 
-Currently a tested domain, tray-rendering, [Jenkins read-client](docs/jenkins-client.md), and [persistent configuration](docs/configuration.md) library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
+Currently a tested domain, tray-rendering, [Jenkins read-client](docs/jenkins-client.md), [persistent configuration](docs/configuration.md), and [native credential](docs/credentials.md) library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
 
 Install Rust using rustup; `rust-toolchain.toml` selects the exact compiler and components. Then:
 
@@ -11,6 +11,7 @@ cargo install cargo-llvm-cov --version 0.9.1 --locked
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-features --locked
+cargo test --test credentials_native --locked -- --ignored
 cargo llvm-cov --all-targets --all-features --locked --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100
 ```
 

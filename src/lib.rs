@@ -1,6 +1,7 @@
 //! Portable Jenkins monitoring domain.
 
 pub mod config;
+pub mod credentials;
 pub mod jenkins;
 pub mod tray;
 
