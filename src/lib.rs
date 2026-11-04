@@ -1,5 +1,6 @@
 //! Portable Jenkins monitoring domain.
 
+pub mod jenkins;
 pub mod tray;
 
 /// Result severity in the original Jenkins Tray ordering.

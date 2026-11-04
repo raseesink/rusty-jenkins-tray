@@ -11,6 +11,7 @@ The original JenkinsService reads a controller/folder's child jobs, then job met
 ## Decisions
 
 - Use reqwest blocking with Rustls and serde/serde_json instead of implementing HTTP/TLS or a custom JSON parser. Reuse one client; a later worker owns blocking calls so desktop events remain responsive. Keep a positive configurable timeout and no redirects. TLS verification stays enabled.
+- Expose a builder-based constructor for enterprise trust roots and proxy configuration. Enforce timeout, redirect refusal, and certificate/hostname verification after caller options. Initialization failure is exercised through a genuinely invalid builder without changing the host TLS or resolver setup.
 - Request tree-filtered JSON for child lists and snapshots, retaining optional build metadata. Require names, colors, and build numbers where their objects exist; optional fields permit plugin/schema variation. Preserve unknown job classes for future discovery policy.
 - Normalize the base URL to a trailing-slash directory. Validate each destination against the same origin and slash-delimited base path before appending api/json. Do not use response-supplied URLs as implicit redirects.
 - Limit response reads to four MiB plus one byte to detect oversize without unbounded allocation. Use closed error variants; never retain reqwest errors or response text (which can include credentials/URLs).

@@ -16,7 +16,7 @@ Every cycle includes explore/propose/commit, apply via TDD/commit, review/fix, s
 
 1. **Status core (implemented and reviewed):** parse results, combine severity and activity, establish quality gates.
 2. **Tray presentation (implemented and reviewed):** map each domain status to color, accessible tooltip, and deterministic animation frames; test mappings and activity timing before the native adapter.
-3. **Jenkins client:** HTTP/API boundary with token authentication, timeouts/errors, server validation, folder/multibranch discovery, build details/causes/last success/failure. Test with local fixtures and mock HTTP transport.
+3. **Jenkins client (read boundary implemented; discovery next):** HTTP/API boundary with token authentication, timeouts/errors, context/origin validation and typed build snapshots is implemented and tested with real loopback HTTP fixtures. Remaining: recursive folder/multibranch discovery, causes/culprits and richer build detail, live-controller/platform verification.
 4. **Configuration and selection:** multiple servers, add/edit/remove, project selection and select-all, durable atomic persistence, OS credential storage and migration strategy.
 5. **Polling and application state:** refresh on demand and 15 seconds after completion, cancellation, stale/error state, no overlapping refresh, regression/fixed/still-failing notifications, per-build acknowledgements.
 6. **Desktop shell and native tray:** select the Rust UI framework based on a working macOS/Windows spike, implement tray icon/animation/menu, open/hide window, startup behavior, exit, notifications/sounds, and native adapter tests.
@@ -26,4 +26,4 @@ Every cycle includes explore/propose/commit, apply via TDD/commit, review/fix, s
 
 ## Current verification limits
 
-Local macOS validation only until remote CI runs. No runnable desktop window, native tray, Jenkins connection, or Windows runtime verification yet. The overall reimplementation remains incomplete.
+Local macOS validation only until remote CI runs. Jenkins HTTP reads are verified against local fixtures, not a live controller. No runnable desktop window, native tray integration, or Windows runtime verification yet. The overall reimplementation remains incomplete.

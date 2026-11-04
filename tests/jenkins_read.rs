@@ -1,0 +1,253 @@
+use rusty_jenkins_tray::{
+    BuildResult,
+    jenkins::{JenkinsClient, JobSnapshot, ReadError},
+};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+fn fixture(response: String, delay: Duration) -> (String, JoinHandle<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/jenkins/", listener.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        thread::sleep(delay);
+        let _ = stream.write_all(response.as_bytes());
+        String::from_utf8(request).unwrap()
+    });
+    (url, handle)
+}
+
+fn response(status: u16, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn client(base: &str) -> JenkinsClient {
+    JenkinsClient::new(base, None, Duration::from_secs(2)).unwrap()
+}
+
+#[test]
+fn transport_initialization_errors_are_redacted() {
+    let outcome = JenkinsClient::with_builder(
+        "https://ci.example/",
+        Some(("user".into(), "secret-token".into())),
+        Duration::from_secs(1),
+        reqwest::blocking::Client::builder().user_agent("invalid\nsecret-token"),
+    );
+    assert_eq!(outcome.err(), Some(ReadError::Transport));
+}
+
+#[test]
+fn lists_typed_children_and_sends_token_to_the_context_api() {
+    let body = r#"{"jobs":[{"name":"folder","url":"https://ci/job/folder/","_class":"com.cloudbees.hudson.plugins.folder.Folder"},{"name":"pipeline","url":"https://ci/job/pipeline/","_class":"org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject"},{"name":"leaf","url":"https://ci/job/leaf/"}],"future":true}"#;
+    let (url, server) = fixture(response(200, body), Duration::ZERO);
+    let api = JenkinsClient::new(
+        url.trim_end_matches('/'),
+        Some(("user".into(), "token".into())),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let jobs = api.children(&url).unwrap();
+    assert_eq!(jobs.len(), 3);
+    assert_eq!(jobs[0].name, "folder");
+    assert_eq!(jobs[0].url, "https://ci/job/folder/");
+    assert_eq!(
+        jobs[1].class.as_deref(),
+        Some("org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject")
+    );
+    assert_eq!(jobs[2].class, None);
+    let request = server.join().unwrap();
+    assert!(
+        request
+            .starts_with("GET /jenkins/api/json?tree=jobs%5Bname%2Curl%2C_class%5D HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert!(
+        request
+            .to_ascii_lowercase()
+            .contains("authorization: basic dxnlcjp0b2tlbg==\r\n")
+    );
+}
+
+#[test]
+fn reads_rich_snapshot_preserving_encoded_job_path_and_optional_history() {
+    let body = r#"{"name":"feature/main","color":"red_anime","queueItem":{"stuck":true},"lastBuild":{"number":42,"timestamp":1700000000000,"duration":123,"estimatedDuration":456,"result":null,"building":true,"url":"https://ci/job/a/42/","description":"Building release"},"lastSuccessfulBuild":{"number":40,"result":"SUCCESS"},"lastFailedBuild":{"number":41,"result":"FAILURE"}}"#;
+    let (url, server) = fixture(response(200, body), Duration::ZERO);
+    let snapshot = client(&url)
+        .snapshot(&format!("{url}job/feature%2Fmain"))
+        .unwrap();
+    assert_eq!(snapshot.name, "feature/main");
+    assert_eq!(
+        snapshot.status(),
+        rusty_jenkins_tray::BuildStatus {
+            result: BuildResult::Failed,
+            building: true,
+            stuck: true
+        }
+    );
+    let build = snapshot.last_build.unwrap();
+    assert_eq!(
+        (
+            build.number,
+            build.timestamp,
+            build.duration,
+            build.estimated_duration
+        ),
+        (42, Some(1700000000000), Some(123), Some(456))
+    );
+    assert_eq!(build.result, None);
+    assert_eq!(build.building, Some(true));
+    assert_eq!(build.url.as_deref(), Some("https://ci/job/a/42/"));
+    assert_eq!(build.description.as_deref(), Some("Building release"));
+    assert_eq!(snapshot.last_successful_build.unwrap().number, 40);
+    assert_eq!(snapshot.last_failed_build.unwrap().number, 41);
+    let request = server.join().unwrap();
+    assert!(request.starts_with("GET /jenkins/job/feature%2Fmain/api/json?tree="));
+    assert!(!request.to_ascii_lowercase().contains("authorization:"));
+    assert!(request.contains("lastBuild%5Bnumber%2C"));
+}
+
+#[test]
+fn interprets_every_color_and_queue_state_without_fabricating_history() {
+    for (color, expected) in [
+        ("blue", BuildResult::Successful),
+        ("green", BuildResult::Successful),
+        ("yellow", BuildResult::Unstable),
+        ("red", BuildResult::Failed),
+        ("grey", BuildResult::Indeterminate),
+        ("notbuilt", BuildResult::Indeterminate),
+        ("disabled", BuildResult::Disabled),
+        ("aborted", BuildResult::Aborted),
+        ("future", BuildResult::Unknown),
+        ("redder", BuildResult::Unknown),
+    ] {
+        for suffix in ["", "_anime"] {
+            for queue in ["null", "{}", "{\"stuck\":false}", "{\"stuck\":true}"] {
+                let raw = format!(
+                    r#"{{"name":"job","color":"{color}{suffix}","queueItem":{queue},"lastBuild":null}}"#
+                );
+                let snapshot: JobSnapshot = serde_json::from_str(&raw).unwrap();
+                assert_eq!(snapshot.status().result, expected);
+                assert_eq!(snapshot.status().building, !suffix.is_empty());
+                assert_eq!(snapshot.status().stuck, queue.contains("true"));
+                assert_eq!(snapshot.last_build, None);
+                assert_eq!(snapshot.last_successful_build, None);
+                assert_eq!(snapshot.last_failed_build, None);
+            }
+        }
+    }
+    let (url, server) = fixture(
+        response(200, r#"{"name":"new","color":"notbuilt"}"#),
+        Duration::ZERO,
+    );
+    assert_eq!(
+        client(&url).snapshot(&url).unwrap().status().result,
+        BuildResult::Indeterminate
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn validates_configuration_and_resource_boundaries_before_any_connection() {
+    for bad in [
+        "broken",
+        "file:///tmp/job",
+        "ftp://ci/",
+        "http://user:token@ci/",
+        "http://ci/?secret=token",
+        "http://ci/#token",
+        "http://",
+    ] {
+        assert!(matches!(
+            JenkinsClient::new(bad, None, Duration::from_secs(1)),
+            Err(ReadError::InvalidUrl)
+        ));
+    }
+    assert!(matches!(
+        JenkinsClient::new("https://ci/", None, Duration::ZERO),
+        Err(ReadError::InvalidTimeout)
+    ));
+    let api = client("http://127.0.0.1:9/jenkins/");
+    for bad in [
+        "http://127.0.0.1:9/jenkins-other/",
+        "http://127.0.0.1:9/outside/",
+        "https://127.0.0.1:9/jenkins/",
+        "http://127.0.0.1:8/jenkins/",
+        "http://127.0.0.1:9/jenkins/../outside/",
+        "not-a-url",
+        "http://user:token@127.0.0.1:9/jenkins/",
+    ] {
+        assert_eq!(api.children(bad), Err(ReadError::InvalidUrl));
+    }
+}
+
+#[test]
+fn status_and_payload_failures_are_distinct_and_redacted() {
+    for code in [301, 302, 401, 403, 404, 500] {
+        let raw = format!(
+            "HTTP/1.1 {code} Test\r\nLocation: http://127.0.0.1:9/token\r\nContent-Length: 12\r\nConnection: close\r\n\r\nsecret-token"
+        );
+        let (url, server) = fixture(raw, Duration::ZERO);
+        assert_eq!(client(&url).children(&url), Err(ReadError::Http(code)));
+        server.join().unwrap();
+    }
+    for body in [
+        "secret-token",
+        "{}",
+        r#"{"jobs":null}"#,
+        r#"{"jobs":[{"name":12}]}"#,
+    ] {
+        let (url, server) = fixture(response(200, body), Duration::ZERO);
+        let error = client(&url).children(&url).unwrap_err();
+        assert_eq!(error, ReadError::InvalidPayload);
+        assert!(!format!("{error:?}").contains("secret-token"));
+        server.join().unwrap();
+    }
+    for body in [
+        r#"{"name":"job"}"#,
+        r#"{"name":"job","color":"blue","lastBuild":{}}"#,
+    ] {
+        let (url, server) = fixture(response(200, body), Duration::ZERO);
+        assert_eq!(client(&url).snapshot(&url), Err(ReadError::InvalidPayload));
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn refuses_oversized_bodies_and_reports_truncated_or_failed_transport() {
+    let (url, server) = fixture(
+        response(200, &"x".repeat(4 * 1024 * 1024 + 1)),
+        Duration::ZERO,
+    );
+    assert_eq!(client(&url).children(&url), Err(ReadError::BodyTooLarge));
+    server.join().unwrap();
+    let (url, server) = fixture(
+        "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nx".into(),
+        Duration::ZERO,
+    );
+    assert_eq!(client(&url).children(&url), Err(ReadError::Transport));
+    server.join().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    drop(listener);
+    assert_eq!(client(&url).children(&url), Err(ReadError::Transport));
+    let (url, server) = fixture(response(200, r#"{"jobs":[]}"#), Duration::from_millis(200));
+    let api = JenkinsClient::new(&url, None, Duration::from_millis(50)).unwrap();
+    assert_eq!(api.children(&url), Err(ReadError::Transport));
+    server.join().unwrap();
+}
