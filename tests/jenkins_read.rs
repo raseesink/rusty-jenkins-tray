@@ -82,8 +82,9 @@ fn lists_typed_children_and_sends_token_to_the_context_api() {
     assert_eq!(jobs[2].class, None);
     let request = server.join().unwrap();
     assert!(
-        request
-            .starts_with("GET /jenkins/api/json?tree=jobs%5Bname%2Curl%2C_class%5D HTTP/1.1\r\n"),
+        request.starts_with(
+            "GET /jenkins/api/json?tree=jobs%5Bname%2Curl%2C_class%2Ccolor%5D HTTP/1.1\r\n"
+        ),
         "{request}"
     );
     let authorization = request.lines().find_map(|line| {

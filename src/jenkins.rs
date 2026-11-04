@@ -13,6 +13,9 @@ const MAX_BODY: u64 = 4 * 1024 * 1024;
 const BUILD_FIELDS: &str =
     "number,timestamp,duration,estimatedDuration,result,building,url,description";
 
+mod discovery;
+pub use discovery::{DiscoveredJob, DiscoveryError};
+
 /// Closed, redacted errors: no response bodies, URLs, or credentials are retained.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadError {
@@ -30,6 +33,7 @@ pub struct JobEntry {
     pub url: String,
     #[serde(rename = "_class")]
     pub class: Option<String>,
+    pub color: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -132,7 +136,7 @@ impl JenkinsClient {
         struct Children {
             jobs: Vec<JobEntry>,
         }
-        let children: Children = self.get(resource, "jobs[name,url,_class]")?;
+        let children: Children = self.get(resource, "jobs[name,url,_class,color]")?;
         Ok(children.jobs)
     }
 
@@ -140,11 +144,16 @@ impl JenkinsClient {
         self.get(resource, &format!("name,color,queueItem[stuck],lastBuild[{BUILD_FIELDS}],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
     }
 
-    fn get<T: DeserializeOwned>(&self, resource: &str, tree: &str) -> Result<T, ReadError> {
-        let mut url = directory_url(resource)?;
+    fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {
+        let url = directory_url(resource)?;
         if url.origin() != self.base.origin() || !url.path().starts_with(self.base.path()) {
             return Err(ReadError::InvalidUrl);
         }
+        Ok(url)
+    }
+
+    fn get<T: DeserializeOwned>(&self, resource: &str, tree: &str) -> Result<T, ReadError> {
+        let mut url = self.resource_url(resource)?;
         url.set_path(&format!("{}api/json", url.path()));
         url.query_pairs_mut().append_pair("tree", tree);
         let mut request = self.http.get(url).header("Accept", "application/json");

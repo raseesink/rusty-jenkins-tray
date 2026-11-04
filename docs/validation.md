@@ -24,3 +24,11 @@
 - Formatting and Clippy with warnings denied pass. Local coverage: 308/308 regions, 14/14 functions, 182/182 lines (100% each), no project-source exclusions.
 - Dependency lockfile now includes reqwest 0.13.5, Rustls, serde, and serde_json. HTTPS verification stays enabled; custom roots/proxies can be supplied with a builder. A live Jenkins instance, real TLS endpoint, and Windows runtime remain unverified.
 - Review closes test gaps in exact authentication bytes, exact size-limit acceptance, post-header body timeout, custom redirect-policy refusal, and password-only URL userinfo. 22 tests pass; coverage remains 308/308 regions, 14/14 functions, 182/182 lines. See `docs/reviews/jenkins-read-client.md`.
+
+## Recursive job discovery
+
+- TDD red: discovery tests failed with missing DiscoveryError and discover before implementation.
+- Green: 29 tests pass (seven new discovery tests). Real HTTP sequences verify container classes/missing-color fallback, depth-first paths including branch slashes, duplicate/cyclic URLs, zero/exact/exceeded budgets, empty results, unsafe container/leaf URLs, root/subtree errors and a 96-level hierarchy.
+- Fixed fixture portability: accepted sockets inherited nonblocking mode on macOS; explicitly restored blocking mode before applying the read deadline.
+- Formatting, Clippy with warnings denied, and strict OpenSpec validation pass. Local coverage: 393/393 regions, 18/18 functions, 230/230 lines (100% each), no project-source exclusions.
+- Live Jenkins, native desktop/tray integration and Windows runtime verification remain outstanding.
