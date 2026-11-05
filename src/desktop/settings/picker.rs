@@ -2,6 +2,31 @@ use super::*;
 use crate::jenkins::JobEntry;
 use std::{collections::BTreeMap, sync::mpsc::TryRecvError};
 impl ControllerSettings {
+    /// Deselect the saved card identity without changing the editor's controller or drafts.
+    pub fn stop_monitoring(&mut self, key: &crate::polling::JobKey) -> Result<bool, SettingsError> {
+        let Some(path) = self
+            .configuration()
+            .servers()
+            .get(&key.controller)
+            .and_then(|server| server.selected.get(&key.relative_url))
+        else {
+            return Ok(false);
+        };
+        let job = DiscoveredJob {
+            path: path.clone(),
+            job: JobEntry {
+                name: String::new(),
+                url: format!("{}{}", key.controller, key.relative_url),
+                class: None,
+                color: None,
+            },
+        };
+        self.store
+            .update(|configuration| configuration.set_selected(&key.controller, &[job], false))
+            .map_err(SettingsError::Configuration)?;
+        Ok(true)
+    }
+
     pub fn attach_discovery(&mut self, worker: (DiscoveryWorker, Receiver<DiscoveryUpdate>)) {
         self.discovery = Some(worker);
         self.reload_projects();

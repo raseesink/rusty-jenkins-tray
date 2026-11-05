@@ -1,11 +1,11 @@
 ## 1. Durable action
 
-- [ ] 1.1 Write failing store/settings tests for exact saved identity, encoded/missing-discovery jobs, other-controller draft preservation, no-op targets and storage rollback; implement deselection until they pass.
+- [x] 1.1 Write failing store/settings tests for exact saved identity, encoded/missing-discovery jobs, other-controller draft preservation, no-op targets and storage rollback; implement deselection until they pass.
 
 ## 2. Monitor integration
 
-- [ ] 2.1 Write failing widget/session tests for keyboard activation, disk-before-publication, row/tray/history pruning, stale reports, retry/refresh failure and unavailable/quitting state; implement the card action until they pass.
-- [ ] 2.2 Verify Settings re-selection and unchanged pending build work/alert invalidation with regressions, inspect an actual fixture-window screenshot and document behavior.
+- [x] 2.1 Write failing widget/session tests for keyboard activation, disk-before-publication, row/tray/history pruning, stale reports, retry/refresh failure and unavailable/quitting state; implement the card action until they pass.
+- [x] 2.2 Verify Settings re-selection and unchanged pending build work/alert invalidation with regressions, inspect an actual fixture-window screenshot and document behavior.
 
 ## 3. Verification and completion
 

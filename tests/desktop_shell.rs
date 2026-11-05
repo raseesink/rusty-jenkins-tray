@@ -12,6 +12,8 @@ use rusty_jenkins_tray::{
 };
 use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Duration};
 
+type VerifyRefresh = Box<dyn Fn(&Configuration)>;
+
 #[derive(Default)]
 struct MonitorState {
     updates: Vec<WorkerUpdate>,
@@ -22,6 +24,7 @@ struct MonitorState {
     finished: bool,
     fail: bool,
     refresh_fail: bool,
+    verify_refresh: Option<VerifyRefresh>,
 }
 struct Monitor(Rc<RefCell<MonitorState>>);
 impl Monitoring for Monitor {
@@ -33,8 +36,11 @@ impl Monitoring for Monitor {
             Ok(std::mem::take(&mut s.updates))
         }
     }
-    fn refresh(&mut self, _: &Configuration) -> Result<u64, WorkerError> {
+    fn refresh(&mut self, configuration: &Configuration) -> Result<u64, WorkerError> {
         let mut s = self.0.borrow_mut();
+        if let Some(verify) = &s.verify_refresh {
+            verify(configuration);
+        }
         if s.fail || s.refresh_fail {
             Err(WorkerError::Closed)
         } else {
@@ -1985,4 +1991,307 @@ fn raw_status_tooltip_exposes_bounded_build_details() {
         h.query_by_label_contains("Description · <b>Release candidate</b>")
             .is_some()
     );
+}
+
+fn removal_desktop(path: &Path) -> (Desktop, Rc<RefCell<MonitorState>>, Rc<RefCell<TrayState>>) {
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, tray) = setup(config());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(path).unwrap());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    (desktop, monitor, tray)
+}
+#[test]
+fn stop_monitoring_keyboard_saves_before_refresh_prunes_status_and_rejects_old_reports() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut desktop, monitor, tray) = removal_desktop(&path);
+    let mut next = update(0);
+    next.report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .number = 43;
+    monitor.borrow_mut().updates = vec![next];
+    desktop.tick(&egui::Context::default(), 125);
+    assert_eq!(desktop.activity.len(), 1);
+    let saved_path = path.clone();
+    monitor.borrow_mut().verify_refresh = Some(Box::new(move |configuration| {
+        let saved = rusty_jenkins_tray::config::ConfigStore::open(&saved_path).unwrap();
+        assert_eq!(configuration, saved.config());
+        assert!(
+            saved.config().servers()["https://ci.example/"]
+                .selected
+                .is_empty()
+        );
+    }));
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Stop monitoring").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert!(h.state().report.as_ref().unwrap().jobs.is_empty());
+    assert!(h.query_by_label("Stop monitoring").is_none());
+    assert_eq!(h.state().status().result, BuildResult::Unknown);
+    assert_eq!(h.state().activity.len(), 1);
+    assert_eq!(monitor.borrow().refreshes, 1);
+    monitor.borrow_mut().updates = vec![update(0)];
+    h.state_mut().tick(&egui::Context::default(), 250);
+    assert!(h.state().report.as_ref().unwrap().jobs.is_empty());
+    assert_eq!(
+        tray.borrow().frames.last().unwrap().0.result,
+        BuildResult::Unknown
+    );
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    assert_eq!(
+        h.state_mut()
+            .stop_monitoring(&key, &egui::Context::default()),
+        Ok(false)
+    );
+    assert_eq!(monitor.borrow().refreshes, 1);
+}
+#[test]
+fn stop_monitoring_save_failure_keeps_card_and_can_retry_while_refresh_failure_stays_explicit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (desktop, monitor, _) = removal_desktop(&path);
+    let expected = desktop.configuration.clone();
+    let raw = desktop.report.clone();
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Stop monitoring").click_accesskit();
+    h.run();
+    assert_eq!(h.state().configuration, expected);
+    assert_eq!(h.state().report, raw);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(
+        h.query_by_label_contains("Unable to stop monitoring.")
+            .is_some()
+    );
+    assert!(h.query_by_label("Stop monitoring").is_some());
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    monitor.borrow_mut().refresh_fail = true;
+    h.get_by_label("Stop monitoring").click_accesskit();
+    h.run();
+    assert!(h.state().report.as_ref().unwrap().jobs.is_empty());
+    assert!(h.state().removal_error.is_none());
+    assert_eq!(h.state().error, Some(DesktopError::Worker));
+    assert!(
+        rusty_jenkins_tray::config::ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .servers()["https://ci.example/"]
+            .selected
+            .is_empty()
+    );
+    monitor.borrow_mut().updates = vec![update(0)];
+    h.state_mut().tick(&egui::Context::default(), 250);
+    assert!(h.state().report.as_ref().unwrap().jobs.is_empty());
+}
+#[test]
+fn stop_monitoring_is_disabled_without_storage_or_after_quit() {
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    assert_eq!(
+        desktop.stop_monitoring(&key, &egui::Context::default()),
+        Ok(false)
+    );
+    let h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(
+        h.get_by_label("Stop monitoring")
+            .accesskit_node()
+            .is_disabled()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut desktop, _, _) = removal_desktop(&path);
+    let bytes = std::fs::read(&path).unwrap();
+    desktop.action(Action::Quit, &egui::Context::default());
+    assert_eq!(
+        desktop.stop_monitoring(&key, &egui::Context::default()),
+        Ok(false)
+    );
+    let h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(
+        h.get_by_label("Stop monitoring")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn stop_monitoring_keeps_accepted_build_work_and_settings_can_reselect_silently() {
+    use rusty_jenkins_tray::desktop::projects::{DiscoverySource, DiscoveryWorker, ProjectsError};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    h.run();
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    h.state_mut().request_build(key.clone()).unwrap();
+    assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+    h.run();
+    h.get_by_label("Stop monitoring").click_accesskit();
+    h.run();
+    assert!(h.state().report.as_ref().unwrap().jobs.is_empty());
+    assert_eq!(h.state().builds.as_ref().unwrap().pending_key(), Some(&key));
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 125);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(h.query_by_label("Build queued.").is_none());
+    assert_eq!(
+        h.state().builds.as_ref().unwrap().last,
+        Some((key.clone(), Ok(())))
+    );
+    let project = DiscoveredJob {
+        path: vec!["Platform".into(), "API".into()],
+        job: JobEntry {
+            name: "API".into(),
+            url: format!("{}{}", key.controller, key.relative_url),
+            class: None,
+            color: None,
+        },
+    };
+    struct Source(DiscoveredJob);
+    impl DiscoverySource for Source {
+        fn discover(
+            &mut self,
+            _: &str,
+            _: &dyn Fn() -> bool,
+        ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+            Ok(vec![self.0.clone()])
+        }
+    }
+    let settings = h.state_mut().settings.as_mut().unwrap();
+    settings.select(&key.controller);
+    settings.attach_discovery(DiscoveryWorker::spawn(Box::new(Source(project))));
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while h.state().settings.as_ref().unwrap().loading {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 250);
+        std::thread::yield_now();
+    }
+    h.state_mut().settings_open = true;
+    h.set_size(egui::vec2(1000., 1500.));
+    h.run();
+    h.get_by_label("Platform / API").click();
+    h.run();
+    assert!(
+        h.state().configuration.servers()[&key.controller]
+            .selected
+            .contains_key(&key.relative_url)
+    );
+    let mut baseline = update(monitor.borrow().refreshes as u64);
+    baseline
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .number = 99;
+    monitor.borrow_mut().updates = vec![baseline];
+    h.state_mut().tick(&egui::Context::default(), 375);
+    assert_eq!(h.state().activity.len(), 0);
+    assert!(h.state().report.as_ref().unwrap().jobs.contains_key(&key));
+}
+#[test]
+fn removal_invalidates_queued_alerts_without_sending_after_delayed_permission() {
+    use rusty_jenkins_tray::alerts::{
+        AlertBackend, AlertError, AlertMessage, AlertService, Permission,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut desktop, _, _) = removal_desktop(&path);
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let (entered, started) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let sends = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    struct Gate {
+        entered: std::sync::mpsc::Sender<()>,
+        wait: Option<std::sync::mpsc::Receiver<()>>,
+        sends: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl AlertBackend for Gate {
+        fn permission(&mut self, _: bool) -> Result<Permission, AlertError> {
+            if let Some(wait) = self.wait.take() {
+                self.entered.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            }
+            Ok(Permission::Granted)
+        }
+        fn send(&mut self, _: &AlertMessage) -> Result<(), AlertError> {
+            self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    let mut alerts = AlertService::spawn(Box::new(Gate {
+        entered,
+        wait: Some(wait),
+        sends: sends.clone(),
+    }));
+    alerts.submit(AlertMessage::test(false)).unwrap();
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    alerts.submit(AlertMessage::test(false)).unwrap();
+    desktop.alerts = Some(alerts);
+    assert_eq!(
+        desktop.stop_monitoring(&key, &egui::Context::default()),
+        Ok(true)
+    );
+    release.send(()).unwrap();
+    desktop.alerts.as_mut().unwrap().check().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while desktop.alerts.as_ref().unwrap().management_pending() {
+        assert!(std::time::Instant::now() < deadline);
+        desktop.tick(&egui::Context::default(), 125);
+        std::thread::yield_now();
+    }
+    assert_eq!(sends.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

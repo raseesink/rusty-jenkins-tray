@@ -86,6 +86,7 @@ pub struct Desktop {
     pub closed: bool,
     pub settings: Option<settings::ControllerSettings>,
     pub settings_open: bool,
+    pub removal_error: Option<settings::SettingsError>,
     pub builds: Option<builds::BuildActions>,
     pub alerts: Option<crate::alerts::AlertService>,
     monitor: Box<dyn Monitoring>,
@@ -116,6 +117,7 @@ impl Desktop {
             closed: false,
             settings: None,
             settings_open: false,
+            removal_error: None,
             builds: None,
             alerts: None,
             policy: NotificationState::default(),
@@ -319,6 +321,30 @@ impl Desktop {
         }
         ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
     }
+    pub fn stop_monitoring(
+        &mut self,
+        key: &crate::polling::JobKey,
+        ctx: &egui::Context,
+    ) -> Result<bool, settings::SettingsError> {
+        if self.quitting {
+            return Ok(false);
+        }
+        let Some(settings) = &mut self.settings else {
+            return Ok(false);
+        };
+        match settings.stop_monitoring(key) {
+            Ok(true) => {
+                self.removal_error = None;
+                self.settings_changed(ctx);
+                Ok(true)
+            }
+            Ok(false) => Ok(false),
+            Err(error) => {
+                self.removal_error = Some(error);
+                Err(error)
+            }
+        }
+    }
     pub fn settings_changed(&mut self, ctx: &egui::Context) {
         let Some(settings) = &self.settings else {
             return;
@@ -346,6 +372,12 @@ impl Desktop {
         }
     }
     fn show_monitoring_state(&self, ui: &mut egui::Ui) {
+        if let Some(error) = self.removal_error {
+            ui.colored_label(
+                Color32::from_rgb(220, 60, 60),
+                format!("Unable to stop monitoring. {error}"),
+            );
+        }
         if let Some(error) = self.alerts.as_ref().and_then(|alerts| alerts.error) {
             ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
         }
@@ -404,6 +436,7 @@ impl Desktop {
         }
         let mut actions = Vec::new();
         let mut build_requests = Vec::new();
+        let mut stop_requests = Vec::new();
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
             .show(ui, |ui| {
@@ -569,6 +602,9 @@ impl Desktop {
                                                         ack_actions.push((key.clone(), 2));
                                                     }
                                                 }
+                                                if ui.add_enabled(self.settings.is_some() && !self.quitting, egui::Button::new("Stop monitoring"))
+                                                    .on_hover_text("Stops local monitoring only. Jenkins jobs and builds are unchanged. Re-select in Settings to monitor again.")
+                                                    .clicked() { stop_requests.push(key.clone()); }
                                             });
                                         });
                                 });
@@ -638,6 +674,9 @@ impl Desktop {
                     }
                 }
             });
+        for key in stop_requests {
+            let _ = self.stop_monitoring(&key, &ctx);
+        }
         for key in build_requests {
             let _ = self.request_build(key);
         }
