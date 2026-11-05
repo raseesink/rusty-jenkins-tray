@@ -336,7 +336,15 @@ fn smoke_result(enabled: bool, flags: u32) -> Result<(), DesktopError> {
         Ok(())
     }
 }
+type Prepared = (
+    Configuration,
+    WorkerMonitor,
+    Option<ControllerSettings>,
+    Option<super::builds::BuildActions>,
+);
+
 struct NativeServices {
+    builds: super::builds::BuildActions,
     monitor: WorkerMonitor,
     discovery: (DiscoveryWorker, Receiver<super::projects::DiscoveryUpdate>),
     authentication: (
@@ -353,6 +361,9 @@ fn monitor_from_vault(
         DiscoveryWorker::spawn(Box::new(JenkinsDiscovery::new(vault.clone())));
     let authentication = super::authentication::CredentialWorker::spawn(Box::new(vault.clone()));
     Ok(NativeServices {
+        builds: super::builds::BuildActions::new(Arc::new(super::builds::JenkinsBuildSource::new(
+            vault.clone(),
+        ))),
         monitor: WorkerMonitor::spawn(
             configuration,
             Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
@@ -364,22 +375,20 @@ fn monitor_from_vault(
 fn configuration_error(_: SettingsError) -> DesktopError {
     DesktopError::Configuration
 }
-fn prepare(
-    options: &LaunchOptions,
-) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
+fn prepare(options: &LaunchOptions) -> Result<Prepared, DesktopError> {
     prepare_with_directory(options, dirs::config_dir())
 }
 fn prepare_with_directory(
     options: &LaunchOptions,
     directory: Option<PathBuf>,
-) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
+) -> Result<Prepared, DesktopError> {
     prepare_with_identity(options, directory, crate::bundle::application_identifier())
 }
 fn prepare_with_identity(
     options: &LaunchOptions,
     directory: Option<PathBuf>,
     identifier: Option<String>,
-) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
+) -> Result<Prepared, DesktopError> {
     if options.require_bundle {
         verify_bundle(identifier.as_deref())?;
     }
@@ -387,7 +396,7 @@ fn prepare_with_identity(
         std::fs::create_dir_all(&options.smoke_output).map_err(|_| DesktopError::Window)?;
         let configuration = fixture_configuration();
         let monitor = WorkerMonitor::spawn(configuration.clone(), Box::new(Fixture));
-        Ok((configuration, monitor, None))
+        Ok((configuration, monitor, None, None))
     } else {
         let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
             .map_err(configuration_error)?;
@@ -396,7 +405,12 @@ fn prepare_with_identity(
         monitor_from_vault(configuration.clone(), CredentialVault::native()).map(|services| {
             settings.attach_discovery(services.discovery);
             settings.authentication.attach(services.authentication);
-            (configuration, services.monitor, Some(settings))
+            (
+                configuration,
+                services.monitor,
+                Some(settings),
+                Some(services.builds),
+            )
         })
     }
 }
@@ -410,7 +424,7 @@ fn run_with(
     options: LaunchOptions,
     launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
 ) -> Result<(), DesktopError> {
-    let (configuration, monitor, settings) = prepare(&options)?;
+    let (configuration, monitor, settings, builds) = prepare(&options)?;
     let flags = Arc::new(AtomicU32::new(0));
     let app_flags = flags.clone();
     let native_options = eframe::NativeOptions {
@@ -426,6 +440,7 @@ fn run_with(
             NativeTray::create().map(|tray| {
                 let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(tray));
                 desktop.settings = settings;
+                desktop.builds = builds;
                 Box::new(NativeApp {
                     desktop,
                     epoch: Instant::now(),

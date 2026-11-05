@@ -48,3 +48,9 @@ eframe/egui 0.37 provides Rust widgets, AccessKit and an explicit hidden-window 
 Each monitored job offers **Open project** and **Open console**. Console navigation uses the displayed last build number, including when the snapshot is stale, and is disabled until a build is known. Double-click the job title to open the console for failed, unstable or running jobs; other jobs open their project page. Acknowledgement does not change this shortcut.
 
 Buttons support keyboard activation. Navigation preserves controller context and encoded job directories and ignores URLs supplied in build payloads. Invalid destinations disable the actions. Browser requests use the system default browser through eframe on macOS and Windows; a request does not verify that the external browser opened or loaded Jenkins. Browser authentication uses its own session.
+
+## Run a build
+
+Use **Run build** on a monitored job to submit its standard Jenkins build action. Submission resolves current controller credentials on a background thread. Only one submission can be in progress; the interface stays responsive and Quit waits for it to finish. Accepted requests show **Build queued.** and refresh monitoring; this does not imply the build started or succeeded. Results remain attached to the original job/controller even if selection changes.
+
+A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads. Parameter forms, per-project build tokens/cause and queue cancellation are not implemented yet.

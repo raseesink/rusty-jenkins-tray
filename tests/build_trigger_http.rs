@@ -1,0 +1,251 @@
+use rusty_jenkins_tray::jenkins::{JenkinsClient, ReadError, TriggerError};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Server {
+    base: String,
+    requests: Arc<Mutex<Vec<String>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+impl Server {
+    fn new(responses: Vec<String>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let handle = thread::spawn(move || {
+            let mut responses = responses.into_iter();
+            while !stopping.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
+                        let mut bytes = Vec::new();
+                        while !bytes.ends_with(b"\r\n\r\n") {
+                            let mut b = [0];
+                            if stream.read_exact(&mut b).is_err() {
+                                break;
+                            }
+                            bytes.push(b[0]);
+                        }
+                        seen.lock().unwrap().push(String::from_utf8(bytes).unwrap());
+                        let _ = stream.write_all(responses.next().unwrap_or_default().as_bytes());
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1))
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            }
+        });
+        Self {
+            base,
+            requests,
+            stop,
+            thread: Some(handle),
+        }
+    }
+    fn client(&self, token: bool) -> JenkinsClient {
+        JenkinsClient::new(
+            &self.base,
+            token.then(|| ("user".into(), "token".into())),
+            Duration::from_millis(200),
+        )
+        .unwrap()
+    }
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.thread.take().unwrap().join().unwrap();
+    }
+}
+fn response(status: u16, headers: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}",
+        body.len()
+    )
+}
+fn crumb(field: &str, value: &str) -> String {
+    serde_json::json!({"crumbRequestField":field,"crumb":value}).to_string()
+}
+#[test]
+fn token_posts_exact_encoded_job_once_and_only_201_202_are_accepted() {
+    for code in [201, 202, 200, 302, 401, 403, 404, 500] {
+        let s = Server::new(vec![response(
+            code,
+            "Location: https://foreign.example/\r\n",
+            "secret-body",
+        )]);
+        let result = s
+            .client(true)
+            .trigger_build(&format!("{}job/team/job/feature%2Fmain/", s.base));
+        assert_eq!(
+            result,
+            if [201, 202].contains(&code) {
+                Ok(())
+            } else {
+                Err(TriggerError::Http(code))
+            }
+        );
+        let requests = s.requests();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].starts_with(
+            "POST /jenkins/job/team/job/feature%2Fmain/build?delay=0sec HTTP/1.1\r\n"
+        ));
+        assert!(
+            requests[0]
+                .to_lowercase()
+                .contains("authorization: basic dxnlcjp0b2tlbg==")
+        );
+    }
+}
+#[test]
+fn anonymous_crumb_session_and_disabled_issuer() {
+    for disabled in [false, true] {
+        let first = if disabled {
+            response(404, "", "")
+        } else {
+            response(
+                200,
+                "Set-Cookie: JSESSIONID=fixture; Path=/jenkins/; HttpOnly\r\n",
+                &crumb("Jenkins-Crumb", "crumb-value"),
+            )
+        };
+        let s = Server::new(vec![first, response(201, "", "")]);
+        assert_eq!(
+            s.client(false).trigger_build(&format!("{}job/api", s.base)),
+            Ok(())
+        );
+        let requests = s.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("GET /jenkins/crumbIssuer/api/json HTTP/1.1\r\n"));
+        let post = requests[1].to_lowercase();
+        assert!(!post.contains("authorization:"));
+        assert_eq!(post.contains("jenkins-crumb: crumb-value"), !disabled);
+        assert_eq!(post.contains("cookie: jsessionid=fixture"), !disabled);
+    }
+}
+#[test]
+fn preparation_rejects_http_payload_and_header_failures_without_posting() {
+    let mut cases = vec![
+        (
+            response(403, "", "secret"),
+            TriggerError::Preparation(ReadError::Http(403)),
+        ),
+        (
+            response(302, "Location: https://evil.example/\r\n", ""),
+            TriggerError::Preparation(ReadError::Http(302)),
+        ),
+        (
+            response(200, "", "invalid"),
+            TriggerError::Preparation(ReadError::InvalidPayload),
+        ),
+        (
+            response(200, "", &"x".repeat(65537)),
+            TriggerError::Preparation(ReadError::BodyTooLarge),
+        ),
+    ];
+    for (field, value) in [
+        ("", "crumb"),
+        ("bad field", "crumb"),
+        ("Jenkins-Crumb", ""),
+        ("Jenkins-Crumb", "line\nsecret"),
+        ("Authorization", "secret"),
+        ("Host", "evil.example"),
+        ("Cookie", "secret"),
+        ("Content-Length", "12"),
+        ("Connection", "upgrade"),
+        ("Transfer-Encoding", "chunked"),
+        ("Proxy-Authorization", "secret"),
+        ("Upgrade", "h2c"),
+        ("TE", "trailers"),
+        ("Trailer", "secret"),
+    ] {
+        cases.push((
+            response(200, "", &crumb(field, value)),
+            TriggerError::InvalidCrumb,
+        ));
+    }
+    for (wire, expected) in cases {
+        let s = Server::new(vec![wire]);
+        let result = s
+            .client(false)
+            .trigger_build(&format!("{}job/api/", s.base));
+        assert_eq!(result, Err(expected));
+        assert_eq!(s.requests().len(), 1);
+        assert!(!format!("{result:?}").contains("secret"));
+    }
+}
+#[test]
+fn dropped_post_response_is_uncertain_and_never_retried() {
+    let s = Server::new(vec![String::new()]);
+    assert_eq!(
+        s.client(true).trigger_build(&format!("{}job/api/", s.base)),
+        Err(TriggerError::Uncertain)
+    );
+    thread::sleep(Duration::from_millis(30));
+    assert_eq!(s.requests().len(), 1);
+    let s = Server::new(vec![String::new()]);
+    assert_eq!(
+        s.client(false)
+            .trigger_build(&format!("{}job/api/", s.base)),
+        Err(TriggerError::Preparation(ReadError::Transport))
+    );
+    assert_eq!(s.requests().len(), 1);
+}
+#[test]
+fn invalid_destinations_send_neither_crumb_nor_post() {
+    let s = Server::new(vec![]);
+    let c = s.client(false);
+    for url in [
+        "https://foreign.example/job/api/".to_owned(),
+        format!("{}../job/api/", s.base),
+        format!("{}job/api/?secret", s.base),
+        format!("{}job/api/#secret", s.base),
+        "http://user:secret@127.0.0.1/".into(),
+    ] {
+        assert_eq!(
+            c.trigger_build(&url),
+            Err(TriggerError::Preparation(ReadError::InvalidUrl))
+        );
+    }
+    assert!(s.requests().is_empty());
+}
+#[test]
+fn crumb_exact_bound_and_truncated_body_are_distinguished() {
+    let mut body = crumb("X-Custom-Crumb", "value");
+    body.push_str(&" ".repeat(65536 - body.len()));
+    let s = Server::new(vec![response(200, "", &body), response(202, "", "")]);
+    assert_eq!(
+        s.client(false)
+            .trigger_build(&format!("{}job/api/", s.base)),
+        Ok(())
+    );
+    let s = Server::new(vec![
+        "HTTP/1.1 200 OK\r\nContent-Length: 999\r\nConnection: close\r\n\r\n{}".into(),
+    ]);
+    let started = Instant::now();
+    assert_eq!(
+        s.client(false)
+            .trigger_build(&format!("{}job/api/", s.base)),
+        Err(TriggerError::Preparation(ReadError::Transport))
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}

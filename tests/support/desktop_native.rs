@@ -123,7 +123,7 @@ fn framework_success_is_propagated_without_a_native_window() {
 }
 #[test]
 fn normal_preparation_uses_real_worker_and_supports_all_monitor_controls() {
-    let (configuration, mut monitor, _) = prepare(&test_options()).unwrap();
+    let (configuration, mut monitor, _, _) = prepare(&test_options()).unwrap();
     assert!(configuration.servers().is_empty());
     let until = Instant::now() + Duration::from_secs(3);
     loop {
@@ -155,7 +155,7 @@ impl Tray for TestTray {
 }
 #[test]
 fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
-    let (configuration, mut monitor, _) = prepare(&test_options()).unwrap();
+    let (configuration, mut monitor, _, _) = prepare(&test_options()).unwrap();
     monitor.stop();
     monitor.join().unwrap();
     let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
@@ -220,7 +220,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
 }
 #[test]
 fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
-    let (configuration, mut monitor, _) = prepare(&LaunchOptions {
+    let (configuration, mut monitor, _, _) = prepare(&LaunchOptions {
         smoke: true,
         configuration: None,
         ..Default::default()
@@ -260,7 +260,7 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
 }
 #[test]
 fn final_queued_update_is_delivered_before_closed_error() {
-    let (_, mut monitor, _) = prepare(&test_options()).unwrap();
+    let (_, mut monitor, _, _) = prepare(&test_options()).unwrap();
     monitor.stop();
     monitor.join().unwrap();
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -297,16 +297,17 @@ fn default_startup_keeps_the_store_and_missing_location_is_explicit() {
         Err(DesktopError::Configuration)
     ));
     let directory = tempfile::tempdir().unwrap();
-    let (_, mut monitor, settings) =
+    let (_, mut monitor, settings, builds) =
         prepare_with_directory(&LaunchOptions::default(), Some(directory.path().to_owned()))
             .unwrap();
+    assert!(builds.is_some());
     let mut settings = settings.unwrap();
     settings.name = "Persisted".into();
     settings.url = "https://ci.example/".into();
     settings.save().unwrap();
     monitor.stop();
     monitor.join().unwrap();
-    let (configuration, mut monitor, _) =
+    let (configuration, mut monitor, _, _) =
         prepare_with_directory(&LaunchOptions::default(), Some(directory.path().to_owned()))
             .unwrap();
     assert_eq!(
@@ -369,7 +370,7 @@ fn required_identity_is_checked_before_fixture_preparation() {
         prepare_with_identity(&options, None, None),
         Err(DesktopError::Bundle)
     ));
-    let (_, mut monitor, _) =
+    let (_, mut monitor, _, _) =
         prepare_with_identity(&options, None, Some(crate::bundle::APP_ID.into())).unwrap();
     monitor.stop();
     monitor.join().unwrap();

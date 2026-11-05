@@ -15,7 +15,9 @@ const BUILD_FIELDS: &str =
     "number,timestamp,duration,estimatedDuration,result,building,url,description";
 
 mod discovery;
+mod trigger;
 pub use discovery::{DiscoveredJob, DiscoveryError};
+pub use trigger::TriggerError;
 
 /// Closed, redacted errors: no response bodies, URLs, or credentials are retained.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -121,6 +123,8 @@ impl JenkinsClient {
         let base = directory_url(base)?;
         let http = builder
             .timeout(timeout)
+            .cookie_store(true)
+            .retry(reqwest::retry::never())
             .redirect(Policy::none())
             .tls_danger_accept_invalid_certs(false)
             .tls_danger_accept_invalid_hostnames(false)

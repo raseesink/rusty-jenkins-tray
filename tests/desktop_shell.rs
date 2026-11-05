@@ -1560,3 +1560,117 @@ fn title_shortcut_opens_healthy_project_and_rejects_invalid_destination() {
     }
     assert!(h.state().1.is_empty());
 }
+
+struct GatedBuild {
+    entered: std::sync::mpsc::Sender<rusty_jenkins_tray::polling::JobKey>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    result: Result<(), rusty_jenkins_tray::desktop::builds::BuildError>,
+}
+impl rusty_jenkins_tray::desktop::builds::BuildSource for GatedBuild {
+    fn trigger(
+        &self,
+        key: &rusty_jenkins_tray::polling::JobKey,
+    ) -> Result<(), rusty_jenkins_tray::desktop::builds::BuildError> {
+        self.entered.send(key.clone()).unwrap();
+        self.release.lock().unwrap().recv().unwrap();
+        self.result
+    }
+}
+fn build_harness(
+    result: Result<(), rusty_jenkins_tray::desktop::builds::BuildError>,
+) -> (
+    Harness<'static, Desktop>,
+    Rc<RefCell<MonitorState>>,
+    std::sync::mpsc::Receiver<JobKey>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    let (entered, started) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    desktop.builds = Some(rusty_jenkins_tray::desktop::builds::BuildActions::new(
+        std::sync::Arc::new(GatedBuild {
+            entered,
+            release: std::sync::Mutex::new(wait),
+            result,
+        }),
+    ));
+    let harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    (harness, monitor, started, release)
+}
+#[test]
+fn run_build_widgets_disable_duplicates_refresh_after_acceptance_and_show_failures() {
+    use rusty_jenkins_tray::{desktop::builds::BuildError, jenkins::TriggerError};
+    for result in [Ok(()), Err(BuildError::Trigger(TriggerError::Uncertain))] {
+        let (mut h, monitor, started, release) = build_harness(result);
+        h.get_by_label("Run build").click_accesskit();
+        h.run();
+        let key = started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(h.get_by_label("Run build").accesskit_node().is_disabled());
+        assert!(h.query_by_label("Submitting build…").is_some());
+        assert_eq!(
+            h.state_mut().request_build(key.clone()),
+            Err(BuildError::Busy)
+        );
+        h.state_mut()
+            .action(Action::Hide, &egui::Context::default());
+        h.state_mut()
+            .action(Action::Cancel, &egui::Context::default());
+        h.state_mut().tick(&egui::Context::default(), 125);
+        assert_eq!(monitor.borrow().refreshes, 0);
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            h.state_mut().tick(&egui::Context::default(), 250);
+            std::thread::yield_now();
+        }
+        h.run();
+        assert_eq!(monitor.borrow().refreshes, usize::from(result.is_ok()));
+        let label = if result.is_ok() {
+            "Build queued.".into()
+        } else {
+            BuildError::Trigger(TriggerError::Uncertain).to_string()
+        };
+        assert!(h.query_by_label(&label).is_some());
+    }
+}
+#[test]
+fn build_submission_keeps_quit_responsive_and_settings_do_not_retarget_results() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    h.state_mut().request_build(key.clone()).unwrap();
+    assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+    h.state_mut()
+        .configuration
+        .clear_selected(&key.controller)
+        .unwrap();
+    h.state_mut().report.as_mut().unwrap().jobs.clear();
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    monitor.borrow_mut().finished = true;
+    h.state_mut().tick(&egui::Context::default(), 125);
+    assert!(!h.state().closed);
+    assert_eq!(
+        h.state_mut().request_build(key.clone()),
+        Err(BuildError::Stopped)
+    );
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while !h.state().closed {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 250);
+        std::thread::yield_now();
+    }
+    assert_eq!(h.state().builds.as_ref().unwrap().last, Some((key, Ok(()))));
+    assert_eq!(monitor.borrow().refreshes, 0);
+    h.run();
+    assert!(h.query_by_label("Build queued.").is_none());
+    let (mut empty, _, _) = setup(config());
+    assert_eq!(
+        empty.request_build(update(0).report.jobs.pop_first().unwrap().0),
+        Err(BuildError::Stopped)
+    );
+}

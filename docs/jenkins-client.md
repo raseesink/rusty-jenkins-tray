@@ -16,3 +16,11 @@ Errors are closed variants: InvalidUrl, InvalidTimeout, Http(status), Transport,
 Discovery validates every destination, including leaves, against the controller context. Normalized directory URLs are deduplicated; controller self-links and cycles terminate. The first depth-first encounter owns metadata/path. The budget counts unique controller/container/leaf URLs; duplicates are free. Zero forbids even the controller read. DiscoveryError is either Read(redacted read error) or LimitExceeded; an unreadable subtree or exhausted budget never returns a successful partial list. Directory slashes, default ports and URL dot segments are normalized; not all possible server-side URL aliases are resolved.
 
 Polling, persistent selection/credentials, causes/culprits and richer build detail, job actions, native tray/UI, and platform delivery are still required.
+
+## Build submission
+
+`JenkinsClient::trigger_build` posts once to the validated job's `build?delay=0sec` endpoint. It retains the controller context and encoded job path and refuses redirects. HTTP 201/202 indicate acceptance. Other statuses stay typed; a POST transport failure is `TriggerError::Uncertain`, because Jenkins may already have queued the build. Automatic HTTP retries are disabled.
+
+Saved credentials are username/API token pairs and use Jenkins' documented CSRF exemption. Genuine anonymous access first fetches `crumbIssuer/api/json` and retains the transient session cookie for the crumb-bearing POST. Only crumb 404 permits a crumb-free attempt. Preparation errors, malformed/reserved headers and bodies over 64 KiB prevent POST. Tokens, crumbs, cookies, response bodies and raw URLs are absent from returned errors. Session cookies remain in the client's in-memory HTTP cookie store; none are persisted. The production action creates a fresh client per submission.
+
+Each HTTP operation has the existing positive timeout (10 seconds in the desktop action), with certificate validation enabled. Anonymous preparation plus submission can take up to two request timeouts; native credential-store interaction may take longer. See [Jenkins CSRF protection](https://www.jenkins.io/doc/book/security/csrf-protection/) and [remote API submission](https://www.jenkins.io/doc/book/using/remote-access-api/).

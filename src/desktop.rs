@@ -11,6 +11,7 @@ use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{collections::VecDeque, path::Path, time::Duration};
 
 pub mod authentication;
+pub mod builds;
 mod native;
 pub mod navigation;
 pub mod projects;
@@ -83,6 +84,7 @@ pub struct Desktop {
     pub closed: bool,
     pub settings: Option<settings::ControllerSettings>,
     pub settings_open: bool,
+    pub builds: Option<builds::BuildActions>,
     monitor: Box<dyn Monitoring>,
     tray: Box<dyn Tray>,
     policy: NotificationState,
@@ -111,6 +113,7 @@ impl Desktop {
             closed: false,
             settings: None,
             settings_open: false,
+            builds: None,
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
@@ -162,12 +165,24 @@ impl Desktop {
             Action::Quit => {
                 self.quitting = true;
                 self.monitor.stop();
+                if let Some(builds) = &mut self.builds {
+                    builds.stop();
+                }
                 if let Some(settings) = &mut self.settings {
                     settings.stop_discovery();
                     settings.authentication.stop();
                 }
             }
         }
+    }
+    pub fn request_build(&mut self, key: crate::polling::JobKey) -> Result<(), builds::BuildError> {
+        if self.quitting {
+            return Err(builds::BuildError::Stopped);
+        }
+        self.builds
+            .as_mut()
+            .ok_or(builds::BuildError::Stopped)?
+            .request(key, &self.configuration)
     }
     pub fn tick(&mut self, ctx: &egui::Context, elapsed_ms: u64) {
         for action in self.tray.actions() {
@@ -180,6 +195,10 @@ impl Desktop {
             } else {
                 self.action(Action::Quit, ctx);
             }
+        }
+        let build_accepted = self.builds.as_mut().is_some_and(builds::BuildActions::poll);
+        if build_accepted && !self.quitting {
+            self.action(Action::Refresh, ctx);
         }
         let authentication_changed = if let Some(settings) = &mut self.settings {
             let changed = settings.authentication.poll();
@@ -201,6 +220,10 @@ impl Desktop {
         if self.quitting {
             if !self.closed
                 && self.monitor.is_finished()
+                && self
+                    .builds
+                    .as_ref()
+                    .is_none_or(builds::BuildActions::is_finished)
                 && self.settings.as_ref().is_none_or(|settings| {
                     settings.discovery_finished() && settings.authentication.is_finished()
                 })
@@ -217,6 +240,9 @@ impl Desktop {
                     && settings.authentication.join().is_err()
                 {
                     self.monitoring_failed();
+                }
+                if let Some(builds) = &mut self.builds {
+                    builds.join();
                 }
                 self.closed = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -332,6 +358,7 @@ impl Desktop {
             return;
         }
         let mut actions = Vec::new();
+        let mut build_requests = Vec::new();
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
             .show(ui, |ui| {
@@ -434,6 +461,22 @@ impl Desktop {
                                                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                                                 }
                                             });
+                                            if let Some(builds) = &self.builds {
+                                                if ui.add_enabled(builds.can_submit() && !self.quitting, egui::Button::new("Run build")).clicked() {
+                                                    build_requests.push(key.clone());
+                                                }
+                                                if builds.pending_key() == Some(key) {
+                                                    ui.label("Submitting build…");
+                                                }
+                                                if let Some((target, result)) = &builds.last
+                                                    && target == key
+                                                {
+                                                    match result {
+                                                        Ok(()) => { ui.label("Build queued."); }
+                                                        Err(error) => { ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string()); }
+                                                    }
+                                                }
+                                            }
                                             let status = view.status();
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.colored_label(
@@ -542,6 +585,9 @@ impl Desktop {
                     }
                 }
             });
+        for key in build_requests {
+            let _ = self.request_build(key);
+        }
         for action in actions {
             self.action(action, &ctx);
         }
