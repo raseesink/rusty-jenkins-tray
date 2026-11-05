@@ -12,4 +12,4 @@
 
 - [x] 3.1 Pass formatting, strict Clippy, full tests, 100% production line/function/region coverage and existing macOS native smoke without source exclusions.
 - [x] 3.2 Review PE validation/publication/archive/CI behavior, fix issues with regression evidence and commit review results.
-- [ ] 3.3 Verify scenarios, sync/archive specifications, commit and reassess remaining Windows verification and parity work.
+- [x] 3.3 Verify scenarios, sync/archive specifications, commit and reassess remaining Windows verification and parity work.
