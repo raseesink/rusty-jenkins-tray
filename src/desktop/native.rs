@@ -25,23 +25,44 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
 };
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LaunchOptions {
     pub configuration: Option<PathBuf>,
     pub smoke: bool,
+    pub require_bundle: bool,
+    pub smoke_output: PathBuf,
+}
+impl Default for LaunchOptions {
+    fn default() -> Self {
+        Self {
+            configuration: None,
+            smoke: false,
+            require_bundle: false,
+            smoke_output: PathBuf::from("target"),
+        }
+    }
 }
 impl LaunchOptions {
     pub fn parse(arguments: Vec<OsString>) -> Result<Self, DesktopError> {
         let mut options = Self::default();
+        let mut output_supplied = false;
         let mut args = arguments.into_iter();
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--smoke") => options.smoke = true,
+                Some("--require-bundle") => options.require_bundle = true,
+                Some("--smoke-output") => {
+                    options.smoke_output = args.next().ok_or(DesktopError::Arguments)?.into();
+                    output_supplied = true;
+                }
                 Some("--config") => {
                     options.configuration = Some(args.next().ok_or(DesktopError::Arguments)?.into())
                 }
                 _ => return Err(DesktopError::Arguments),
             }
+        }
+        if output_supplied && !options.smoke {
+            return Err(DesktopError::Arguments);
         }
         Ok(options)
     }
@@ -175,6 +196,7 @@ struct NativeApp {
     desktop: Desktop,
     epoch: Instant,
     smoke: bool,
+    smoke_output: PathBuf,
     phase: u64,
     smoke_flags: Arc<AtomicU32>,
 }
@@ -190,7 +212,7 @@ impl eframe::App for NativeApp {
             if phase == 1 {
                 capture(
                     ctx,
-                    "target/desktop-smoke-light.png",
+                    self.smoke_output.join("desktop-smoke-light.png"),
                     16,
                     self.smoke_flags.clone(),
                 );
@@ -202,7 +224,7 @@ impl eframe::App for NativeApp {
             if phase == 3 {
                 capture(
                     ctx,
-                    "target/desktop-smoke-dark.png",
+                    self.smoke_output.join("desktop-smoke-dark.png"),
                     32,
                     self.smoke_flags.clone(),
                 );
@@ -300,9 +322,9 @@ fn save_screenshot(image: &egui::ColorImage, path: &Path) -> Result<(), DesktopE
 fn screenshot_result(result: image::ImageResult<()>) -> Result<(), DesktopError> {
     result.map_err(|_| DesktopError::Window)
 }
-fn capture(ctx: &egui::Context, path: &'static str, flag: u32, flags: Arc<AtomicU32>) {
+fn capture(ctx: &egui::Context, path: PathBuf, flag: u32, flags: Arc<AtomicU32>) {
     ctx.request_screenshot(move |image| {
-        if save_screenshot(&image, Path::new(path)).is_ok() {
+        if save_screenshot(&image, &path).is_ok() {
             flags.fetch_or(flag, Ordering::Relaxed);
         }
     });
@@ -351,7 +373,18 @@ fn prepare_with_directory(
     options: &LaunchOptions,
     directory: Option<PathBuf>,
 ) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
+    prepare_with_identity(options, directory, crate::bundle::application_identifier())
+}
+fn prepare_with_identity(
+    options: &LaunchOptions,
+    directory: Option<PathBuf>,
+    identifier: Option<String>,
+) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
+    if options.require_bundle {
+        verify_bundle(identifier.as_deref())?;
+    }
     if options.smoke {
+        std::fs::create_dir_all(&options.smoke_output).map_err(|_| DesktopError::Window)?;
         let configuration = fixture_configuration();
         let monitor = WorkerMonitor::spawn(configuration.clone(), Box::new(Fixture));
         Ok((configuration, monitor, None))
@@ -397,6 +430,7 @@ fn run_with(
                     desktop,
                     epoch: Instant::now(),
                     smoke: options.smoke,
+                    smoke_output: options.smoke_output,
                     phase: 0,
                     smoke_flags: app_flags,
                 }) as Box<dyn eframe::App>
@@ -410,3 +444,11 @@ fn run_with(
 #[cfg(test)]
 #[path = "../../tests/support/desktop_native.rs"]
 mod tests;
+
+fn verify_bundle(identifier: Option<&str>) -> Result<(), DesktopError> {
+    if identifier == Some(crate::bundle::APP_ID) {
+        Ok(())
+    } else {
+        Err(DesktopError::Bundle)
+    }
+}

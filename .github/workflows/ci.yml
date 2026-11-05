@@ -27,6 +27,16 @@ jobs:
       - run: cargo test --test credentials_native --locked -- --ignored
       - run: bash scripts/coverage.sh
         shell: bash
+      - name: Package macOS development app
+        if: runner.os == 'macOS'
+        run: |
+          cargo run --bin bundle-app --locked -- target/debug/rusty-jenkins-tray "target/bundle/Rusty Jenkins Tray.app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "target/bundle/Rusty Jenkins Tray.app" target/bundle/RustyJenkinsTray-macos-dev.zip
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: RustyJenkinsTray-macos-dev
+          path: target/bundle/RustyJenkinsTray-macos-dev.zip
       - uses: actions/upload-artifact@v7
         if: always()
         with:

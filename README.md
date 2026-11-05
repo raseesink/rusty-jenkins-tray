@@ -4,6 +4,8 @@ Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray),
 
 A Rust desktop and native tray shell with [background polling](docs/polling.md), [Jenkins reads](docs/jenkins-client.md), [configuration](docs/configuration.md), [native credentials](docs/credentials.md) and [notification policy](docs/notifications.md). See [desktop runtime instructions](docs/desktop.md) and [the roadmap](docs/roadmap.md) for remaining notifications/preferences, actions and delivery work.
 
+A signed [macOS development app bundle](docs/packaging.md) can be built locally; CI is configured to upload its ZIP artifact.
+
 ```sh
 cargo run --locked
 cargo run --locked -- --config /path/to/settings.json

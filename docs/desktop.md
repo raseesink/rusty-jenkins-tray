@@ -21,7 +21,7 @@ The window groups jobs by controller, searches hierarchical names without case s
 
 Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows/focuses it; the menu also offers Hide window, Refresh and Quit. The tray uses the shared health icon and tooltip, updating all eight building frames every 125ms. eframe's logic callback continues while the window is hidden. A tray update failure brings the window back and disables hiding. Closing without a healthy tray quits.
 
-Quit requests worker stop and keeps the event loop running until the current operation finishes, then joins and closes. The configured HTTP deadline is ten seconds; native credential authorization follows OS behavior. Native notifications/sounds and app packaging remain roadmap work.
+Quit requests worker stop and keeps the event loop running until the current operation finishes, then joins and closes. The configured HTTP deadline is ten seconds; native credential authorization follows OS behavior. A signed [macOS development bundle](packaging.md) is available. Native notifications/sounds and release packaging remain roadmap work.
 
 ## Native smoke and coverage
 
@@ -29,7 +29,7 @@ Quit requests worker stop and keeps the event loop running until the current ope
 cargo run --locked -- --smoke
 ```
 
-Smoke mode uses in-memory fixture jobs and never reads user settings or credentials. It creates a real window/tray, refreshes, captures the app's own light/dark window, hides/reopens and quits. It requires all eight animation frames, an accepted report, both captures, hidden/reopened states and clean worker shutdown. Missing evidence fails the command. Images are written to `target/desktop-smoke-light.png` and `target/desktop-smoke-dark.png`; run from the repository so that `target` exists.
+Smoke mode uses in-memory fixture jobs and never reads user settings or credentials. It creates a real window/tray, refreshes, captures the app's own light/dark window, hides/reopens and quits. It requires all eight animation frames, an accepted report, both captures, hidden/reopened states and clean worker shutdown. Missing evidence fails the command. Images default to `target/desktop-smoke-light.png` and `target/desktop-smoke-dark.png`. Use `--smoke-output DIR` with `--smoke` to choose another directory; the app creates it before opening the window. `--require-bundle` additionally requires the expected macOS runtime app identity.
 
 Combine native and headless execution for the full project coverage gate:
 
@@ -37,7 +37,7 @@ Combine native and headless execution for the full project coverage gate:
 bash scripts/coverage.sh
 ```
 
-The script cleans old profiles, runs all default tests (including expected CLI failure), explicitly runs the ignored native smoke test against the instrumented executable, then enforces 100% line/function/region coverage. Using the test-built executable keeps one dependency-feature graph for UI tests and native runtime coverage. There are no project-source exclusions. Native startup, adapter setters, executable and event loop are included. Native smoke is additional runtime evidence and does not establish every OS event or branch. Windows runtime verification must be recorded separately from macOS results.
+The script cleans old profiles, runs all default tests (including expected CLI failure), explicitly runs the ignored native smoke tests against the instrumented executables, then enforces 100% line/function/region coverage. Using the test-built executable keeps one dependency-feature graph for UI tests and native runtime coverage. There are no project-source exclusions. Native startup, adapter setters, executable and event loop are included. Native smoke is additional runtime evidence and does not establish every OS event or branch. Windows runtime verification must be recorded separately from macOS results.
 
 ## Framework decision
 

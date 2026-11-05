@@ -22,6 +22,7 @@ pub enum DesktopError {
     Worker,
     Tray,
     Window,
+    Bundle,
     Arguments,
 }
 impl std::fmt::Display for DesktopError {
@@ -32,8 +33,9 @@ impl std::fmt::Display for DesktopError {
                 "Monitoring stopped unexpectedly. Restart the application to reconnect."
             }
             Self::Tray => "The tray icon is unavailable. Keep this window open or quit.",
+            Self::Bundle=>"Run from the signed Rusty Jenkins Tray.app bundle.",
             Self::Window => "Unable to start the desktop window.",
-            Self::Arguments => "Usage: rusty-jenkins-tray [--config PATH] [--smoke]",
+            Self::Arguments => "Usage: rusty-jenkins-tray [--config PATH] [--smoke [--smoke-output DIR]] [--require-bundle]",
         })
     }
 }

@@ -87,6 +87,7 @@ fn command_line_and_native_event_decoding() {
     let options = LaunchOptions {
         configuration: Some(temp.path().to_owned()),
         smoke: false,
+        ..Default::default()
     };
     assert_eq!(run(options), Err(DesktopError::Configuration));
     assert_eq!(
@@ -161,6 +162,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
         desktop: Desktop::new(configuration, Box::new(monitor), Box::new(TestTray)),
         epoch: Instant::now(),
         smoke: false,
+        smoke_output: PathBuf::from("target"),
         phase: 0,
         smoke_flags: Arc::new(AtomicU32::new(0)),
     });
@@ -173,7 +175,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     let flags = Arc::new(AtomicU32::new(0));
     let ctx = egui::Context::default();
     let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        capture(ctx, "invalid-image-extension", 1, flags.clone())
+        capture(ctx, "invalid-image-extension".into(), 1, flags.clone())
     });
     for command in output
         .viewport_output
@@ -192,7 +194,12 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     output.textures_delta.clear();
     assert_eq!(flags.load(Ordering::Relaxed), 0);
     let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-        capture(ctx, "target/desktop-capture-test.png", 1, flags.clone())
+        capture(
+            ctx,
+            "target/desktop-capture-test.png".into(),
+            1,
+            flags.clone(),
+        )
     });
     for command in output
         .viewport_output
@@ -216,6 +223,7 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
     let (configuration, mut monitor, _) = prepare(&LaunchOptions {
         smoke: true,
         configuration: None,
+        ..Default::default()
     })
     .unwrap();
     let until = Instant::now() + Duration::from_secs(3);
@@ -236,6 +244,7 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
         desktop,
         epoch: Instant::now(),
         smoke: true,
+        smoke_output: PathBuf::from("target"),
         phase: 0,
         smoke_flags: Arc::new(AtomicU32::new(0)),
     });
@@ -277,6 +286,7 @@ fn test_options() -> LaunchOptions {
     LaunchOptions {
         configuration: Some(directory.path().join("unused-settings.json")),
         smoke: false,
+        ..Default::default()
     }
 }
 
@@ -305,4 +315,63 @@ fn default_startup_keeps_the_store_and_missing_location_is_explicit() {
     );
     monitor.stop();
     monitor.join().unwrap();
+}
+
+#[test]
+fn explicit_smoke_output_and_runtime_identity_requirements_are_validated() {
+    let options = LaunchOptions::parse(vec![
+        "--require-bundle".into(),
+        "--smoke-output".into(),
+        "captures".into(),
+        "--smoke".into(),
+    ])
+    .unwrap();
+    assert!(options.require_bundle && options.smoke);
+    assert_eq!(options.smoke_output, PathBuf::from("captures"));
+    for args in [
+        vec!["--smoke-output".into()],
+        vec!["--smoke-output".into(), "captures".into()],
+    ] {
+        assert_eq!(LaunchOptions::parse(args), Err(DesktopError::Arguments));
+    }
+    assert_eq!(verify_bundle(None), Err(DesktopError::Bundle));
+    assert_eq!(
+        verify_bundle(Some("wrong.identifier")),
+        Err(DesktopError::Bundle)
+    );
+    assert_eq!(verify_bundle(Some(crate::bundle::APP_ID)), Ok(()));
+    assert!(crate::bundle::application_identifier().is_none());
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("not-a-directory");
+    std::fs::write(&file, b"fixture").unwrap();
+    assert_eq!(
+        run_with(
+            LaunchOptions {
+                smoke: true,
+                smoke_output: file,
+                ..Default::default()
+            },
+            &mut |_, _| Ok(())
+        ),
+        Err(DesktopError::Window)
+    );
+}
+#[test]
+fn required_identity_is_checked_before_fixture_preparation() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = LaunchOptions {
+        smoke: true,
+        require_bundle: true,
+        smoke_output: directory.path().join("captures"),
+        ..Default::default()
+    };
+    assert!(matches!(
+        prepare_with_identity(&options, None, None),
+        Err(DesktopError::Bundle)
+    ));
+    let (_, mut monitor, _) =
+        prepare_with_identity(&options, None, Some(crate::bundle::APP_ID.into())).unwrap();
+    monitor.stop();
+    monitor.join().unwrap();
+    assert!(options.smoke_output.is_dir());
 }

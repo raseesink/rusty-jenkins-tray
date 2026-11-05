@@ -1302,3 +1302,142 @@ fn preference_widgets_apply_at_minimum_window_size_without_network_refresh() {
     );
     assert_eq!(harness.state().activity.len(), 1);
 }
+
+#[test]
+fn loose_executable_rejects_a_required_bundle_before_reading_user_state() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .args(["--require-bundle", "--smoke"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stderr).unwrap().contains("bundle"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires macOS signing tools and native desktop; packages only fixture executable"]
+fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        collections::BTreeMap,
+        fs,
+        path::{Path, PathBuf},
+        process::{Command, Stdio},
+        time::Instant,
+    };
+    fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(root: &Path, directory: &Path, output: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for entry in fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(root, &path, output);
+                } else {
+                    output.insert(
+                        path.strip_prefix(root).unwrap().to_owned(),
+                        Sha256::digest(fs::read(path).unwrap()).to_vec(),
+                    );
+                }
+            }
+        }
+        let mut output = BTreeMap::new();
+        walk(root, root, &mut output);
+        output
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let destination = directory.path().join("Rusty Jenkins Tray.app");
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-app"))
+        .arg(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .arg(&destination)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let info = Command::new("/usr/bin/plutil")
+        .args(["-convert", "json", "-o", "-"])
+        .arg(destination.join("Contents/Info.plist"))
+        .output()
+        .unwrap();
+    assert!(info.status.success());
+    let metadata: serde_json::Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert_eq!(
+        metadata["CFBundleIdentifier"],
+        rusty_jenkins_tray::bundle::APP_ID
+    );
+    assert_eq!(metadata["CFBundleExecutable"], "rusty-jenkins-tray");
+    assert_eq!(
+        metadata["CFBundleShortVersionString"],
+        rusty_jenkins_tray::bundle::numeric_version(env!("CARGO_PKG_VERSION")).unwrap()
+    );
+    assert!(
+        Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&destination)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let before = snapshot(&destination);
+    let archive = directory.path().join("development.zip");
+    assert!(
+        Command::new("/usr/bin/ditto")
+            .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
+            .arg(&destination)
+            .arg(&archive)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let restored = directory.path().join("restored");
+    assert!(
+        Command::new("/usr/bin/ditto")
+            .args(["-x", "-k"])
+            .arg(&archive)
+            .arg(&restored)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let restored_app = restored.join("Rusty Jenkins Tray.app");
+    assert_eq!(snapshot(&restored_app), before);
+    assert!(
+        Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&restored_app)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let executable = restored_app.join("Contents/MacOS/rusty-jenkins-tray");
+    let captures = directory.path().join("captures");
+    let mut child = Command::new(executable)
+        .args(["--smoke", "--require-bundle", "--smoke-output"])
+        .arg(&captures)
+        .current_dir(directory.path())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("signed bundle smoke timed out");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(status.success());
+    let light = fs::read(captures.join("desktop-smoke-light.png")).unwrap();
+    let dark = fs::read(captures.join("desktop-smoke-dark.png")).unwrap();
+    assert!(!light.is_empty());
+    assert_ne!(light, dark);
+    assert_eq!(snapshot(&destination), before);
+    assert_eq!(snapshot(&restored_app), before);
+}
