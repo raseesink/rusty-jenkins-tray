@@ -1,0 +1,285 @@
+//! Desktop session and UI. Blocking monitoring operations remain on its worker.
+
+use crate::{
+    BuildResult, BuildStatus,
+    config::{ConfigStore, Configuration},
+    notifications::{NotificationSettings, NotificationState},
+    polling::{PollReport, WorkerError, WorkerUpdate},
+    tray,
+};
+use eframe::egui::{self, Color32, RichText, ViewportCommand};
+use std::{path::Path, time::Duration};
+
+mod native;
+pub use native::{LaunchOptions, WorkerMonitor, run};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DesktopError {
+    Configuration,
+    Worker,
+    Tray,
+    Window,
+    Arguments,
+}
+impl std::fmt::Display for DesktopError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Configuration => "Unable to read configuration.",
+            Self::Worker => {
+                "Monitoring stopped unexpectedly. Restart the application to reconnect."
+            }
+            Self::Tray => "The tray icon is unavailable. Keep this window open or quit.",
+            Self::Window => "Unable to start the desktop window.",
+            Self::Arguments => "Usage: rusty-jenkins-tray [--config PATH] [--smoke]",
+        })
+    }
+}
+impl std::error::Error for DesktopError {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Action {
+    Open,
+    Hide,
+    Refresh,
+    Cancel,
+    Quit,
+}
+pub trait Monitoring {
+    fn updates(&mut self) -> Result<Vec<WorkerUpdate>, WorkerError>;
+    fn refresh(&mut self, configuration: &Configuration) -> Result<u64, WorkerError>;
+    fn cancel(&mut self);
+    fn stop(&mut self);
+    fn is_finished(&self) -> bool;
+    fn join(&mut self) -> Result<(), WorkerError>;
+}
+pub trait Tray {
+    fn actions(&mut self) -> Vec<Action>;
+    fn update(&mut self, status: BuildStatus, elapsed_ms: u64) -> Result<(), DesktopError>;
+}
+
+pub fn load_configuration(path: Option<&Path>) -> Result<Configuration, DesktopError> {
+    match path {
+        Some(path) => ConfigStore::open(path)
+            .map(|store| store.config().clone())
+            .map_err(|_| DesktopError::Configuration),
+        None => Ok(Configuration::default()),
+    }
+}
+
+pub struct Desktop {
+    pub configuration: Configuration,
+    pub report: Option<PollReport>,
+    pub error: Option<DesktopError>,
+    pub search: String,
+    pub dark: bool,
+    pub visible: bool,
+    pub closed: bool,
+    monitor: Box<dyn Monitoring>,
+    tray: Box<dyn Tray>,
+    policy: NotificationState,
+    expected: u64,
+    quitting: bool,
+    tray_available: bool,
+    last_frame: Option<(BuildStatus, u64)>,
+}
+impl Desktop {
+    pub fn new(
+        configuration: Configuration,
+        monitor: Box<dyn Monitoring>,
+        tray: Box<dyn Tray>,
+    ) -> Self {
+        Self {
+            configuration,
+            monitor,
+            tray,
+            report: None,
+            error: None,
+            search: String::new(),
+            dark: false,
+            visible: true,
+            closed: false,
+            policy: NotificationState::default(),
+            expected: 0,
+            quitting: false,
+            tray_available: true,
+            last_frame: None,
+        }
+    }
+    pub fn status(&self) -> BuildStatus {
+        self.policy.tray()
+    }
+    pub fn action(&mut self, action: Action, ctx: &egui::Context) {
+        if self.quitting {
+            return;
+        }
+        match action {
+            Action::Open => {
+                self.visible = true;
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            }
+            Action::Hide => {
+                if self.tray_available {
+                    self.visible = false;
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                }
+            }
+            Action::Refresh => match self.monitor.refresh(&self.configuration) {
+                Ok(id) => self.expected = id,
+                Err(_) => self.error = Some(DesktopError::Worker),
+            },
+            Action::Cancel => self.monitor.cancel(),
+            Action::Quit => {
+                self.quitting = true;
+                self.monitor.stop();
+            }
+        }
+    }
+    pub fn tick(&mut self, ctx: &egui::Context, elapsed_ms: u64) {
+        for action in self.tray.actions() {
+            self.action(action, ctx);
+        }
+        if ctx.input(|input| input.viewport().close_requested()) && !self.closed {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if self.tray_available {
+                self.action(Action::Hide, ctx);
+            } else {
+                self.action(Action::Quit, ctx);
+            }
+        }
+        if self.quitting {
+            if !self.closed && self.monitor.is_finished() {
+                if self.monitor.join().is_err() {
+                    self.error = Some(DesktopError::Worker);
+                }
+                self.closed = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        } else {
+            match self.monitor.updates() {
+                Ok(updates) => {
+                    for update in updates {
+                        if update.request_id == self.expected {
+                            self.policy
+                                .observe(&update.report, &NotificationSettings::default());
+                            self.report = Some(update.report);
+                        }
+                    }
+                }
+                Err(_) => self.error = Some(DesktopError::Worker),
+            }
+        }
+        let status = self.status();
+        let frame = if status.building {
+            (elapsed_ms / tray::FRAME_INTERVAL_MS) % 8
+        } else {
+            0
+        };
+        if self.tray_available && self.last_frame != Some((status, frame)) {
+            if self.tray.update(status, elapsed_ms).is_err() {
+                self.tray_available = false;
+                self.error = Some(DesktopError::Tray);
+                self.visible = true;
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            } else {
+                self.last_frame = Some((status, frame));
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        ctx.set_theme(if self.dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+        let mut actions = Vec::new();
+        egui::CentralPanel::default().frame(egui::Frame::central_panel(ui.style()).inner_margin(24)).show(ui,|ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Jenkins").size(30.0).strong());
+                ui.label(RichText::new("TRAY MONITOR").small().color(Color32::from_rgb(100,116,139)));
+            });
+            ui.label("Your builds, at a glance.");
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tray::tooltip(self.status())).color(status_color(self.status().result)).strong());
+                ui.checkbox(&mut self.dark,"Dark theme");
+                for (label,action) in [("Refresh",Action::Refresh),("Cancel refresh",Action::Cancel),("Hide to tray",Action::Hide),("Quit",Action::Quit)] {
+                    if ui.button(label).clicked() {actions.push(action);}
+                }
+            });
+            if let Some(error)=self.error {ui.colored_label(Color32::from_rgb(220,60,60),error.to_string());}
+            if self.quitting {ui.label("Stopping monitoring…");}
+            ui.separator();
+            ui.horizontal(|ui| {
+                let label=ui.label("Search jobs");
+                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Project or folder name").desired_width(320.0)).labelled_by(label.id);
+            });
+            let query=self.search.to_lowercase();
+            let mut count=0;
+            let mut ack_actions=Vec::new();
+            egui::ScrollArea::vertical().show(ui,|ui| {
+                if let Some(report)=&self.report {
+                    for (controller,settings) in self.configuration.servers() {
+                        let jobs:Vec<_>=report.jobs.iter().filter(|(key,view)|key.controller==*controller && view.path.join(" / ").to_lowercase().contains(&query)).collect();
+                        if jobs.is_empty() {continue;}
+                        ui.add_space(10.0);
+                        ui.heading(&settings.display_name);
+                        ui.label(RichText::new(controller).small().weak());
+                        for (key,view) in jobs {
+                            count+=1;
+                            ui.push_id((&key.controller,&key.relative_url),|ui| {
+                                egui::Frame::group(ui.style()).inner_margin(16).corner_radius(10).show(ui,|ui| {
+                                    ui.set_min_width((ui.available_width()-8.0).max(0.0));
+                                    ui.label(RichText::new(view.path.join(" / ")).size(18.0).strong());
+                                    let status=view.status();
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.colored_label(status_color(status.result),tray::tooltip(status));
+                                        if let Some(build)=view.snapshot.as_ref().and_then(|snapshot|snapshot.last_build.as_ref()) {
+                                            ui.label(format!("Last build #{}",build.number));
+                                        }
+                                        if let Some(error)=view.error {ui.label(format!("Stale · {error:?}"));}
+                                    });
+                                    ui.horizontal_wrapped(|ui| {
+                                        if self.policy.is_acknowledged(key) {
+                                            if ui.button("Clear acknowledgement").clicked() {ack_actions.push((key.clone(),0));}
+                                        } else {
+                                            if ui.add_enabled(self.policy.can_acknowledge_build(key),egui::Button::new("Acknowledge build")).clicked() {ack_actions.push((key.clone(),1));}
+                                            if ui.button("Acknowledge project").clicked() {ack_actions.push((key.clone(),2));}
+                                        }
+                                    });
+                                });
+                            });
+                        }
+                    }
+                    ui.add_space(12.0);
+                    ui.label(format!("Last refresh · {:.1}s since monitoring started",report.completed_at.as_secs_f64()));
+                } else if self.configuration.servers().values().any(|server|!server.selected.is_empty()) {ui.label("Connecting to Jenkins…");}
+                if count==0 {
+                    if query.is_empty() {ui.label("No monitored jobs yet.");ui.label("Open a saved configuration with --config PATH. Server and project editing is coming next.");}
+                    else {ui.label("No jobs match your search.");}
+                }
+            });
+            for (key,action) in ack_actions {
+                match action {
+                    0=>{self.policy.clear_build_acknowledgement(&key);self.policy.set_project_acknowledged(&key,false);},
+                    1=>{self.policy.acknowledge_build(&key);},
+                    _=>{self.policy.set_project_acknowledged(&key,true);},
+                }
+            }
+        });
+        for action in actions {
+            self.action(action, &ctx);
+        }
+    }
+}
+fn status_color(result: BuildResult) -> Color32 {
+    match result {
+        BuildResult::Successful => Color32::from_rgb(22, 145, 80),
+        BuildResult::Unstable => Color32::from_rgb(180, 125, 5),
+        BuildResult::Failed => Color32::from_rgb(220, 55, 65),
+        _ => Color32::from_rgb(107, 114, 128),
+    }
+}

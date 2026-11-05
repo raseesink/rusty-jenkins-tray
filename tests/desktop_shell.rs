@@ -1,0 +1,366 @@
+use eframe::egui;
+use egui_kittest::{Harness, kittest::Queryable};
+use rusty_jenkins_tray::{
+    BuildResult, BuildStatus,
+    config::Configuration,
+    desktop::{Action, Desktop, DesktopError, Monitoring, Tray, load_configuration},
+    jenkins::{DiscoveredJob, JobEntry},
+    polling::{JobKey, JobView, PollReport, WorkerError, WorkerUpdate},
+};
+use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Duration};
+
+#[derive(Default)]
+struct MonitorState {
+    updates: Vec<WorkerUpdate>,
+    refreshes: usize,
+    cancels: usize,
+    stops: usize,
+    joins: usize,
+    finished: bool,
+    fail: bool,
+}
+struct Monitor(Rc<RefCell<MonitorState>>);
+impl Monitoring for Monitor {
+    fn updates(&mut self) -> Result<Vec<WorkerUpdate>, WorkerError> {
+        let mut s = self.0.borrow_mut();
+        if s.fail {
+            Err(WorkerError::Closed)
+        } else {
+            Ok(std::mem::take(&mut s.updates))
+        }
+    }
+    fn refresh(&mut self, _: &Configuration) -> Result<u64, WorkerError> {
+        let mut s = self.0.borrow_mut();
+        if s.fail {
+            Err(WorkerError::Closed)
+        } else {
+            s.refreshes += 1;
+            Ok(s.refreshes as u64)
+        }
+    }
+    fn cancel(&mut self) {
+        self.0.borrow_mut().cancels += 1;
+    }
+    fn stop(&mut self) {
+        self.0.borrow_mut().stops += 1;
+    }
+    fn is_finished(&self) -> bool {
+        self.0.borrow().finished
+    }
+    fn join(&mut self) -> Result<(), WorkerError> {
+        let mut s = self.0.borrow_mut();
+        s.joins += 1;
+        if s.fail {
+            Err(WorkerError::Panicked)
+        } else {
+            Ok(())
+        }
+    }
+}
+#[derive(Default)]
+struct TrayState {
+    actions: Vec<Action>,
+    frames: Vec<(BuildStatus, u64)>,
+    fail: bool,
+}
+struct FakeTray(Rc<RefCell<TrayState>>);
+impl Tray for FakeTray {
+    fn actions(&mut self) -> Vec<Action> {
+        std::mem::take(&mut self.0.borrow_mut().actions)
+    }
+    fn update(&mut self, status: BuildStatus, ms: u64) -> Result<(), DesktopError> {
+        let mut s = self.0.borrow_mut();
+        if s.fail {
+            Err(DesktopError::Tray)
+        } else {
+            s.frames.push((status, ms));
+            Ok(())
+        }
+    }
+}
+fn config() -> Configuration {
+    let mut c = Configuration::default();
+    c.add_server("https://ci.example/", "Production CI")
+        .unwrap();
+    c.set_selected(
+        "https://ci.example/",
+        &[DiscoveredJob {
+            path: vec!["Platform".into(), "API".into()],
+            job: JobEntry {
+                name: "API".into(),
+                url: "https://ci.example/job/api/".into(),
+                class: None,
+                color: None,
+            },
+        }],
+        true,
+    )
+    .unwrap();
+    c
+}
+fn update(id: u64) -> WorkerUpdate {
+    let view=JobView {path:vec!["Platform".into(),"API".into()],snapshot:Some(serde_json::from_value(serde_json::json!({"name":"API","color":"red_anime","lastBuild":{"number":42,"building":false,"result":"FAILURE"}})).unwrap()),last_success:Some(Duration::from_secs(2)),error:None};
+    let tray = view.status();
+    WorkerUpdate {
+        request_id: id,
+        report: PollReport {
+            started_at: Duration::ZERO,
+            completed_at: Duration::from_secs(2),
+            cancelled: false,
+            jobs: BTreeMap::from([(
+                JobKey {
+                    controller: "https://ci.example/".into(),
+                    relative_url: "job/api/".into(),
+                },
+                view,
+            )]),
+            tray,
+        },
+    }
+}
+fn setup(c: Configuration) -> (Desktop, Rc<RefCell<MonitorState>>, Rc<RefCell<TrayState>>) {
+    let monitor = Rc::new(RefCell::new(MonitorState::default()));
+    let tray = Rc::new(RefCell::new(TrayState::default()));
+    (
+        Desktop::new(
+            c,
+            Box::new(Monitor(monitor.clone())),
+            Box::new(FakeTray(tray.clone())),
+        ),
+        monitor,
+        tray,
+    )
+}
+
+#[test]
+fn accepts_only_latest_revision_and_updates_animated_tray() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    desktop.action(Action::Refresh, &ctx);
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    assert!(desktop.report.is_none());
+    monitor.borrow_mut().updates = vec![update(1)];
+    desktop.tick(&ctx, 125);
+    assert!(desktop.report.is_some());
+    assert_eq!(
+        tray.borrow().frames.last().unwrap().0.result,
+        BuildResult::Failed
+    );
+    desktop.tick(&ctx, 250);
+    assert_eq!(tray.borrow().frames.last().unwrap().1, 250);
+    desktop.action(Action::Cancel, &ctx);
+    assert_eq!(monitor.borrow().cancels, 1);
+}
+
+#[test]
+fn close_hides_until_tray_fails_and_quit_waits_without_blocking() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    desktop.action(Action::Hide, &ctx);
+    assert!(!desktop.visible);
+    tray.borrow_mut().fail = true;
+    desktop.tick(&ctx, 0);
+    assert!(desktop.visible);
+    assert_eq!(desktop.error, Some(DesktopError::Tray));
+    desktop.action(Action::Hide, &ctx);
+    assert!(desktop.visible);
+    desktop.action(Action::Quit, &ctx);
+    desktop.tick(&ctx, 125);
+    assert_eq!(monitor.borrow().stops, 1);
+    assert_eq!(monitor.borrow().joins, 0);
+    assert!(!desktop.closed);
+    monitor.borrow_mut().finished = true;
+    desktop.tick(&ctx, 250);
+    assert!(desktop.closed);
+    assert_eq!(monitor.borrow().joins, 1);
+}
+
+#[test]
+fn tray_actions_and_worker_errors_are_visible_and_redacted() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    tray.borrow_mut().actions = vec![Action::Hide, Action::Open, Action::Refresh, Action::Cancel];
+    desktop.tick(&ctx, 0);
+    assert!(desktop.visible);
+    assert_eq!(monitor.borrow().refreshes, 1);
+    monitor.borrow_mut().fail = true;
+    desktop.action(Action::Refresh, &ctx);
+    assert_eq!(desktop.error, Some(DesktopError::Worker));
+    desktop.tick(&ctx, 125);
+    desktop.action(Action::Quit, &ctx);
+    monitor.borrow_mut().finished = true;
+    desktop.tick(&ctx, 250);
+    assert_eq!(desktop.error, Some(DesktopError::Worker));
+}
+
+#[test]
+fn configuration_loads_read_only_and_rejects_corrupt_documents() {
+    assert_eq!(load_configuration(None).unwrap(), Configuration::default());
+    let temp = tempfile::tempdir().unwrap();
+    let missing = temp.path().join("missing.json");
+    assert!(
+        load_configuration(Some(&missing))
+            .unwrap()
+            .servers()
+            .is_empty()
+    );
+    assert!(!missing.exists());
+    let corrupt = temp.path().join("corrupt.json");
+    std::fs::write(&corrupt, "secret invalid bytes").unwrap();
+    assert_eq!(
+        load_configuration(Some(&corrupt)),
+        Err(DesktopError::Configuration)
+    );
+    assert_eq!(
+        load_configuration(Some(Path::new(""))),
+        Err(DesktopError::Configuration)
+    );
+}
+
+#[test]
+fn invalid_cli_arguments_exit_with_redacted_usage() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .arg("--invalid")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("Usage: rusty-jenkins-tray")
+    );
+}
+
+#[test]
+#[ignore = "requires a native desktop; opens only fixture window/tray and writes app screenshots"]
+fn executable_native_window_and_tray_smoke() {
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .arg("--smoke")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn real_widgets_search_switch_theme_refresh_and_acknowledge() {
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(harness.query_by_label("Production CI").is_some());
+    assert!(harness.query_by_label("Platform / API").is_some());
+    harness.get_by_label("Search jobs").click();
+    harness.get_by_label("Search jobs").type_text("nomatch");
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("No jobs match your search.")
+            .is_some()
+    );
+    harness.state_mut().search = "pLaTfOrM".into();
+    harness.run();
+    harness.get_by_label("Dark theme").click();
+    harness.run();
+    assert!(harness.state().dark);
+    harness.get_by_label("Refresh").click();
+    harness.run();
+    assert_eq!(monitor.borrow().refreshes, 1);
+    harness.get_by_label("Acknowledge build").click();
+    harness.run();
+    assert_eq!(harness.state().status().result, BuildResult::Successful);
+    harness.get_by_label("Clear acknowledgement").click();
+    harness.run();
+    assert_eq!(harness.state().status().result, BuildResult::Failed);
+    harness.get_by_label("Acknowledge project").click();
+    harness.run();
+    assert!(!harness.state().status().building);
+}
+
+#[test]
+fn empty_window_explains_configuration_and_can_cancel_and_quit() {
+    let (desktop, monitor, _) = setup(Configuration::default());
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(harness.query_by_label("No monitored jobs yet.").is_some());
+    harness.get_by_label("Cancel refresh").click();
+    harness.run();
+    assert_eq!(monitor.borrow().cancels, 1);
+    harness.get_by_label("Hide to tray").click();
+    harness.run();
+    assert!(!harness.state().visible);
+    harness.get_by_label("Quit").click();
+    harness.run();
+    assert_eq!(monitor.borrow().stops, 1);
+}
+
+#[test]
+fn native_close_requests_hide_with_tray_and_quit_without_it() {
+    for tray_failed in [false, true] {
+        let (mut desktop, monitor, tray) = setup(Configuration::default());
+        let ctx = egui::Context::default();
+        tray.borrow_mut().fail = tray_failed;
+        desktop.tick(&ctx, 0);
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(egui::ViewportEvent::Close);
+        let mut output = ctx.run_pass(input, |ctx| desktop.tick(ctx, 125));
+        output.textures_delta.clear();
+        assert_eq!(monitor.borrow().stops, usize::from(tray_failed));
+        assert_eq!(desktop.visible, tray_failed);
+        if tray_failed {
+            desktop.action(Action::Refresh, &ctx);
+            assert_eq!(monitor.borrow().refreshes, 0);
+        }
+    }
+}
+
+#[test]
+fn error_stale_waiting_and_optional_details_render_as_readable_text() {
+    let (desktop, _, _) = setup(config());
+    let harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(harness.query_by_label("Connecting to Jenkins…").is_some());
+    for result in ["yellow", "grey"] {
+        let (mut desktop, monitor, _) = setup(config());
+        desktop
+            .configuration
+            .add_server("https://empty.example/", "Empty server")
+            .unwrap();
+        let mut update = update(0);
+        let view = update.report.jobs.values_mut().next().unwrap();
+        view.snapshot.as_mut().unwrap().color = result.into();
+        view.snapshot.as_mut().unwrap().last_build = None;
+        view.error = Some(rusty_jenkins_tray::polling::PollError::Read(
+            rusty_jenkins_tray::jenkins::ReadError::Transport,
+        ));
+        monitor.borrow_mut().updates = vec![update];
+        monitor.borrow_mut().finished = false;
+        desktop.tick(&egui::Context::default(), 0);
+        desktop.error = Some(DesktopError::Worker);
+        desktop.action(Action::Quit, &egui::Context::default());
+        let harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        assert!(harness.query_by_label("Stale · Read(Transport)").is_some());
+        assert!(harness.query_by_label("Stopping monitoring…").is_some());
+        assert!(
+            harness
+                .query_by_label(
+                    "Monitoring stopped unexpectedly. Restart the application to reconnect."
+                )
+                .is_some()
+        );
+    }
+    for error in [
+        DesktopError::Arguments,
+        DesktopError::Configuration,
+        DesktopError::Tray,
+        DesktopError::Window,
+        DesktopError::Worker,
+    ] {
+        let text = error.to_string();
+        assert!(!text.is_empty());
+        assert!(!text.contains("secret"));
+    }
+}

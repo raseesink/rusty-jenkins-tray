@@ -1,0 +1,376 @@
+use super::{Action, Desktop, DesktopError, Monitoring, Tray, load_configuration};
+use crate::{
+    BuildStatus,
+    config::Configuration,
+    credentials::{CredentialError, CredentialVault},
+    jenkins::{DiscoveredJob, JobEntry, JobSnapshot},
+    polling::{JenkinsSource, PollError, SnapshotSource, Worker, WorkerError, WorkerUpdate},
+    tray,
+};
+use eframe::egui;
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+        mpsc::{Receiver, TryRecvError},
+    },
+    time::{Duration, Instant},
+};
+use tray_icon::{
+    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
+    menu::{Menu, MenuEvent, MenuItem},
+};
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LaunchOptions {
+    pub configuration: Option<PathBuf>,
+    pub smoke: bool,
+}
+impl LaunchOptions {
+    pub fn parse(arguments: Vec<OsString>) -> Result<Self, DesktopError> {
+        let mut options = Self::default();
+        let mut args = arguments.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.to_str() {
+                Some("--smoke") => options.smoke = true,
+                Some("--config") => {
+                    options.configuration = Some(args.next().ok_or(DesktopError::Arguments)?.into())
+                }
+                _ => return Err(DesktopError::Arguments),
+            }
+        }
+        Ok(options)
+    }
+}
+
+pub struct WorkerMonitor {
+    worker: Worker,
+    updates: Receiver<WorkerUpdate>,
+}
+impl WorkerMonitor {
+    pub fn spawn(configuration: Configuration, source: Box<dyn SnapshotSource>) -> Self {
+        let (worker, updates) = Worker::spawn(configuration, source);
+        Self { worker, updates }
+    }
+}
+impl Monitoring for WorkerMonitor {
+    fn updates(&mut self) -> Result<Vec<WorkerUpdate>, WorkerError> {
+        let mut updates = Vec::new();
+        loop {
+            match self.updates.try_recv() {
+                Ok(update) => updates.push(update),
+                Err(TryRecvError::Empty) => return Ok(updates),
+                Err(TryRecvError::Disconnected) => {
+                    return if updates.is_empty() {
+                        Err(WorkerError::Closed)
+                    } else {
+                        Ok(updates)
+                    };
+                }
+            }
+        }
+    }
+    fn refresh(&mut self, configuration: &Configuration) -> Result<u64, WorkerError> {
+        self.worker.refresh(configuration.clone())
+    }
+    fn cancel(&mut self) {
+        self.worker.cancel();
+    }
+    fn stop(&mut self) {
+        self.worker.request_stop();
+    }
+    fn is_finished(&self) -> bool {
+        self.worker.is_finished()
+    }
+    fn join(&mut self) -> Result<(), WorkerError> {
+        self.worker.shutdown()
+    }
+}
+
+struct NativeTray {
+    icon: TrayIcon,
+}
+impl NativeTray {
+    fn create() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let menu = Menu::new();
+        for (id, label) in [
+            ("open", "Open Jenkins"),
+            ("hide", "Hide window"),
+            ("refresh", "Refresh"),
+            ("quit", "Quit"),
+        ] {
+            // Fresh, unique items on a new menu cannot violate menu ownership.
+            menu.append(&MenuItem::with_id(id, label, true, None))
+                .expect("new menu owns each unique item once");
+        }
+        TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .with_tooltip("Jenkins: Unknown")
+            .build()
+            .map(|icon| Self { icon })
+            .map_err(Into::into)
+    }
+}
+fn menu_action(event: MenuEvent) -> Option<Action> {
+    match event.id.as_ref() {
+        "open" => Some(Action::Open),
+        "hide" => Some(Action::Hide),
+        "refresh" => Some(Action::Refresh),
+        "quit" => Some(Action::Quit),
+        _ => None,
+    }
+}
+fn click_action(event: TrayIconEvent) -> Option<Action> {
+    matches!(
+        event,
+        TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        }
+    )
+    .then_some(Action::Open)
+}
+impl Tray for NativeTray {
+    fn actions(&mut self) -> Vec<Action> {
+        MenuEvent::receiver()
+            .try_iter()
+            .filter_map(menu_action)
+            .chain(
+                TrayIconEvent::receiver()
+                    .try_iter()
+                    .filter_map(click_action),
+            )
+            .collect()
+    }
+    fn update(&mut self, status: BuildStatus, elapsed_ms: u64) -> Result<(), DesktopError> {
+        let icon = Icon::from_rgba(
+            tray::icon_rgba(status, elapsed_ms),
+            tray::ICON_SIZE as u32,
+            tray::ICON_SIZE as u32,
+        )
+        .expect("renderer produces exactly 32x32 RGBA");
+        install_icon(self.icon.set_icon(Some(icon)), &mut || {
+            self.icon.set_tooltip(Some(tray::tooltip(status)))
+        })
+    }
+}
+fn native_result(result: tray_icon::Result<()>) -> Result<(), DesktopError> {
+    result.map_err(|_| DesktopError::Tray)
+}
+fn install_icon(
+    result: tray_icon::Result<()>,
+    tooltip: &mut dyn FnMut() -> tray_icon::Result<()>,
+) -> Result<(), DesktopError> {
+    native_result(result)?;
+    native_result(tooltip())
+}
+
+struct NativeApp {
+    desktop: Desktop,
+    epoch: Instant,
+    smoke: bool,
+    phase: u64,
+    smoke_flags: Arc<AtomicU32>,
+}
+impl eframe::App for NativeApp {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let ms = self.epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let phase = ms / 1000;
+        if self.smoke && phase > self.phase {
+            self.phase = phase;
+            if let Some(action) = smoke_action(phase) {
+                self.desktop.action(action, ctx);
+            }
+            if phase == 1 {
+                capture(
+                    ctx,
+                    "target/desktop-smoke-light.png",
+                    16,
+                    self.smoke_flags.clone(),
+                );
+            }
+            if phase == 2 {
+                self.desktop.dark = true;
+                ctx.set_theme(egui::Theme::Dark);
+            }
+            if phase == 3 {
+                capture(
+                    ctx,
+                    "target/desktop-smoke-dark.png",
+                    32,
+                    self.smoke_flags.clone(),
+                );
+            }
+        }
+        self.desktop.tick(ctx, ms);
+        if self.smoke {
+            let mut flags = 0;
+            if self.desktop.report.is_some() {
+                flags |= 1;
+            }
+            if !self.desktop.visible {
+                flags |= 2;
+            }
+            if phase >= 3 && self.desktop.visible {
+                flags |= 4;
+            }
+            if self.desktop.closed && self.desktop.error.is_none() {
+                flags |= 8;
+            }
+            if let Some((status, frame)) = self.desktop.last_frame
+                && status.building
+            {
+                flags |= 1 << (8 + frame);
+            }
+            self.smoke_flags.fetch_or(flags, Ordering::Relaxed);
+        }
+    }
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.desktop.show(ui);
+    }
+}
+fn smoke_action(phase: u64) -> Option<Action> {
+    match phase {
+        1 => Some(Action::Refresh),
+        2 => Some(Action::Hide),
+        3 => Some(Action::Open),
+        4 => Some(Action::Quit),
+        _ => None,
+    }
+}
+
+struct Fixture;
+impl SnapshotSource for Fixture {
+    fn begin_refresh(&mut self) {}
+    fn snapshot(&mut self, _: &str, url: &str) -> Result<JobSnapshot, PollError> {
+        let color = if url.ends_with("job/api/") {
+            "red_anime"
+        } else {
+            "blue"
+        };
+        Ok(serde_json::from_value(serde_json::json!({"name":"Fixture","color":color,"lastBuild":{"number":42,"building":false,"result":if color=="blue" {"SUCCESS"} else {"FAILURE"}}})).expect("static fixture schema"))
+    }
+}
+fn fixture_configuration() -> Configuration {
+    let mut config = Configuration::default();
+    let base = config
+        .add_server("https://smoke.invalid/jenkins/", "Production CI")
+        .expect("static controller URL");
+    for (name, path) in [
+        ("api", vec!["Platform", "API"]),
+        ("web", vec!["Platform", "Web"]),
+    ] {
+        config
+            .set_selected(
+                &base,
+                &[DiscoveredJob {
+                    path: path.into_iter().map(String::from).collect(),
+                    job: JobEntry {
+                        name: name.into(),
+                        url: format!("{base}job/{name}/"),
+                        class: None,
+                        color: None,
+                    },
+                }],
+                true,
+            )
+            .expect("static job URL");
+    }
+    config
+}
+fn window_result(result: eframe::Result) -> Result<(), DesktopError> {
+    result.map_err(|_| DesktopError::Window)
+}
+
+fn save_screenshot(image: &egui::ColorImage, path: &Path) -> Result<(), DesktopError> {
+    screenshot_result(image::save_buffer(
+        path,
+        image.as_raw(),
+        image.width() as u32,
+        image.height() as u32,
+        image::ColorType::Rgba8,
+    ))
+}
+fn screenshot_result(result: image::ImageResult<()>) -> Result<(), DesktopError> {
+    result.map_err(|_| DesktopError::Window)
+}
+fn capture(ctx: &egui::Context, path: &'static str, flag: u32, flags: Arc<AtomicU32>) {
+    ctx.request_screenshot(move |image| {
+        if save_screenshot(&image, Path::new(path)).is_ok() {
+            flags.fetch_or(flag, Ordering::Relaxed);
+        }
+    });
+}
+fn smoke_result(enabled: bool, flags: u32) -> Result<(), DesktopError> {
+    if enabled && flags & 0xff3f != 0xff3f {
+        Err(DesktopError::Window)
+    } else {
+        Ok(())
+    }
+}
+fn monitor_from_vault(
+    configuration: Configuration,
+    vault: Result<CredentialVault, CredentialError>,
+) -> Result<WorkerMonitor, DesktopError> {
+    let vault = vault.map_err(|_| DesktopError::Worker)?;
+    Ok(WorkerMonitor::spawn(
+        configuration,
+        Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
+    ))
+}
+fn prepare(options: &LaunchOptions) -> Result<(Configuration, WorkerMonitor), DesktopError> {
+    if options.smoke {
+        let configuration = fixture_configuration();
+        let monitor = WorkerMonitor::spawn(configuration.clone(), Box::new(Fixture));
+        Ok((configuration, monitor))
+    } else {
+        let configuration = load_configuration(options.configuration.as_deref())?;
+        monitor_from_vault(configuration.clone(), CredentialVault::native())
+            .map(|monitor| (configuration, monitor))
+    }
+}
+
+pub fn run(options: LaunchOptions) -> Result<(), DesktopError> {
+    run_with(options, &mut |options, creator| {
+        eframe::run_native("Rusty Jenkins Tray", options, creator)
+    })
+}
+fn run_with(
+    options: LaunchOptions,
+    launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
+) -> Result<(), DesktopError> {
+    let (configuration, monitor) = prepare(&options)?;
+    let flags = Arc::new(AtomicU32::new(0));
+    let app_flags = flags.clone();
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([960.0, 680.0])
+            .with_min_inner_size([640.0, 420.0]),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    let result = launch(
+        native_options,
+        Box::new(move |_| {
+            NativeTray::create().map(|tray| {
+                Box::new(NativeApp {
+                    desktop: Desktop::new(configuration, Box::new(monitor), Box::new(tray)),
+                    epoch: Instant::now(),
+                    smoke: options.smoke,
+                    phase: 0,
+                    smoke_flags: app_flags,
+                }) as Box<dyn eframe::App>
+            })
+        }),
+    );
+    window_result(result)?;
+    smoke_result(options.smoke, flags.load(Ordering::Relaxed))
+}
+
+#[cfg(test)]
+#[path = "../../tests/support/desktop_native.rs"]
+mod tests;

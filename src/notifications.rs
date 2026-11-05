@@ -193,6 +193,9 @@ impl NotificationState {
         self.build_acknowledgements.insert(key.clone(), build);
         true
     }
+    pub fn can_acknowledge_build(&self, key: &JobKey) -> bool {
+        !self.cancelled && self.views.get(key).and_then(eligible).is_some()
+    }
     pub fn clear_build_acknowledgement(&mut self, key: &JobKey) -> bool {
         self.build_acknowledgements.remove(key).is_some()
     }

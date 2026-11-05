@@ -1,0 +1,275 @@
+use super::*;
+#[test]
+fn command_line_and_native_event_decoding() {
+    assert_eq!(
+        LaunchOptions::parse(vec![]).unwrap(),
+        LaunchOptions::default()
+    );
+    assert!(LaunchOptions::parse(vec!["--smoke".into()]).unwrap().smoke);
+    assert_eq!(
+        LaunchOptions::parse(vec!["--config".into(), "settings.json".into()])
+            .unwrap()
+            .configuration,
+        Some("settings.json".into())
+    );
+    for args in [vec!["--config".into()], vec!["--unknown".into()]] {
+        assert_eq!(LaunchOptions::parse(args), Err(DesktopError::Arguments));
+    }
+    for (id, expected) in [
+        ("open", Some(Action::Open)),
+        ("hide", Some(Action::Hide)),
+        ("refresh", Some(Action::Refresh)),
+        ("quit", Some(Action::Quit)),
+        ("unknown", None),
+    ] {
+        assert_eq!(menu_action(MenuEvent { id: id.into() }), expected);
+    }
+    for phase in 0..=5 {
+        assert_eq!(
+            smoke_action(phase),
+            match phase {
+                1 => Some(Action::Refresh),
+                2 => Some(Action::Hide),
+                3 => Some(Action::Open),
+                4 => Some(Action::Quit),
+                _ => None,
+            }
+        );
+    }
+    assert_eq!(window_result(Ok(())), Ok(()));
+    assert_eq!(
+        window_result(Err(eframe::Error::AppCreation(Box::new(
+            std::io::Error::other("secret backend")
+        )))),
+        Err(DesktopError::Window)
+    );
+    assert_eq!(
+        native_result(Err(tray_icon::Error::OsError(std::io::Error::other(
+            "secret native"
+        )))),
+        Err(DesktopError::Tray)
+    );
+    for button in [MouseButton::Left, MouseButton::Right] {
+        let event = TrayIconEvent::Click {
+            id: "test".into(),
+            position: Default::default(),
+            rect: Default::default(),
+            button,
+            button_state: MouseButtonState::Up,
+        };
+        assert_eq!(
+            click_action(event),
+            if button == MouseButton::Left {
+                Some(Action::Open)
+            } else {
+                None
+            }
+        );
+    }
+    assert_eq!(smoke_result(true, 0), Err(DesktopError::Window));
+    assert_eq!(smoke_result(false, 0), Ok(()));
+    assert_eq!(smoke_result(true, 0xff3f), Ok(()));
+    assert_eq!(
+        screenshot_result(Err(image::ImageError::IoError(std::io::Error::other(
+            "secret path"
+        )))),
+        Err(DesktopError::Window)
+    );
+    let image = egui::ColorImage::filled([2, 2], egui::Color32::RED);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.png");
+    assert_eq!(save_screenshot(&image, &path), Ok(()));
+    assert!(path.exists());
+    assert_eq!(
+        save_screenshot(&image, temp.path()),
+        Err(DesktopError::Window)
+    );
+    let options = LaunchOptions {
+        configuration: Some(temp.path().to_owned()),
+        smoke: false,
+    };
+    assert_eq!(run(options), Err(DesktopError::Configuration));
+    assert_eq!(
+        monitor_from_vault(Configuration::default(), Err(CredentialError::Unavailable)).err(),
+        Some(DesktopError::Worker)
+    );
+    let calls = std::cell::Cell::new(0);
+    let mut tooltip = || {
+        calls.set(calls.get() + 1);
+        Ok(())
+    };
+    assert_eq!(
+        install_icon(Err(tray_icon::Error::NotMainThread), &mut tooltip),
+        Err(DesktopError::Tray)
+    );
+    assert_eq!(calls.get(), 0);
+    assert_eq!(install_icon(Ok(()), &mut tooltip), Ok(()));
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        install_icon(Ok(()), &mut || Err(tray_icon::Error::NotMainThread)),
+        Err(DesktopError::Tray)
+    );
+    assert_eq!(
+        run_with(LaunchOptions::default(), &mut |_, _| Err(
+            eframe::Error::AppCreation(Box::new(std::io::Error::other("secret graphics error")))
+        )),
+        Err(DesktopError::Window)
+    );
+}
+#[test]
+fn framework_success_is_propagated_without_a_native_window() {
+    assert_eq!(
+        run_with(LaunchOptions::default(), &mut |_, _| Ok(())),
+        Ok(())
+    );
+}
+#[test]
+fn normal_preparation_uses_real_worker_and_supports_all_monitor_controls() {
+    let (configuration, mut monitor) = prepare(&LaunchOptions::default()).unwrap();
+    assert!(configuration.servers().is_empty());
+    let until = Instant::now() + Duration::from_secs(3);
+    loop {
+        if !monitor.updates().unwrap().is_empty() {
+            break;
+        }
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    monitor.refresh(&configuration).unwrap();
+    monitor.cancel();
+    monitor.stop();
+    while !monitor.is_finished() {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    monitor.join().unwrap();
+    let _ = monitor.updates();
+    assert_eq!(monitor.updates(), Err(WorkerError::Closed));
+}
+struct TestTray;
+impl Tray for TestTray {
+    fn actions(&mut self) -> Vec<Action> {
+        Vec::new()
+    }
+    fn update(&mut self, _: BuildStatus, _: u64) -> Result<(), DesktopError> {
+        Ok(())
+    }
+}
+#[test]
+fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
+    let (configuration, mut monitor) = prepare(&LaunchOptions::default()).unwrap();
+    monitor.stop();
+    monitor.join().unwrap();
+    let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+        desktop: Desktop::new(configuration, Box::new(monitor), Box::new(TestTray)),
+        epoch: Instant::now(),
+        smoke: false,
+        phase: 0,
+        smoke_flags: Arc::new(AtomicU32::new(0)),
+    });
+    harness.step();
+    harness.state_mut().smoke = true;
+    harness.state_mut().epoch = Instant::now() - Duration::from_secs(5);
+    harness.step();
+    assert_eq!(harness.state().phase, 5);
+    let flags = Arc::new(AtomicU32::new(0));
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        capture(ctx, "invalid-image-extension", 1, flags.clone())
+    });
+    for command in output
+        .viewport_output
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .commands
+        .drain(..)
+    {
+        if let egui::ViewportCommand::Screenshot(callback) = command {
+            callback.complete(Arc::new(egui::ColorImage::filled(
+                [2, 2],
+                egui::Color32::RED,
+            )));
+        }
+    }
+    output.textures_delta.clear();
+    assert_eq!(flags.load(Ordering::Relaxed), 0);
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        capture(ctx, "target/desktop-capture-test.png", 1, flags.clone())
+    });
+    for command in output
+        .viewport_output
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .commands
+        .drain(..)
+    {
+        if let egui::ViewportCommand::Screenshot(callback) = command {
+            callback.complete(Arc::new(egui::ColorImage::filled(
+                [2, 2],
+                egui::Color32::RED,
+            )));
+        }
+    }
+    output.textures_delta.clear();
+    assert_eq!(flags.load(Ordering::Relaxed), 1);
+}
+#[test]
+fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
+    let (configuration, mut monitor) = prepare(&LaunchOptions {
+        smoke: true,
+        configuration: None,
+    })
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(3);
+    let initial = loop {
+        if let Some(update) = monitor.updates().unwrap().pop() {
+            break update;
+        }
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    };
+    let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(TestTray));
+    desktop.policy.observe(
+        &initial.report,
+        &crate::notifications::NotificationSettings::default(),
+    );
+    desktop.report = Some(initial.report);
+    let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+        desktop,
+        epoch: Instant::now(),
+        smoke: true,
+        phase: 0,
+        smoke_flags: Arc::new(AtomicU32::new(0)),
+    });
+    for phase in 1..=4 {
+        harness.state_mut().epoch = Instant::now() - Duration::from_secs(phase);
+        harness.step();
+    }
+    while !harness.state().desktop.closed {
+        assert!(Instant::now() < until);
+        harness.step();
+    }
+    assert_eq!(harness.state().desktop.error, None);
+}
+#[test]
+fn final_queued_update_is_delivered_before_closed_error() {
+    let (_, mut monitor) = prepare(&LaunchOptions::default()).unwrap();
+    monitor.stop();
+    monitor.join().unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    monitor.updates = receiver;
+    let report = crate::polling::Poller::default().refresh(
+        &Configuration::default(),
+        &mut Fixture,
+        &crate::polling::PollControl::default(),
+        &|| Duration::ZERO,
+    );
+    let update = WorkerUpdate {
+        request_id: 0,
+        report,
+    };
+    sender.send(update.clone()).unwrap();
+    drop(sender);
+    assert_eq!(monitor.updates().unwrap(), vec![update]);
+    assert_eq!(monitor.updates(), Err(WorkerError::Closed));
+}

@@ -68,3 +68,11 @@
 - Formatting, Clippy with warnings denied and strict OpenSpec validation pass. Coverage: 1357/1357 regions, 98/98 functions, 865/865 lines (100% each), no project-source exclusions. Branch coverage is not measured.
 - This validates portable policy. Native notifications/sounds and desktop controls, live Jenkins and Windows runtime verification remain outstanding.
 - Review adds concurrent-build metadata/color distinction and acknowledgement recovery/result-change checks. 77 default tests pass; coverage totals remain unchanged. See `docs/reviews/build-notification-policy.md`.
+
+## Desktop and native tray shell
+
+- TDD red: desktop integration/UI tests failed for the missing desktop module, eframe and egui_kittest before implementation.
+- Green: 92 default tests pass, including six native-adapter unit tests and nine desktop/widget tests; the executable native smoke is separately invoked. Actual widgets verify search, themes, refresh/cancel, acknowledgements and lifecycle actions. Injected boundaries exercise worker/tray/framework errors, redacted diagnostics, revision filtering and cooperative shutdown.
+- Real macOS window/tray smoke passed: accepted fixture report, all eight animation frames, hide/reopen, both app-only light/dark captures and clean shutdown. Captures are inspected and retained in `docs/screenshots/`. This proves native creation/setters and app lifecycle; status-bar pixels and every OS interaction are not asserted.
+- Combined clean coverage includes all shipping Rust source, executable and native adapter: 100% lines/functions/regions, without project-source exclusions. Exact post-review totals are recorded in the review report. Branch coverage is not measured. Formatting, Clippy with warnings denied and strict OpenSpec validation pass.
+- Windows builds/native smoke are configured in CI but have not run. Live Jenkins, settings editing, OS settings paths, native notifications/sounds, actions and delivery remain incomplete. See `docs/desktop.md` for runtime and smoke instructions.

@@ -2,7 +2,13 @@
 
 Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray), targeting macOS and Windows.
 
-Currently a tested domain, tray-rendering, [Jenkins read-client](docs/jenkins-client.md), [persistent configuration](docs/configuration.md), [native credential](docs/credentials.md), [background polling](docs/polling.md), and [notification policy](docs/notifications.md) library, not yet a runnable tray application. See [the roadmap](docs/roadmap.md) for the remaining desktop and Jenkins work.
+A Rust desktop and native tray shell with [background polling](docs/polling.md), [Jenkins reads](docs/jenkins-client.md), [configuration](docs/configuration.md), [native credentials](docs/credentials.md) and [notification policy](docs/notifications.md). See [desktop runtime instructions](docs/desktop.md) and [the roadmap](docs/roadmap.md) for remaining settings, actions and delivery work.
+
+```sh
+cargo run --locked
+cargo run --locked -- --config /path/to/settings.json
+cargo run --locked -- --smoke
+```
 
 Install Rust using rustup; `rust-toolchain.toml` selects the exact compiler and components. Then:
 
@@ -12,7 +18,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-features --locked
 cargo test --test credentials_native --locked -- --ignored
-cargo llvm-cov --all-targets --all-features --locked --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100
+bash scripts/coverage.sh
 ```
 
 If using the isolated tooling installed in this workspace, first set:

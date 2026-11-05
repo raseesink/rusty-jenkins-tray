@@ -1,0 +1,36 @@
+# Desktop shell
+
+Run from this repository with the pinned Rust toolchain:
+
+```sh
+cargo run --locked
+cargo run --locked -- --config /path/to/settings.json
+```
+
+Without a configuration argument the app starts empty. A supplied file uses the existing versioned [configuration schema](configuration.md); loading it is read-only. Native credentials are resolved only by the background worker for selected controllers. Server/project editing and the standard OS settings location are still pending.
+
+The window groups jobs by controller, searches hierarchical names without case sensitivity, offers light/dark themes, and shows raw status, build number and stale errors. Build/project acknowledgement changes effective tray health without overwriting raw rows. Refresh supersedes the accepted worker revision; obsolete results cannot replace current state. Cancel remains cooperative and does not interrupt a blocking read.
+
+Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows/focuses it; the menu also offers Hide window, Refresh and Quit. The tray uses the shared health icon and tooltip, updating all eight building frames every 125ms. eframe's logic callback continues while the window is hidden. A tray update failure brings the window back and disables hiding. Closing without a healthy tray quits.
+
+Quit requests worker stop and keeps the event loop running until the current operation finishes, then joins and closes. The configured HTTP deadline is ten seconds; native credential authorization follows OS behavior. Native notifications/sounds and app packaging remain roadmap work.
+
+## Native smoke and coverage
+
+```sh
+cargo run --locked -- --smoke
+```
+
+Smoke mode uses in-memory fixture jobs and never reads user settings or credentials. It creates a real window/tray, refreshes, captures the app's own light/dark window, hides/reopens and quits. It requires all eight animation frames, an accepted report, both captures, hidden/reopened states and clean worker shutdown. Missing evidence fails the command. Images are written to `target/desktop-smoke-light.png` and `target/desktop-smoke-dark.png`; run from the repository so that `target` exists.
+
+Combine native and headless execution for the full project coverage gate:
+
+```sh
+bash scripts/coverage.sh
+```
+
+The script cleans old profiles, runs all default tests (including expected CLI failure), explicitly runs the ignored native smoke test against the instrumented executable, then enforces 100% line/function/region coverage. Using the test-built executable keeps one dependency-feature graph for UI tests and native runtime coverage. There are no project-source exclusions. Native startup, adapter setters, executable and event loop are included. Native smoke is additional runtime evidence and does not establish every OS event or branch. Windows runtime verification must be recorded separately from macOS results.
+
+## Framework decision
+
+eframe/egui 0.37 provides Rust widgets, AccessKit and an explicit hidden-window logic callback. tray-icon 0.26 supplies native status items/menus. Glow keeps the production graphics backend smaller than the default WGPU stack. egui_kittest exercises the actual widget/accessibility tree without opening native windows. See the [App contract](https://docs.rs/eframe/0.37.0/eframe/trait.App.html) and [tray threading requirements](https://docs.rs/tray-icon/0.26.1/tray_icon/).
