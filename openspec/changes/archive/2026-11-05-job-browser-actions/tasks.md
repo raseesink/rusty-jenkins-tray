@@ -10,4 +10,4 @@
 ## 3. Review and completion
 
 - [x] 3.1 Review URL boundary and UI behavior, fix findings with regression tests and record evidence in docs/reviews/job-browser-actions.md.
-- [ ] 3.2 Verify specs, sync and archive the completed change and commit artifacts.
+- [x] 3.2 Verify specs, sync and archive the completed change and commit artifacts.
