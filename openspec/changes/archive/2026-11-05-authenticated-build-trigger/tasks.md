@@ -11,4 +11,4 @@
 
 - [x] 3.1 Document behavior and remaining parity; pass formatting, strict clippy, full tests and 100% production line/function/region coverage with real macOS smoke.
 - [x] 3.2 Review request security and lifecycle, fix findings with regression tests, and commit review evidence.
-- [ ] 3.3 Verify requirements, sync and archive the completed spec, commit and reassess the next cycle.
+- [x] 3.3 Verify requirements, sync and archive the completed spec, commit and reassess the next cycle.
