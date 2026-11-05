@@ -300,3 +300,71 @@ fn custom_transport_cannot_enable_redirects() {
     assert_eq!(api.children(&url), Err(ReadError::Http(302)));
     server.join().unwrap();
 }
+
+#[test]
+fn reads_provenance_in_one_snapshot_and_tolerates_nullable_plugin_actions() {
+    let body = r#"{"name":"api","color":"red","lastBuild":{"number":42,"estimatedDuration":-1,"culprits":[null,{"fullName":"Alice"},{}],"actions":[null,{}, {"causes":null},{"causes":[null,{"shortDescription":"Started by Alice","userName":"Alice","future":"ignored"},{"upstreamProject":"Team/API","upstreamBuild":41}]}]},"lastSuccessfulBuild":{"number":40},"lastFailedBuild":{"number":42}}"#;
+    let (url, server) = fixture(response(200, body), Duration::ZERO);
+    let snapshot = client(&url).snapshot(&format!("{url}job/api/")).unwrap();
+    let build = snapshot.last_build.unwrap();
+    assert_eq!(build.estimated_duration, None);
+    assert_eq!(
+        build.culprits[1].as_ref().unwrap().full_name.as_deref(),
+        Some("Alice")
+    );
+    let causes = &build.actions[3].as_ref().unwrap().causes;
+    assert_eq!(
+        causes[1].as_ref().unwrap().short_description.as_deref(),
+        Some("Started by Alice")
+    );
+    assert_eq!(causes[2].as_ref().unwrap().upstream_build, Some(41));
+    let wire = server.join().unwrap();
+    let target = wire.split_whitespace().nth(1).unwrap();
+    let request = reqwest::Url::parse(&format!("http://fixture{target}")).unwrap();
+    let tree = request.query_pairs().find(|(k, _)| k == "tree").unwrap().1;
+    assert!(tree.contains("culprits[fullName]"));
+    assert!(
+        tree.contains("actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]")
+    );
+    assert_eq!(tree.matches("culprits[").count(), 1);
+}
+#[test]
+fn optional_metadata_and_estimates_remain_compatible_and_wrong_types_fail() {
+    for extras in [
+        "",
+        ",\"actions\":null,\"culprits\":null",
+        ",\"actions\":[],\"culprits\":[]",
+    ] {
+        let raw = format!(r#"{{"number":1{extras}}}"#);
+        let build: rusty_jenkins_tray::jenkins::BuildSummary = serde_json::from_str(&raw).unwrap();
+        assert!(build.actions.is_empty());
+        assert!(build.culprits.is_empty());
+        assert_eq!(build.estimated_duration, None);
+    }
+    for (raw, expected) in [
+        ("null", None),
+        ("-1", None),
+        ("-9", None),
+        ("0", Some(0)),
+        ("123", Some(123)),
+        ("18446744073709551615", Some(u64::MAX)),
+        ("18446744073709551616", None),
+    ] {
+        let raw = format!(r#"{{"number":1,"estimatedDuration":{raw}}}"#);
+        let build: rusty_jenkins_tray::jenkins::BuildSummary = serde_json::from_str(&raw).unwrap();
+        assert_eq!(build.estimated_duration, expected);
+    }
+    for extra in [
+        r#""actions":{}"#,
+        r#""culprits":[{"fullName":7}]"#,
+        r#""actions":[{"causes":42}]"#,
+        r#""actions":[{"causes":[{"upstreamBuild":"bad"}]}]"#,
+        r#""estimatedDuration":"bad""#,
+        r#""estimatedDuration":1.5"#,
+    ] {
+        let body = format!(r#"{{"name":"api","color":"red","lastBuild":{{"number":1,{extra}}}}}"#);
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        assert_eq!(client(&url).snapshot(&url), Err(ReadError::InvalidPayload));
+        server.join().unwrap();
+    }
+}

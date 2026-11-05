@@ -13,6 +13,7 @@ use std::{collections::VecDeque, path::Path, time::Duration};
 mod alert_controls;
 pub mod authentication;
 pub mod builds;
+pub mod details;
 mod native;
 pub mod navigation;
 pub mod projects;
@@ -522,11 +523,12 @@ impl Desktop {
                                                 }
                                             }
                                             let status = view.status();
+                                            let detail = details::JobDetails::from_view(view);
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.colored_label(
                                                     status_color(status.result),
                                                     tray::tooltip(status),
-                                                );
+                                                ).on_hover_text(detail.lines.join("\n"));
                                                 if let Some(build) =
                                                     view.snapshot.as_ref().and_then(|snapshot| {
                                                         snapshot.last_build.as_ref()
@@ -541,6 +543,12 @@ impl Desktop {
                                                     ui.label(format!("Stale · {error:?}"));
                                                 }
                                             });
+                                            ui.horizontal_wrapped(|ui| {
+                                                for history in &detail.history { ui.label(history); }
+                                            });
+                                            egui::CollapsingHeader::new("Build details")
+                                                .id_salt("build_details")
+                                                .show(ui, |ui| { for line in &detail.lines { ui.label(line); } });
                                             ui.horizontal_wrapped(|ui| {
                                                 if self.policy.is_acknowledged(key) {
                                                     if ui.button("Clear acknowledgement").clicked()

@@ -45,11 +45,47 @@ pub struct BuildSummary {
     pub number: u64,
     pub timestamp: Option<u64>,
     pub duration: Option<u64>,
+    #[serde(default, deserialize_with = "estimate")]
     pub estimated_duration: Option<u64>,
     pub result: Option<String>,
     pub building: Option<bool>,
     pub url: Option<String>,
     pub description: Option<String>,
+    #[serde(default, deserialize_with = "nullable_list")]
+    pub actions: Vec<Option<BuildAction>>,
+    #[serde(default, deserialize_with = "nullable_list")]
+    pub culprits: Vec<Option<BuildPerson>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildCause {
+    pub short_description: Option<String>,
+    pub user_name: Option<String>,
+    pub upstream_project: Option<String>,
+    pub upstream_build: Option<u64>,
+}
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub struct BuildAction {
+    #[serde(default, deserialize_with = "nullable_list")]
+    pub causes: Vec<Option<BuildCause>>,
+}
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildPerson {
+    pub full_name: Option<String>,
+}
+
+fn nullable_list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<Vec<T>>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+fn estimate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    let value = Option::<i128>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| u64::try_from(value).ok()))
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -148,7 +184,7 @@ impl JenkinsClient {
     }
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
-        self.get(resource, &format!("name,color,queueItem[stuck],lastBuild[{BUILD_FIELDS}],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
+        self.get(resource, &format!("name,color,queueItem[stuck],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

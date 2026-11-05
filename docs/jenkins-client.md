@@ -24,3 +24,9 @@ Polling, persistent selection/credentials, causes/culprits and richer build deta
 Saved credentials are username/API token pairs and use Jenkins' documented CSRF exemption. Genuine anonymous access first fetches `crumbIssuer/api/json` and retains the transient session cookie for the crumb-bearing POST. Only crumb 404 permits a crumb-free attempt. Preparation errors, malformed/reserved headers and bodies over 64 KiB prevent POST. Tokens, crumbs, cookies, response bodies and raw URLs are absent from returned errors. Application-owned crumb bodies and strings zeroize on drop. HTTP libraries may copy headers and cookies; session cookies remain in the client's in-memory HTTP cookie store and none are persisted. The production action creates a fresh client per submission.
 
 Each HTTP operation has the existing positive timeout (10 seconds in the desktop action), with certificate validation enabled. Anonymous preparation plus submission can take up to two request timeouts; native credential-store interaction may take longer. See [Jenkins CSRF protection](https://www.jenkins.io/doc/book/security/csrf-protection/) and [remote API submission](https://www.jenkins.io/doc/book/using/remote-access-api/).
+
+## Build investigation metadata
+
+The existing snapshot request now includes `lastBuild.culprits[fullName]` and `lastBuild.actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]`. Last-success/failure references retain their existing compact fields. No follow-up requests or payload URL navigation are introduced.
+
+Null/missing lists and null entries are tolerated; unrelated plugin action fields are ignored. Wrong non-null types in known fields still fail as invalid payload. Negative or out-of-u64 estimated durations become unavailable while valid nonnegative millisecond values are preserved; invalid estimate types fail. Missing provenance remains absent rather than inferred from status.

@@ -1865,3 +1865,124 @@ fn native_delivery_errors_remain_visible_and_acknowledgement_invalidates_backlog
     h.run();
     assert!(h.state().status().result == BuildResult::Successful);
 }
+
+fn detail_update() -> WorkerUpdate {
+    let mut report = update(0);
+    report.report.jobs.values_mut().next().unwrap().snapshot=Some(serde_json::from_value(serde_json::json!({"name":"API","color":"red","lastBuild":{"number":42,"result":"FAILURE","building":false,"timestamp":1700000000000_u64,"duration":65000,"estimatedDuration":-1,"description":"<b>Release candidate</b>","actions":[{"causes":[{"shortDescription":"Started by Alice"}]}],"culprits":[{"fullName":"Alice"}]},"lastSuccessfulBuild":{"number":40,"timestamp":0},"lastFailedBuild":{"number":42,"timestamp":1700000000000_u64}})).unwrap());
+    report
+}
+#[test]
+fn job_details_show_history_and_support_keyboard_disclosure_without_refresh() {
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates = vec![detail_update()];
+    desktop.tick(&egui::Context::default(), 0);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000., 1100.))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(
+        h.query_by_label("Last success · #40 · 1970-01-01 00:00:00 UTC")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label("Last failure · #42 · 2023-11-14 22:13:20 UTC")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label("Description · <b>Release candidate</b>")
+            .is_none()
+    );
+    h.get_by_label("Build details").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    for line in [
+        "Description · <b>Release candidate</b>",
+        "Cause · Started by Alice",
+        "Jenkins culprit · Alice",
+        "Estimate · Not available",
+    ] {
+        assert!(h.query_by_label(line).is_some(), "{line}");
+    }
+    assert_eq!(monitor.borrow().refreshes, 0);
+    h.get_by_label("Acknowledge project").click();
+    h.run();
+    assert!(h.query_by_label("Result · FAILURE").is_some());
+}
+#[test]
+fn detail_disclosure_is_independent_per_job_and_stale_details_are_retained() {
+    let (mut desktop, monitor, _) = setup(config());
+    let mut report = detail_update();
+    let (mut key, mut second) = report
+        .report
+        .jobs
+        .first_key_value()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .unwrap();
+    key.relative_url = "job/worker/".into();
+    second.path = vec!["Worker".into()];
+    second
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .description = Some("Worker description".into());
+    second.error = Some(rusty_jenkins_tray::polling::PollError::Read(
+        rusty_jenkins_tray::jenkins::ReadError::Transport,
+    ));
+    report.report.jobs.insert(key, second);
+    monitor.borrow_mut().updates = vec![report];
+    desktop.tick(&egui::Context::default(), 0);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000., 1500.))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_all_by_label("Build details").next().unwrap().click();
+    h.run();
+    assert!(
+        h.query_by_label("Description · <b>Release candidate</b>")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label("Description · Worker description")
+            .is_none()
+    );
+    h.get_all_by_label("Build details").nth(1).unwrap().click();
+    h.run();
+    assert!(
+        h.query_by_label("Description · Worker description")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label("Saved snapshot · the latest refresh failed.")
+            .is_some()
+    );
+}
+#[test]
+fn raw_status_tooltip_exposes_bounded_build_details() {
+    let (mut desktop, monitor, _) = setup(config());
+    let report = detail_update();
+    let tooltip =
+        rusty_jenkins_tray::tray::tooltip(report.report.jobs.values().next().unwrap().status());
+    monitor.borrow_mut().updates = vec![report];
+    desktop.tick(&egui::Context::default(), 0);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000., 1100.))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    // Header and card can have the same status label; hover the last matching node.
+    h.get_all_by_label(&tooltip).last().unwrap().hover();
+    h.run_steps(30);
+    assert!(
+        h.query_by_label_contains("Description · <b>Release candidate</b>")
+            .is_some()
+    );
+}
