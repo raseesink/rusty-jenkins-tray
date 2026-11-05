@@ -271,7 +271,11 @@ impl Desktop {
                     }
                     self.show_monitoring_state(ui);
                     if let Some(settings) = &mut self.settings {
-                        changed = settings.show(ui);
+                        egui::ScrollArea::vertical()
+                            .id_salt("settings_page")
+                            .show(ui, |ui| {
+                                changed = settings.show(ui);
+                            });
                     }
                 });
             if changed {

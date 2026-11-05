@@ -745,3 +745,35 @@ fn a_panicked_discovery_worker_is_joined_and_exit_stays_explicit() {
     assert!(desktop.closed);
     assert_eq!(desktop.error, Some(DesktopError::Worker));
 }
+
+#[test]
+fn project_choices_remain_reachable_at_the_minimum_native_window_size() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, _, _) = setup(store.config().clone());
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    settings.select("https://ci.example/");
+    desktop.settings = Some(settings);
+    desktop.settings_open = true;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 420.0))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Platform / API").scroll_to_me();
+    harness.run();
+    assert!(harness.get_by_label("Platform / API").rect().max.y <= 420.0);
+    harness.get_by_label("Platform / API").click();
+    harness.run();
+    assert!(
+        harness.state().configuration.servers()["https://ci.example/"]
+            .selected
+            .is_empty()
+    );
+}

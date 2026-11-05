@@ -297,7 +297,7 @@ fn discovery_source_uses_controller_credentials_and_keeps_errors_explicit() {
         }
     });
     let store = mock::Store::new().unwrap();
-    let vault = CredentialVault::with_store(store);
+    let vault = CredentialVault::with_store(store.clone());
     vault
         .save(&base, &Credentials::new("user", "token").unwrap())
         .unwrap();
@@ -309,6 +309,30 @@ fn discovery_source_uses_controller_credentials_and_keeps_errors_explicit() {
     assert_eq!(
         source.discover(&base, &|| true),
         Err(ProjectsError::Discovery(DiscoveryError::Cancelled))
+    );
+    vault
+        .save(&base, &Credentials::new("user", "token").unwrap())
+        .unwrap();
+    let entry = store
+        .search(&HashMap::from([(
+            "service",
+            rusty_jenkins_tray::credentials::SERVICE,
+        )]))
+        .unwrap()
+        .pop()
+        .unwrap();
+    entry
+        .as_any()
+        .downcast_ref::<mock::Cred>()
+        .unwrap()
+        .set_error(Error::NoStorageAccess(Box::new(std::io::Error::other(
+            "private backend",
+        ))));
+    assert_eq!(
+        source.discover(&base, &|| false),
+        Err(ProjectsError::Client(ClientError::Credentials(
+            CredentialError::Unavailable
+        )))
     );
     assert_eq!(
         source.discover("https://user:secret@ci.example/", &|| false),

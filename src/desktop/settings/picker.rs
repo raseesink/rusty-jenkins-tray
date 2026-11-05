@@ -204,28 +204,25 @@ impl ControllerSettings {
                 ui.label("No projects found.");
             }
         }
-        egui::ScrollArea::vertical()
-            .id_salt("projects")
-            .max_height(240.0)
-            .show(ui, |ui| {
-                for (job, unavailable) in &visible {
-                    ui.push_id(&job.job.url, |ui| {
-                        let mut selected = settings
-                            .selected
-                            .contains_key(job.job.url.strip_prefix(&controller).unwrap_or(""));
-                        if ui.checkbox(&mut selected, job.path.join(" / ")).changed() {
-                            actions.push((vec![job.clone()], selected));
-                        }
-                        if *unavailable {
-                            ui.label(
-                                egui::RichText::new("Saved · unavailable in discovery")
-                                    .small()
-                                    .weak(),
-                            );
-                        }
-                    });
-                }
-            });
+        ui.scope(|ui| {
+            for (job, unavailable) in &visible {
+                ui.push_id(&job.job.url, |ui| {
+                    let mut selected = settings
+                        .selected
+                        .contains_key(job.job.url.strip_prefix(&controller).unwrap_or(""));
+                    if ui.checkbox(&mut selected, job.path.join(" / ")).changed() {
+                        actions.push((vec![job.clone()], selected));
+                    }
+                    if *unavailable {
+                        ui.label(
+                            egui::RichText::new("Saved · unavailable in discovery")
+                                .small()
+                                .weak(),
+                        );
+                    }
+                });
+            }
+        });
         let mut changed = false;
         for (jobs, selected) in actions {
             match self.select_projects(&jobs, selected) {
