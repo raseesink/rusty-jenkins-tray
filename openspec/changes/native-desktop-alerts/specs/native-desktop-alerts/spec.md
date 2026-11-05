@@ -1,0 +1,45 @@
+## Purpose
+
+Notify users of fresh monitored build transitions through their operating system while keeping delivery, permissions and sound choices explicit and responsive.
+
+## ADDED Requirements
+
+### Requirement: Persist separate opt-in delivery preferences
+Configuration SHALL retain desktop-alert enablement and system-sound choice, both off by default. Existing version-one/two files without this section SHALL load with those defaults. Valid changes SHALL persist atomically in version two; malformed/unknown delivery fields SHALL fail without overwriting settings. Settings SHALL provide immediate-save controls, retain sound choice while alerts are disabled, roll back failed saves with a redacted error, and avoid extra Jenkins polling for preference-only changes.
+
+#### Scenario: Enable alerts and restart
+- **WHEN** desktop alerts and sound are successfully enabled in Settings and the application restarts
+- **THEN** the saved choices remain enabled independently of activity recording choices
+
+### Requirement: Deliver only current filtered events
+Desktop alerts SHALL consume only events emitted from accepted report revisions by the existing activity/acknowledgement policy and only while desktop delivery is enabled. Startup, stale/cancelled/obsolete/repeated snapshots, muted events and acknowledgements SHALL retain existing silence rules. Enabling delivery SHALL NOT replay history. Payloads SHALL contain bounded readable event, controller display label, hierarchical job and build number text without copying controller URLs, credentials or raw build descriptions. Platform markup SHALL be escaped.
+
+#### Scenario: Hidden-window regression
+- **WHEN** a new unmuted build regression is accepted while the window is hidden and alerts are enabled and permitted
+- **THEN** one native notification request is submitted with job/build identity and the configured sound choice
+
+#### Scenario: Re-enable delivery
+- **WHEN** a completion is observed while alerts are off and delivery is later enabled
+- **THEN** that completion is not replayed
+
+### Requirement: Expose explicit platform permissions
+The application SHALL offer check-permission, allow-notifications and test-alert actions, with visible unknown/not-determined/denied/granted states and redacted errors. Only explicit Allow activation SHALL request OS authorization or register the Windows notification identity. Startup, ordinary delivery and automated smoke SHALL NOT trigger a permission prompt. Permission SHALL be checked again before each send. macOS SHALL use the signed application bundle identity; Windows SHALL use the application's own registered current-user identity, never another application's identity. Permission denial or unavailable identity SHALL prevent sending and preserve in-app activity.
+
+#### Scenario: Permission is denied
+- **WHEN** a new eligible event arrives but OS permission is denied
+- **THEN** no native alert is sent, activity remains recorded and the UI explains the denied permission
+
+#### Scenario: Test from Settings
+- **WHEN** the user explicitly activates Send test alert
+- **THEN** a bounded fixture notification uses current sound preference without reading Jenkins or the credential vault
+
+### Requirement: Bound asynchronous delivery and shutdown
+Permission and send operations SHALL run off the event thread through a bounded queue. Queue overflow, native failures, timeouts and worker closure/panic SHALL be explicit and SHALL NOT retry or replay events. Preference/selection changes SHALL invalidate queued delivery, and Quit SHALL discard queued work, reject new requests and keep the interface responsive until any in-flight bounded operation is joined. An already-submitted OS notification cannot be recalled by this invalidation. A request accepted by the OS SHALL NOT be described as proof of visible/audible presentation.
+
+#### Scenario: Disable during backlog
+- **WHEN** alerts are disabled while an earlier send is in flight and further alerts are queued
+- **THEN** queued alerts are discarded and the in-flight operation may finish without replay
+
+#### Scenario: Quit during authorization
+- **WHEN** Quit is requested during a bounded permission operation
+- **THEN** the interface stays responsive until the worker finishes or times out and queued notifications do not send
