@@ -159,3 +159,25 @@ fn real_widgets_persist_filters_preserve_disabled_choices_and_roll_back_failed_s
         BTreeSet::from([NotificationKind::Aborted])
     );
 }
+
+#[test]
+fn rejected_legacy_edit_preserves_bytes_and_default_preferences() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let original = r#"{"version":1,"servers":[]}"#;
+    fs::write(&path, original).unwrap();
+    let mut store = ConfigStore::open(&path).unwrap();
+    let result: Result<(), ConfigError> = store.update(|configuration| {
+        configuration.set_notifications(NotificationSettings {
+            enabled: false,
+            muted: Default::default(),
+        });
+        Err(ConfigError::InvalidSelection)
+    });
+    assert_eq!(result, Err(ConfigError::InvalidSelection));
+    assert_eq!(
+        store.config().notifications(),
+        &NotificationSettings::default()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+}

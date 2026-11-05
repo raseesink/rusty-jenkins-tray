@@ -1228,3 +1228,77 @@ fn failed_preference_save_keeps_the_desktop_policy_committed() {
     assert_eq!(harness.state().activity.len(), 1);
     assert_eq!(monitor.borrow().refreshes, 0);
 }
+
+#[test]
+fn preference_widgets_apply_at_minimum_window_size_without_network_refresh() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    desktop.settings_open = true;
+    let ctx = egui::Context::default();
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    let mut harness = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Record build activity").scroll_to_me();
+    harness.run();
+    assert!(harness.get_by_label("Record build activity").rect().max.y <= 420.0);
+    harness.get_by_label("Record build activity").click();
+    harness.run();
+    assert!(!harness.state().configuration.notifications().enabled);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    let report = |number| {
+        let mut report = update(0);
+        report
+            .report
+            .jobs
+            .values_mut()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .last_build
+            .as_mut()
+            .unwrap()
+            .number = number;
+        report
+    };
+    monitor.borrow_mut().updates = vec![report(43)];
+    harness.state_mut().tick(&ctx, 0);
+    assert!(harness.state().activity.is_empty());
+    harness.get_by_label("Record build activity").click();
+    harness.run();
+    assert!(harness.state().configuration.notifications().enabled);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    monitor.borrow_mut().updates = vec![report(43)];
+    harness.state_mut().tick(&ctx, 125);
+    assert!(harness.state().activity.is_empty());
+    monitor.borrow_mut().updates = vec![report(44)];
+    harness.state_mut().tick(&ctx, 250);
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
+    harness
+        .get_by_label("#44 · Build still failing")
+        .scroll_to_me();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("#44 · Build still failing")
+            .rect()
+            .max
+            .y
+            <= 420.0
+    );
+    assert_eq!(harness.state().activity.len(), 1);
+}
