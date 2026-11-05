@@ -1,6 +1,6 @@
 # Background monitoring
 
-`polling::Worker::spawn(configuration, Box::new(JenkinsSource::new(vault, timeout)))` starts a dedicated thread and returns its handle plus a report receiver. The first refresh starts immediately; automatic refreshes start 15 seconds after the preceding refresh completes. Blocking credential/HTTP operations stay on this thread. One batch runs at a time, with one cached client or setup error per controller per batch; credentials reload in the next batch.
+`polling::Worker::spawn(configuration, Box::new(JenkinsSource::new(vault, timeout)))` starts a dedicated thread and returns its handle plus a report receiver. The first refresh starts immediately; automatic refreshes start the configured interval (15 seconds by default) after the preceding refresh completes. Blocking credential/HTTP operations stay on this thread. One batch runs at a time, with one cached client or setup error per controller per batch; credentials reload in the next batch.
 
 `worker.refresh(configuration)` wakes an idle worker and returns an opaque selection request ID. Pending requests coalesce to the latest configuration. Startup reports use ID zero and automatic repeats retain the current ID. A desktop consumer must accept only reports matching its latest requested ID, since an old batch can finish after the selection changes. Reports contain selected jobs only, keyed by controller and relative URL, with hierarchical labels and monotonic times measured since worker startup.
 

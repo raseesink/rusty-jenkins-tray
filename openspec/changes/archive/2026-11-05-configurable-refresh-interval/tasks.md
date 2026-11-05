@@ -12,4 +12,4 @@
 
 - [x] 3.1 Pass formatting, strict Clippy, all tests, clean 100% production line/function/region coverage and macOS native smoke.
 - [x] 3.2 Review migration, error and worker timing behavior; fix findings with regression evidence and commit.
-- [ ] 3.3 Verify all scenarios, sync/archive specifications, commit and reassess remaining parity.
+- [x] 3.3 Verify all scenarios, sync/archive specifications, commit and reassess remaining parity.
