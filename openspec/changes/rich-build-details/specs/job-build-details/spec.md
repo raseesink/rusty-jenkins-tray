@@ -5,14 +5,14 @@ Help users investigate monitored builds with readable history, timing and proven
 ## ADDED Requirements
 
 ### Requirement: Show build history at a glance
-Each job card SHALL show the last successful and last failed build numbers and their UTC start timestamps when available. Missing references/times SHALL have explicit unavailable states, never fabricated history. Expanding details SHALL require no extra Jenkins request. Status tooltips SHALL summarize the same bounded last-build details.
+Each job card SHALL show the last successful and last failed build numbers and their UTC scheduling timestamps when available. Missing references/times SHALL have explicit unavailable states, never fabricated history. Expanding details SHALL require no extra Jenkins request. Status tooltips SHALL summarize the same bounded last-build details.
 
 #### Scenario: Inspect recent history
 - **WHEN** a snapshot contains last successful build 40 and last failed build 42
 - **THEN** both numbers and supplied UTC timestamps are visible on the card
 
 ### Requirement: Provide expandable investigation details
-A keyboard-accessible Build details section SHALL show the observed last build number, result or running state, UTC start timestamp, reported duration, positive estimate, description, causes and Jenkins-reported culprit names. Cause description SHALL take precedence, with user/upstream identity fallback where supplied. Duplicate/empty causes and names SHALL not repeat. Missing snapshot/build/metadata SHALL be explicit. Stale retained snapshots SHALL remain inspectable with a clear saved-snapshot warning, without presenting a failed refresh as fresh data. Acknowledgement SHALL NOT alter raw detail values.
+A keyboard-accessible Build details section SHALL show the observed last build number, result or running state, UTC scheduling timestamp, reported duration, positive estimate, description, causes and Jenkins-reported culprit names. Cause description SHALL take precedence, with user/upstream identity fallback where supplied. Duplicate/empty causes and names SHALL not repeat. Missing snapshot/build/metadata SHALL be explicit. Stale retained snapshots SHALL remain inspectable with a clear saved-snapshot warning, without presenting a failed refresh as fresh data. Acknowledgement SHALL NOT alter raw detail values.
 
 #### Scenario: Running build
 - **WHEN** the last build is running, has a duration of zero and a missing or nonpositive estimate

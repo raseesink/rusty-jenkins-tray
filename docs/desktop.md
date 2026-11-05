@@ -61,7 +61,7 @@ Settings offers separate opt-in alert/sound preferences and Check/Allow/Test con
 
 ## Build details
 
-Each job shows last-success and last-failure references with UTC start times. **Build details** expands with mouse or keyboard to show the observed build result/running state, start, reported duration, estimate, description, causes and Jenkins-reported culprits. Hover raw status for the same bounded details. Expansion performs no network request and stays independent per job; acknowledgement does not rewrite the raw values.
+Each job shows last-success and last-failure references with UTC scheduling timestamps. **Build details** expands with mouse or keyboard to show the observed build result/running state, scheduling timestamp, reported duration, estimate, description, causes and Jenkins-reported culprits. Hover raw status for the same bounded details. Expansion performs no network request and stays independent per job; acknowledgement does not rewrite the raw values.
 
 Missing data says Not available; a retained snapshot after a read error has a saved-snapshot warning. Negative/out-of-range estimates are unavailable, and nonpositive estimates are not shown as predictions. Durations show reported milliseconds/whole seconds rather than extrapolated progress. Text is literal, not HTML. Descriptions are limited to 2000 Unicode characters; each cause/name to 256 characters and each distinct list to ten entries, with omission indicators. Culprits reflect Jenkins metadata and do not establish responsibility.
 

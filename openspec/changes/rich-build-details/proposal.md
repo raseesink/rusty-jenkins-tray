@@ -4,7 +4,7 @@ The monitor currently shows only the last build number, despite already reading 
 
 ## What Changes
 
-- Show last success/failure numbers and UTC start timestamps on each job card, with explicit missing-data states.
+- Show last success/failure numbers and UTC scheduling timestamps on each job card, with explicit missing-data states.
 - Add keyboard-accessible expandable build details and a status tooltip covering result/running state, start time, duration/estimate, description, causes and Jenkins-reported culprits.
 - Extend the existing bounded snapshot read with typed last-build causes/culprits; tolerate missing/null action metadata and unavailable negative estimates.
 - Keep stale retained details clearly marked and render server text literally with bounded text/list sizes.

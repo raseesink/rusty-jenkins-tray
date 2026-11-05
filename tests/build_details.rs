@@ -50,7 +50,7 @@ fn presents_history_and_provenance_without_blame_or_markup_execution() {
     for line in [
         "Build #42",
         "Result · FAILURE",
-        "Started · 2023-11-14 22:13:20 UTC",
+        "Scheduled · 2023-11-14 22:13:20 UTC",
         "Duration · 1 m 5 s",
         "Estimate · 2 m 0 s",
         "Description · <b>Release candidate</b>",
@@ -152,4 +152,33 @@ fn bounds_description_and_distinct_provenance_with_unicode_safe_omissions() {
         d.lines
             .contains(&"More culprits available in Jenkins.".into())
     );
+}
+
+#[test]
+fn exported_timestamp_is_labelled_scheduled_not_execution_start() {
+    let v = view(
+        serde_json::json!({"name":"API","color":"blue","lastBuild":{"number":1,"timestamp":0,"startTimeInMillis":3600000}}),
+    );
+    let details = JobDetails::from_view(&v);
+    assert!(
+        details
+            .lines
+            .contains(&"Scheduled · 1970-01-01 00:00:00 UTC".into())
+    );
+    assert!(!details.lines.iter().any(|s| s.starts_with("Started ·")));
+}
+#[test]
+fn long_upstream_cause_keeps_its_observed_build_number() {
+    let v = view(
+        serde_json::json!({"name":"API","color":"blue","lastBuild":{"number":1,"actions":[{"causes":[{"upstreamProject":"🔧".repeat(400),"upstreamBuild":u64::MAX}]}]}}),
+    );
+    let details = JobDetails::from_view(&v);
+    let cause = details
+        .lines
+        .iter()
+        .find_map(|s| s.strip_prefix("Cause · "))
+        .unwrap();
+    assert!(cause.ends_with(" #18446744073709551615"));
+    assert!(cause.contains('…'));
+    assert!(cause.chars().count() <= 256);
 }

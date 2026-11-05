@@ -43,7 +43,7 @@ impl JobDetails {
         details.lines.extend([
             format!("Build #{}", build.number),
             format!("Result · {result}"),
-            format!("Started · {}", format_timestamp(build.timestamp)),
+            format!("Scheduled · {}", format_timestamp(build.timestamp)),
             format!("Duration · {}", format_duration(build.duration)),
             format!(
                 "Estimate · {}",
@@ -162,10 +162,16 @@ fn cause_text(cause: &BuildCause) -> Option<String> {
         return Some(format!("Started by {user}"));
     }
     let project = text(cause.upstream_project.as_deref(), 256)?;
-    Some(match cause.upstream_build {
-        Some(number) => format!("Upstream: {project} #{number}"),
-        None => format!("Upstream: {project}"),
-    })
+    let suffix = cause
+        .upstream_build
+        .map(|number| format!(" #{number}"))
+        .unwrap_or_default();
+    // Keep the build identity visible even when the project label is truncated.
+    let project = bounded(
+        &project,
+        256 - "Upstream: ".chars().count() - suffix.chars().count(),
+    );
+    Some(format!("Upstream: {project}{suffix}"))
 }
 fn append_list(
     lines: &mut Vec<String>,

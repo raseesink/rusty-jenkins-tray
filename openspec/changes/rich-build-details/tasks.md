@@ -6,9 +6,9 @@
 ## 2. Desktop integration
 
 - [x] 2.1 Write failing widget tests for visible history, keyboard disclosure, independent job state, literal metadata and status tooltip; wire card details until they pass.
-- [ ] 2.2 Render/inspect actual light/dark fixture UI, retain screenshots and document the behavior/limits; pass formatting, strict clippy, full tests and 100% production line/function/region coverage with macOS smoke.
+- [x] 2.2 Render/inspect actual light/dark fixture UI, retain screenshots and document the behavior/limits; pass formatting, strict clippy, full tests and 100% production line/function/region coverage with macOS smoke.
 
 ## 3. Review and completion
 
-- [ ] 3.1 Review DTO compatibility, formatting bounds and UI behavior; fix findings with regression tests and commit review evidence.
+- [x] 3.1 Review DTO compatibility, formatting bounds and UI behavior; fix findings with regression tests and commit review evidence.
 - [ ] 3.2 Verify requirements, sync/archive specs, commit and reassess the next cycle.
