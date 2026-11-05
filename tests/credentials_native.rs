@@ -134,3 +134,52 @@ fn credential_worker_persists_and_forgets_a_disposable_native_entry() {
     );
     assert!(vault.load(&url).unwrap().is_none());
 }
+
+#[test]
+#[ignore = "explicit native build-options round-trip; creates and deletes only a generated test entry"]
+fn disposable_native_job_options_are_independent_and_survive_restart() {
+    use rusty_jenkins_tray::credentials::{BuildOptions, build_options_identity};
+    let id = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let controller = format!(
+        "https://build-options-{}-{id}.invalid/jenkins/",
+        std::process::id()
+    );
+    let key = build_options_identity(&controller, "job/Team/job/feature%2Fmain/").unwrap();
+    let vault = CredentialVault::native().unwrap();
+    struct Cleanup<'a>(&'a CredentialVault, &'a str);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.delete_build_options(self.1);
+        }
+    }
+    let _cleanup = Cleanup(&vault, &key);
+    assert!(vault.load_build_options(&key).unwrap().is_none());
+    vault
+        .save_build_options(&key, &BuildOptions::new(&"\"".repeat(1024), "").unwrap())
+        .unwrap();
+    let fresh = CredentialVault::native().unwrap();
+    assert_eq!(
+        fresh
+            .load_build_options(&key)
+            .unwrap()
+            .unwrap()
+            .token()
+            .len(),
+        1024
+    );
+    assert!(fresh.load(&controller).unwrap().is_none());
+    let other = build_options_identity(&controller, "job/team/job/feature%2Fmain/").unwrap();
+    assert!(fresh.load_build_options(&other).unwrap().is_none());
+    fresh
+        .save_build_options(&key, &BuildOptions::new("", "A native cause ✓").unwrap())
+        .unwrap();
+    assert_eq!(
+        vault.load_build_options(&key).unwrap().unwrap().cause(),
+        "A native cause ✓"
+    );
+    fresh.delete_build_options(&key).unwrap();
+    assert!(vault.load_build_options(&key).unwrap().is_none());
+}

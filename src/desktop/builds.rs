@@ -48,15 +48,23 @@ impl JenkinsBuildSource {
 impl BuildSource for JenkinsBuildSource {
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError> {
         let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
+        let identity =
+            crate::credentials::build_options_identity(&key.controller, &key.relative_url)
+                .map_err(|error| BuildError::Client(ClientError::Credentials(error)))?;
+        let options = self
+            .vault
+            .load_build_options(&identity)
+            .map_err(|error| BuildError::Client(ClientError::Credentials(error)))?;
         self.vault
             .client(&key.controller, Duration::from_secs(10))
             .map_err(BuildError::Client)?
-            .trigger_build(&url)
+            .trigger_build_with_options(&url, options.as_ref())
             .map_err(BuildError::Trigger)
     }
 }
 type Pending = (JobKey, JoinHandle<Result<(), BuildError>>);
 pub struct BuildActions {
+    pub options: super::build_options::BuildOptionsEditor,
     source: Arc<dyn BuildSource>,
     pending: Option<Pending>,
     pub last: Option<(JobKey, Result<(), BuildError>)>,
@@ -65,6 +73,7 @@ pub struct BuildActions {
 impl BuildActions {
     pub fn new(source: Arc<dyn BuildSource>) -> Self {
         Self {
+            options: Default::default(),
             source,
             pending: None,
             last: None,
@@ -72,7 +81,7 @@ impl BuildActions {
         }
     }
     pub fn can_submit(&self) -> bool {
-        !self.stopped && self.pending.is_none()
+        !self.stopped && self.pending.is_none() && !self.options.busy()
     }
     pub fn pending_key(&self) -> Option<&JobKey> {
         self.pending.as_ref().map(|(key, _)| key)
@@ -85,7 +94,7 @@ impl BuildActions {
         if self.stopped {
             return Err(BuildError::Stopped);
         }
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.options.busy() {
             return Err(BuildError::Busy);
         }
         if !configuration
@@ -102,7 +111,8 @@ impl BuildActions {
         Ok(())
     }
     pub fn poll(&mut self) -> bool {
-        if self.pending.is_some() && self.is_finished() {
+        self.options.poll();
+        if self.pending.as_ref().is_some_and(|(_, h)| h.is_finished()) {
             self.finish()
         } else {
             false
@@ -110,9 +120,10 @@ impl BuildActions {
     }
     pub fn stop(&mut self) {
         self.stopped = true;
+        self.options.stop();
     }
     pub fn is_finished(&self) -> bool {
-        self.pending.as_ref().is_none_or(|(_, h)| h.is_finished())
+        self.pending.as_ref().is_none_or(|(_, h)| h.is_finished()) && self.options.is_finished()
     }
     fn finish(&mut self) -> bool {
         let Some((key, handle)) = self.pending.take() else {
@@ -126,6 +137,9 @@ impl BuildActions {
     pub fn join(&mut self) {
         self.stop();
         self.finish();
+        if self.options.join().is_err() {
+            self.options.error = Some(super::build_options::OptionsError::Worker);
+        }
     }
 }
 impl Drop for BuildActions {

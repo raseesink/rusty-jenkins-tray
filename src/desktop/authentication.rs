@@ -6,7 +6,10 @@ use crate::{
 };
 use eframe::egui;
 use std::sync::mpsc::{Receiver, TryRecvError};
-pub use worker::{CredentialBackend, CredentialCommand, CredentialUpdate, CredentialWorker};
+pub use worker::{
+    Command, CommandWorker, CredentialBackend, CredentialCommand, CredentialUpdate,
+    CredentialWorker,
+};
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -249,7 +252,12 @@ impl Authentication {
         }
     }
 }
-fn sensitive_field(ui: &mut egui::Ui, label: &str, text: &mut String, password: bool) -> egui::Id {
+pub(super) fn sensitive_field(
+    ui: &mut egui::Ui,
+    label: &str,
+    text: &mut String,
+    password: bool,
+) -> egui::Id {
     let label = ui.label(label);
     let mut output = egui::TextEdit::singleline(text).password(password).show(ui);
     output.response.response.clone().labelled_by(label.id);

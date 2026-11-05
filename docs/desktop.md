@@ -72,3 +72,13 @@ Use **Stop monitoring** on a job card to save its deselection and immediately re
 ## Refresh interval
 
 Settings offers **Refresh interval (seconds)** and **Save refresh interval**. Choose a whole number from 1 to 1000000; the default is 15. The delay starts after each refresh finishes, so slow batches never overlap. A successful changed value saves before an immediate refresh, then controls later automatic waits. Invalid values or save failures keep the committed schedule and retain the draft for retry. An unchanged save does no write or refresh. See the [actual Settings preview](screenshots/refresh-interval.png).
+
+## Project build token and cause
+
+Each monitored card offers **Build options** when the native options service is available. Enter a masked **Job build token**, a **Build cause**, or both. **Save build options** replaces both saved fields; blanks omit a value and saved values are never prefilled. Use **Forget build options** and confirm to delete only this job's options. Save/Forget do not start a build or refresh monitoring. Close, Hide, Settings navigation and monitoring removal discard the draft; accepted vault changes still finish.
+
+Options belong to the normalized saved controller and exact relative job directory, including path case and encoded branch names. They live in a separate native-vault namespace, never configuration JSON. Stopping monitoring or changing a controller address does not copy/delete options; use Forget at the original address before removing it if needed. Controller username/API-token credentials remain independent.
+
+Run build loads current options once on its background thread and includes nonempty token/cause as encoded POST form fields, with the existing controller authentication and anonymous crumb/cookie rules. A job token does not provide the API-token CSRF exemption. Vault errors prevent submission; lost POST responses remain uncertain and are never retried automatically. A pending options mutation blocks new build/target changes, and Quit waits responsively for accepted storage and build work.
+
+At least one value must be non-whitespace, control characters are rejected, and the combined UTF-8 limit is 1024 bytes to fit native credential storage. Owned payloads/drafts zeroize and diagnostics redact their values; OS, UI and HTTP libraries can make internal copies outside that control. See the [native fixture-window editor](screenshots/project-build-options.png). Windows runtime and live-controller verification remain outstanding.

@@ -43,6 +43,20 @@ impl Server {
                             }
                             bytes.push(b[0]);
                         }
+                        let head = String::from_utf8(bytes.clone()).unwrap();
+                        let length = head
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .and_then(|n| n.trim().parse::<usize>().ok())
+                            })
+                            .unwrap_or(0);
+                        let mut body = vec![0; length];
+                        if length > 0 {
+                            stream.read_exact(&mut body).unwrap();
+                            bytes.extend(body);
+                        }
                         seen.lock().unwrap().push(String::from_utf8(bytes).unwrap());
                         let _ = stream.write_all(responses.next().unwrap_or_default().as_bytes());
                     }
@@ -325,4 +339,114 @@ fn delayed_post_times_out_as_uncertain_without_replay() {
             .unwrap()
             .starts_with("POST /jenkins/job/api/build?delay=0sec")
     );
+}
+
+#[test]
+fn project_options_are_encoded_in_body_without_changing_csrf_or_one_shot_rules() {
+    use rusty_jenkins_tray::credentials::BuildOptions;
+    for authenticated in [false, true] {
+        let mut responses = Vec::new();
+        if !authenticated {
+            responses.push(response(
+                200,
+                "Set-Cookie: sid=fixture; Path=/\r\n",
+                &crumb("Jenkins-Crumb", "value"),
+            ));
+        }
+        responses.push(response(201, "", ""));
+        let s = Server::new(responses);
+        let options = BuildOptions::new("job &token=+秘密", "Tray & + / ✓").unwrap();
+        s.client(authenticated)
+            .trigger_build_with_options(
+                &format!("{}job/team/job/feature%2Fmain/", s.base),
+                Some(&options),
+            )
+            .unwrap();
+        let requests = s.requests();
+        let post = requests.last().unwrap();
+        assert!(post.starts_with(
+            "POST /jenkins/job/team/job/feature%2Fmain/build?delay=0sec HTTP/1.1\r\n"
+        ));
+        let body = post.split("\r\n\r\n").nth(1).unwrap();
+        let fields = reqwest::Url::parse(&format!("http://fixture/?{body}"))
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(fields["token"], options.token());
+        assert_eq!(fields["cause"], options.cause());
+        if !authenticated {
+            assert!(
+                post.to_lowercase().contains("jenkins-crumb: value")
+                    && post.contains("sid=fixture")
+            );
+        }
+        assert_eq!(requests.len(), if authenticated { 1 } else { 2 });
+    }
+    let s = Server::new(vec![response(202, "", "")]);
+    s.client(true)
+        .trigger_build_with_options(
+            &format!("{}job/a/", s.base),
+            Some(&BuildOptions::new("", "Cause only").unwrap()),
+        )
+        .unwrap();
+    assert!(s.requests()[0].ends_with("cause=Cause+only"));
+    assert!(!s.requests()[0].contains("&token="));
+    let s = Server::new(vec![String::new()]);
+    assert_eq!(
+        s.client(true).trigger_build_with_options(
+            &format!("{}job/a/", s.base),
+            Some(&BuildOptions::new("token", "").unwrap())
+        ),
+        Err(TriggerError::Uncertain)
+    );
+    assert_eq!(s.requests().len(), 1);
+}
+
+#[test]
+fn build_source_resolves_saved_job_options_and_fails_before_network_on_corruption() {
+    use keyring_core::api::CredentialStoreApi;
+    use rusty_jenkins_tray::{
+        credentials::{
+            BUILD_OPTIONS_SERVICE, BuildOptions, ClientError, CredentialError, CredentialVault,
+            Credentials, build_options_identity,
+        },
+        desktop::builds::{BuildError, BuildSource, JenkinsBuildSource},
+        polling::JobKey,
+    };
+    let s = Server::new(vec![response(201, "", "")]);
+    let store = keyring_core::mock::Store::new().unwrap();
+    let vault = CredentialVault::with_store(store.clone());
+    let key = JobKey {
+        controller: s.base.clone(),
+        relative_url: "job/team/job/main%2Fbranch/".into(),
+    };
+    let id = build_options_identity(&key.controller, &key.relative_url).unwrap();
+    vault
+        .save(&s.base, &Credentials::new("user", "api-token").unwrap())
+        .unwrap();
+    vault
+        .save_build_options(&id, &BuildOptions::new("build-token", "Via Tray").unwrap())
+        .unwrap();
+    let source = JenkinsBuildSource::new(vault);
+    source.trigger(&key).unwrap();
+    let requests = s.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].ends_with("token=build-token&cause=Via+Tray"));
+    let entry = store
+        .search(&std::collections::HashMap::from([(
+            "service",
+            BUILD_OPTIONS_SERVICE,
+        )]))
+        .unwrap()
+        .pop()
+        .unwrap();
+    entry.set_secret(b"corrupt").unwrap();
+    assert_eq!(
+        source.trigger(&key),
+        Err(BuildError::Client(ClientError::Credentials(
+            CredentialError::Corrupt
+        )))
+    );
+    assert_eq!(s.requests().len(), 1);
 }

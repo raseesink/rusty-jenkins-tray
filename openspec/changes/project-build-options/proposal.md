@@ -21,4 +21,4 @@ The original Run build supports a project authentication token and cause text. R
 
 ## Impact
 
-Credential vault payload/identity helpers, reusable credential worker, build client/source/actions, desktop/native wiring and tests/docs/screenshots. No configuration migration or new dependency. No parameter forms, job deletion, plugin tokens, credential copying across relocated identities or live Jenkins/Windows runtime claim.
+Credential vault payload/identity helpers, reusable credential worker, build client/source/actions, desktop/native wiring and tests/docs/screenshots. No configuration migration; enable reqwest form encoding and its serde_urlencoded dependency. No parameter forms, job deletion, plugin tokens, credential copying across relocated identities or live Jenkins/Windows runtime claim.

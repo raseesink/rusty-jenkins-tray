@@ -2379,3 +2379,184 @@ fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
     h.run();
     assert_eq!(monitor.borrow().refreshes, 1);
 }
+
+#[test]
+fn card_build_options_support_keyboard_save_without_refresh_and_clear_on_navigation_hide_removal() {
+    use rusty_jenkins_tray::{
+        credentials::{CredentialVault, build_options_identity},
+        desktop::authentication::CommandWorker,
+    };
+    let (mut h, monitor, started, _release) = build_harness(Ok(()));
+    let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .options
+        .attach(CommandWorker::spawn(Box::new(vault.clone())));
+    let original = h.state().configuration.clone();
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = original.clone();
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    let bytes = std::fs::read(&path).unwrap();
+    h.run();
+    h.get_by_label("Build options").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert!(h.state().builds.as_ref().unwrap().options.open);
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .options
+        .token
+        .push_str("job-secret");
+    h.run();
+    h.get_by_label("Save build options").click_accesskit();
+    h.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().options.busy() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 125);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert_eq!(h.state().configuration, original);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(started.try_recv().is_err());
+    assert_eq!(
+        vault
+            .load_build_options(
+                &build_options_identity(&key.controller, &key.relative_url).unwrap()
+            )
+            .unwrap()
+            .unwrap()
+            .token(),
+        "job-secret"
+    );
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .options
+        .token
+        .push_str("hidden-draft");
+    h.state_mut()
+        .action(Action::Hide, &egui::Context::default());
+    assert!(!h.state().builds.as_ref().unwrap().options.open);
+    assert!(h.state().builds.as_ref().unwrap().options.token.is_empty());
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .options
+        .bind(key.clone());
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .options
+        .token
+        .push_str("navigation-draft");
+    h.state_mut().settings_open = true;
+    h.run();
+    assert!(h.state().builds.as_ref().unwrap().options.token.is_empty());
+    h.state_mut().settings_open = false;
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .options
+        .bind(key.clone());
+    h.state_mut()
+        .stop_monitoring(&key, &egui::Context::default())
+        .unwrap();
+    assert!(!h.state().builds.as_ref().unwrap().options.open);
+    assert!(
+        vault
+            .load_build_options(
+                &build_options_identity(&key.controller, &key.relative_url).unwrap()
+            )
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn options_mutation_blocks_build_and_retarget_then_quit_waits_responsively() {
+    use rusty_jenkins_tray::{
+        credentials::{BuildOptions, CredentialError},
+        desktop::{
+            authentication::{CommandWorker, CredentialBackend},
+            builds::BuildError,
+        },
+    };
+    let (entered, started) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    struct Backend {
+        entered: std::sync::mpsc::Sender<String>,
+        wait: std::sync::mpsc::Receiver<()>,
+    }
+    impl CredentialBackend<BuildOptions> for Backend {
+        fn presence(&mut self, _: &str) -> Result<bool, CredentialError> {
+            Ok(false)
+        }
+        fn save(&mut self, key: &str, _: &BuildOptions) -> Result<(), CredentialError> {
+            self.entered.send(key.into()).unwrap();
+            self.wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            Ok(())
+        }
+        fn forget(&mut self, _: &str) -> Result<(), CredentialError> {
+            Ok(())
+        }
+    }
+    let (mut h, monitor, build_started, _) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let editor = &mut h.state_mut().builds.as_mut().unwrap().options;
+    editor.attach(CommandWorker::spawn(Box::new(Backend { entered, wait })));
+    editor.bind(key.clone());
+    editor.token.push_str("secret");
+    editor.save().unwrap();
+    let identity = started.recv_timeout(Duration::from_secs(2)).unwrap();
+    let editor = &mut h.state_mut().builds.as_mut().unwrap().options;
+    let mut other = key.clone();
+    other.relative_url = "job/other/".into();
+    assert!(!editor.bind(other));
+    assert_eq!(h.state_mut().request_build(key), Err(BuildError::Busy));
+    assert!(build_started.try_recv().is_err());
+    monitor.borrow_mut().finished = true;
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    h.state_mut().tick(&egui::Context::default(), 125);
+    assert!(!h.state().closed);
+    assert!(h.state().builds.as_ref().unwrap().options.token.is_empty());
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !h.state().closed {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 250);
+        std::thread::yield_now();
+    }
+    assert!(identity.contains("job/api/"));
+    assert_eq!(monitor.borrow().joins, 1);
+}

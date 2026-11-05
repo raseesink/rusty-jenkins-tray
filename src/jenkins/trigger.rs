@@ -21,6 +21,13 @@ struct Crumb {
 }
 impl JenkinsClient {
     pub fn trigger_build(&self, resource: &str) -> Result<(), TriggerError> {
+        self.trigger_build_with_options(resource, None)
+    }
+    pub fn trigger_build_with_options(
+        &self,
+        resource: &str,
+        options: Option<&crate::credentials::BuildOptions>,
+    ) -> Result<(), TriggerError> {
         let mut url = self
             .resource_url(resource)
             .map_err(TriggerError::Preparation)?;
@@ -31,6 +38,13 @@ impl JenkinsClient {
         url.set_path(&format!("{}build", url.path()));
         url.set_query(Some("delay=0sec"));
         let mut request = self.http.post(url);
+        if let Some(options) = options {
+            let fields: Vec<_> = [("token", options.token()), ("cause", options.cause())]
+                .into_iter()
+                .filter(|(_, value)| !value.is_empty())
+                .collect();
+            request = request.form(&fields);
+        }
         if let Some((username, token)) = &self.credentials {
             // Saved credentials are API tokens, which Jenkins exempts from CSRF.
             request = request.basic_auth(username.as_str(), Some(token.as_str()));

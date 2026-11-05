@@ -12,6 +12,7 @@ use std::{collections::VecDeque, path::Path, time::Duration};
 
 mod alert_controls;
 pub mod authentication;
+pub mod build_options;
 pub mod builds;
 pub mod details;
 mod native;
@@ -156,6 +157,9 @@ impl Desktop {
             }
             Action::Hide => {
                 if self.tray_available {
+                    if let Some(builds) = &mut self.builds {
+                        builds.options.close();
+                    }
                     if let Some(settings) = &mut self.settings {
                         settings.authentication.clear_draft();
                     }
@@ -358,6 +362,17 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        if let Some(builds) = &mut self.builds
+            && builds.options.target().is_some_and(|key| {
+                !self
+                    .configuration
+                    .servers()
+                    .get(&key.controller)
+                    .is_some_and(|s| s.selected.contains_key(&key.relative_url))
+            })
+        {
+            builds.options.close();
+        }
         if let Some(report) = &mut self.report {
             report.jobs.retain(|key, _| {
                 self.configuration
@@ -374,6 +389,12 @@ impl Desktop {
         }
     }
     fn show_monitoring_state(&self, ui: &mut egui::Ui) {
+        if let Some(options) = self.builds.as_ref().map(|builds| &builds.options)
+            && !options.open
+            && let Some(error) = options.error
+        {
+            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+        }
         if let Some(error) = self.removal_error {
             ui.colored_label(
                 Color32::from_rgb(220, 60, 60),
@@ -407,6 +428,9 @@ impl Desktop {
         });
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
         if self.settings_open {
+            if let Some(builds) = &mut self.builds {
+                builds.options.close();
+            }
             let mut changed = false;
             egui::CentralPanel::default()
                 .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
@@ -438,6 +462,7 @@ impl Desktop {
         }
         let mut actions = Vec::new();
         let mut build_requests = Vec::new();
+        let mut options_requests = Vec::new();
         let mut stop_requests = Vec::new();
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
@@ -542,6 +567,7 @@ impl Desktop {
                                                 }
                                             });
                                             if let Some(builds) = &self.builds {
+                                                if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
                                                 if ui.add_enabled(builds.can_submit() && !self.quitting, egui::Button::new("Run build")).clicked() {
                                                     build_requests.push(key.clone());
                                                 }
@@ -678,6 +704,12 @@ impl Desktop {
             });
         for key in stop_requests {
             let _ = self.stop_monitoring(&key, &ctx);
+        }
+        if let Some(builds) = &mut self.builds {
+            for key in options_requests {
+                builds.options.bind(key);
+            }
+            builds.options.show(&ctx);
         }
         for key in build_requests {
             let _ = self.request_build(key);

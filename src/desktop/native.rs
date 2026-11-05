@@ -361,10 +361,16 @@ fn monitor_from_vault(
     let (discovery, updates) =
         DiscoveryWorker::spawn(Box::new(JenkinsDiscovery::new(vault.clone())));
     let authentication = super::authentication::CredentialWorker::spawn(Box::new(vault.clone()));
-    Ok(NativeServices {
-        builds: super::builds::BuildActions::new(Arc::new(super::builds::JenkinsBuildSource::new(
+    let mut builds = super::builds::BuildActions::new(Arc::new(
+        super::builds::JenkinsBuildSource::new(vault.clone()),
+    ));
+    builds
+        .options
+        .attach(super::authentication::CommandWorker::spawn(Box::new(
             vault.clone(),
-        ))),
+        )));
+    Ok(NativeServices {
+        builds,
         monitor: WorkerMonitor::spawn(
             configuration,
             Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),

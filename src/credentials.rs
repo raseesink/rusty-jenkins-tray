@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{fmt, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
+mod build_options;
+pub use build_options::{BUILD_OPTIONS_SERVICE, BuildOptions, build_options_identity};
 
 #[cfg(target_os = "macos")]
 use apple_native_keyring_store::keychain::Store as PlatformStore;
@@ -117,17 +119,25 @@ impl CredentialVault {
 
     fn entry(&self, controller: &str) -> Result<Entry, CredentialError> {
         let key = directory_url(controller).map_err(|_| CredentialError::InvalidUrl)?;
+        self.scoped_entry(SERVICE, "controller:", key.as_str())
+    }
+    fn scoped_entry(
+        &self,
+        service: &str,
+        prefix: &str,
+        identity: &str,
+    ) -> Result<Entry, CredentialError> {
         // Windows target names ignore case, but Jenkins context paths do not.
         // A fixed-width lowercase digest preserves identity on both platforms
         // without making URL length consume the native account-name limit.
-        let mut account = String::from("controller:");
+        let mut account = String::from(prefix);
         let hex = b"0123456789abcdef";
-        for byte in Sha256::digest(key.as_str().as_bytes()) {
+        for byte in Sha256::digest(identity.as_bytes()) {
             account.push(char::from(hex[usize::from(byte >> 4)]));
             account.push(char::from(hex[usize::from(byte & 15)]));
         }
         self.store
-            .build(SERVICE, &account, None)
+            .build(service, &account, None)
             .map_err(unavailable)
     }
 }

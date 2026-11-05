@@ -11,9 +11,9 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-pub trait CredentialBackend: Send {
+pub trait CredentialBackend<T = Credentials>: Send {
     fn presence(&mut self, controller: &str) -> Result<bool, CredentialError>;
-    fn save(&mut self, controller: &str, credentials: &Credentials) -> Result<(), CredentialError>;
+    fn save(&mut self, controller: &str, credentials: &T) -> Result<(), CredentialError>;
     fn forget(&mut self, controller: &str) -> Result<(), CredentialError>;
 }
 impl CredentialBackend for CredentialVault {
@@ -27,10 +27,12 @@ impl CredentialBackend for CredentialVault {
         self.delete(controller)
     }
 }
+pub type CredentialCommand = Command<Credentials>;
+pub type CredentialWorker = CommandWorker<Credentials>;
 #[derive(Debug)]
-pub enum CredentialCommand {
+pub enum Command<T> {
     Inspect,
-    Save(Credentials),
+    Save(T),
     Forget,
 }
 pub struct CredentialUpdate {
@@ -39,23 +41,23 @@ pub struct CredentialUpdate {
     pub mutation: bool,
     pub result: Result<bool, CredentialError>,
 }
-struct Request {
+struct Request<T> {
     id: u64,
     controller: String,
-    command: CredentialCommand,
+    command: Command<T>,
 }
 #[derive(Default)]
 struct Control {
     latest: AtomicU64,
     stop: AtomicBool,
 }
-pub struct CredentialWorker {
-    commands: Sender<Option<Request>>,
+pub struct CommandWorker<T: Send + 'static> {
+    commands: Sender<Option<Request<T>>>,
     control: Arc<Control>,
     thread: Option<JoinHandle<()>>,
 }
-impl CredentialWorker {
-    pub fn spawn(backend: Box<dyn CredentialBackend>) -> (Self, Receiver<CredentialUpdate>) {
+impl<T: Send + 'static> CommandWorker<T> {
+    pub fn spawn(backend: Box<dyn CredentialBackend<T>>) -> (Self, Receiver<CredentialUpdate>) {
         let (commands, requests) = mpsc::channel();
         let (publish, updates) = mpsc::channel();
         let control = Arc::new(Control::default());
@@ -70,11 +72,7 @@ impl CredentialWorker {
             updates,
         )
     }
-    pub fn request(
-        &mut self,
-        controller: &str,
-        command: CredentialCommand,
-    ) -> Result<u64, WorkerError> {
+    pub fn request(&mut self, controller: &str, command: Command<T>) -> Result<u64, WorkerError> {
         if self.control.stop.load(Ordering::Acquire) {
             return Err(WorkerError::Closed);
         }
@@ -106,19 +104,19 @@ impl CredentialWorker {
         }
     }
 }
-impl Drop for CredentialWorker {
+impl<T: Send + 'static> Drop for CommandWorker<T> {
     fn drop(&mut self) {
         let _ = self.join();
     }
 }
-fn work(
-    mut backend: Box<dyn CredentialBackend>,
-    requests: Receiver<Option<Request>>,
+fn work<T: Send + 'static>(
+    mut backend: Box<dyn CredentialBackend<T>>,
+    requests: Receiver<Option<Request<T>>>,
     publish: Sender<CredentialUpdate>,
     control: Arc<Control>,
 ) {
     while let Ok(Some(request)) = requests.recv() {
-        let mutation = !matches!(request.command, CredentialCommand::Inspect);
+        let mutation = !matches!(request.command, Command::Inspect);
         if !mutation
             && (control.stop.load(Ordering::Acquire)
                 || control.latest.load(Ordering::Acquire) != request.id)
@@ -126,11 +124,11 @@ fn work(
             continue;
         }
         let result = match request.command {
-            CredentialCommand::Inspect => backend.presence(&request.controller),
-            CredentialCommand::Save(credentials) => backend
+            Command::Inspect => backend.presence(&request.controller),
+            Command::Save(credentials) => backend
                 .save(&request.controller, &credentials)
                 .map(|()| true),
-            CredentialCommand::Forget => backend.forget(&request.controller).map(|()| false),
+            Command::Forget => backend.forget(&request.controller).map(|()| false),
         };
         // Accepted mutations finish even after the UI receiver closes.
         let _ = publish.send(CredentialUpdate {
