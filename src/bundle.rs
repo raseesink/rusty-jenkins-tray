@@ -90,32 +90,83 @@ fn validate_input(path: &Path) -> Result<(), BundleError> {
     Ok(())
 }
 fn executable(bytes: &[u8]) -> bool {
-    use goblin::mach::{Mach, SingleArch};
-    match Mach::parse(bytes) {
-        Ok(Mach::Binary(binary)) => supported_executable(&binary),
-        Ok(Mach::Fat(fat)) => {
-            fat.narches > 0
-                && fat.into_iter().all(|entry| match entry {
-                    Ok(SingleArch::MachO(binary)) => supported_executable(&binary),
-                    _ => false,
-                })
-        }
-        Err(_) => false,
+    use goblin::mach::{MultiArch, fat, peek};
+    if matches!(peek(bytes, 0), Ok(fat::FAT_MAGIC)) {
+        // Read container headers only: parsing full MachO symbols/VM entry
+        // arithmetic is unnecessary and can panic for malformed input.
+        MultiArch::new(bytes)
+            .and_then(|fat| fat.arches())
+            .is_ok_and(|arches| {
+                !arches.is_empty()
+                    && arches
+                        .iter()
+                        .all(|arch| supported_executable(arch.slice(bytes)) == Some(true))
+            })
+    } else {
+        supported_executable(bytes) == Some(true)
     }
 }
-fn supported_executable(binary: &goblin::mach::MachO<'_>) -> bool {
-    use goblin::mach::{cputype, header};
-    binary.is_64
-        && binary.header.filetype == header::MH_EXECUTE
-        && matches!(
-            binary.header.cputype,
+fn supported_executable(bytes: &[u8]) -> Option<bool> {
+    use goblin::mach::{
+        cputype, header,
+        load_command::{CommandVariant, LoadCommandHeader},
+        parse_magic_and_ctx,
+    };
+    use scroll::Pread;
+    let (_, context) = parse_magic_and_ctx(bytes, 0).ok()?;
+    let context = context?;
+    let header = bytes.pread_with::<header::Header>(0, context).ok()?;
+    if !context.container.is_big()
+        || header.filetype != header::MH_EXECUTE
+        || !matches!(
+            header.cputype,
             cputype::CPU_TYPE_ARM64 | cputype::CPU_TYPE_X86_64
         )
-        && binary.segments.iter().any(|segment| {
-            segment.initprot & 4 != 0
-                && binary.entry >= segment.vmaddr
-                && binary.entry - segment.vmaddr < segment.filesize
-        })
+    {
+        return Some(false);
+    }
+    let commands = bytes.get(32..32 + header.sizeofcmds as usize)?;
+    let mut offset = 0;
+    let mut segments = Vec::new();
+    let mut entry = None;
+    for _ in 0..header.ncmds {
+        let command = commands
+            .pread_with::<LoadCommandHeader>(offset, context.le)
+            .ok()?;
+        if command.cmdsize < 8 || command.cmdsize % 8 != 0 {
+            return Some(false);
+        }
+        let end = offset + command.cmdsize as usize;
+        let command = commands
+            .get(offset..end)?
+            .pread_with::<CommandVariant>(0, context.le)
+            .ok()?;
+        match command {
+            CommandVariant::Segment64(segment) => {
+                if segment.fileoff.checked_add(segment.filesize)? > bytes.len() as u64
+                    || segment.filesize > segment.vmsize
+                    || segment.vmaddr.checked_add(segment.vmsize).is_none()
+                {
+                    return Some(false);
+                }
+                segments.push(segment);
+            }
+            CommandVariant::Main(command) => {
+                entry.get_or_insert(command.entryoff);
+            }
+            _ => {}
+        }
+        offset = end;
+    }
+    let entry = entry?;
+    Some(
+        offset == commands.len()
+            && segments.iter().any(|segment| {
+                segment.initprot & 4 != 0
+                    && entry >= segment.fileoff
+                    && entry - segment.fileoff < segment.filesize
+            }),
+    )
 }
 fn absent(path: &Path) -> Result<(), BundleError> {
     match fs::symlink_metadata(path) {

@@ -2918,6 +2918,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "reqwest",
  "rustix 1.1.6",
+ "scroll",
  "serde",
  "serde_json",
  "sha2",

@@ -24,6 +24,63 @@ fn executable_validation_requires_a_supported_image_and_file_backed_entry() {
     assert!(executable(&x86));
 }
 #[test]
+fn malformed_segment_and_entry_arithmetic_returns_input_error_without_panicking() {
+    for (address, offset, entry) in [(0u64, 1u64, 128u64), (u64::MAX, 0, 128)] {
+        let mut bytes = macho::thin();
+        bytes[56..64].copy_from_slice(&address.to_le_bytes());
+        bytes[72..80].copy_from_slice(&offset.to_le_bytes());
+        bytes[112..120].copy_from_slice(&entry.to_le_bytes());
+        assert!(!executable(&bytes));
+    }
+}
+#[test]
+fn truncated_commands_and_invalid_ranges_are_rejected() {
+    for bytes in [
+        vec![0xcf, 0xfa, 0xed, 0xfe],
+        vec![0xca, 0xfe, 0xba, 0xbe],
+        vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 1],
+    ] {
+        assert!(!executable(&bytes));
+    }
+    for (offset, value) in [
+        (0, 0xfeedfaceu32), // 32-bit image
+        (20, 4096),         // truncated command area
+        (16, 3),            // missing command header
+        (36, 0),            // non-progressing command
+        (36, 10),           // unaligned command
+        (36, 128),          // extends beyond command area
+        (36, 8),            // typed command too small
+        (64, 0),            // file data exceeds virtual segment
+        (20, 104),          // bytes beyond file
+    ] {
+        let mut bytes = macho::thin();
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(!executable(&bytes), "offset {offset}, value {value}");
+    }
+    let mut overflow = macho::thin();
+    overflow[72..80].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(!executable(&overflow));
+    let mut missing_entry = macho::thin();
+    missing_entry[16..20].copy_from_slice(&1u32.to_le_bytes());
+    assert!(!executable(&missing_entry));
+    let mut below_segment = macho::thin();
+    below_segment[72..80].copy_from_slice(&1u64.to_le_bytes());
+    below_segment[80..88].copy_from_slice(&128u64.to_le_bytes());
+    below_segment[112..120].copy_from_slice(&0u64.to_le_bytes());
+    assert!(!executable(&below_segment));
+    let mut extra_bytes = macho::thin();
+    extra_bytes.extend([0; 8]);
+    extra_bytes[20..24].copy_from_slice(&104u32.to_le_bytes());
+    assert!(!executable(&extra_bytes));
+    let mut extra_command = macho::thin();
+    extra_command.splice(128..128, [0u8, 0, 0, 0, 8, 0, 0, 0]);
+    extra_command[16..20].copy_from_slice(&3u32.to_le_bytes());
+    extra_command[20..24].copy_from_slice(&104u32.to_le_bytes());
+    extra_command[80..88].copy_from_slice(&137u64.to_le_bytes());
+    extra_command[112..120].copy_from_slice(&136u64.to_le_bytes());
+    assert!(executable(&extra_command));
+}
+#[test]
 fn signing_steps_stop_on_failure_and_tool_errors_are_redacted() {
     for fail in 0..4 {
         let mut calls = 0;

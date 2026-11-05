@@ -30,6 +30,7 @@ impl BundleSigner for Signer {
             1 => Err(BundleError::Signing),
             2 => {
                 fs::create_dir(&self.output).unwrap();
+                fs::write(self.output.join("existing-data"), b"preserve me").unwrap();
                 Ok(())
             }
             3 => {
@@ -103,10 +104,33 @@ fn failed_signing_and_racing_or_missing_destinations_clean_staging() {
             .is_err()
         );
         assert_eq!(output.is_dir(), mode == 2);
+        if mode == 2 {
+            assert_eq!(
+                fs::read(output.join("existing-data")).unwrap(),
+                b"preserve me"
+            );
+        }
         assert_eq!(
             fs::read_dir(directory.path()).unwrap().count(),
             if mode == 2 { 2 } else { 1 }
         );
+    }
+}
+#[test]
+fn existing_file_and_dangling_link_destinations_are_preserved() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = binary(directory.path());
+    let output = directory.path().join("Output.app");
+    fs::write(&output, b"existing destination").unwrap();
+    assert_eq!(bundle::package(&input, &output), Err(BundleError::Exists));
+    assert_eq!(fs::read(&output).unwrap(), b"existing destination");
+    #[cfg(unix)]
+    {
+        fs::remove_file(&output).unwrap();
+        let missing = directory.path().join("missing-target");
+        std::os::unix::fs::symlink(&missing, &output).unwrap();
+        assert_eq!(bundle::package(&input, &output), Err(BundleError::Exists));
+        assert_eq!(fs::read_link(&output).unwrap(), missing);
     }
 }
 #[test]
