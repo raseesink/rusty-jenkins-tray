@@ -341,6 +341,7 @@ type Prepared = (
     WorkerMonitor,
     Option<ControllerSettings>,
     Option<super::builds::BuildActions>,
+    Option<crate::alerts::AlertService>,
 );
 
 struct NativeServices {
@@ -396,7 +397,7 @@ fn prepare_with_identity(
         std::fs::create_dir_all(&options.smoke_output).map_err(|_| DesktopError::Window)?;
         let configuration = fixture_configuration();
         let monitor = WorkerMonitor::spawn(configuration.clone(), Box::new(Fixture));
-        Ok((configuration, monitor, None, None))
+        Ok((configuration, monitor, None, None, None))
     } else {
         let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
             .map_err(configuration_error)?;
@@ -410,6 +411,9 @@ fn prepare_with_identity(
                 services.monitor,
                 Some(settings),
                 Some(services.builds),
+                Some(crate::alerts::AlertService::spawn(Box::new(
+                    crate::alerts::native::NativeAlerts::default(),
+                ))),
             )
         })
     }
@@ -424,7 +428,7 @@ fn run_with(
     options: LaunchOptions,
     launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
 ) -> Result<(), DesktopError> {
-    let (configuration, monitor, settings, builds) = prepare(&options)?;
+    let (configuration, monitor, settings, builds, alerts) = prepare(&options)?;
     let flags = Arc::new(AtomicU32::new(0));
     let app_flags = flags.clone();
     let native_options = eframe::NativeOptions {
@@ -441,6 +445,7 @@ fn run_with(
                 let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(tray));
                 desktop.settings = settings;
                 desktop.builds = builds;
+                desktop.alerts = alerts;
                 Box::new(NativeApp {
                     desktop,
                     epoch: Instant::now(),

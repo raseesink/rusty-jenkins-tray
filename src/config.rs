@@ -1,5 +1,6 @@
 //! Validated non-secret settings. ConfigStore is the single writer for its file.
 
+use crate::alerts::DeliverySettings;
 use crate::jenkins::{DiscoveredJob, JobEntry, directory_url, validated_resource};
 use crate::notifications::NotificationSettings;
 use atomicwrites::{AllowOverwrite, AtomicFile};
@@ -32,10 +33,17 @@ pub struct ServerSettings {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Configuration {
     notifications: NotificationSettings,
+    delivery: DeliverySettings,
     servers: BTreeMap<String, ServerSettings>,
 }
 
 impl Configuration {
+    pub fn delivery(&self) -> &DeliverySettings {
+        &self.delivery
+    }
+    pub fn set_delivery(&mut self, settings: DeliverySettings) {
+        self.delivery = settings;
+    }
     pub fn notifications(&self) -> &NotificationSettings {
         &self.notifications
     }
@@ -196,6 +204,8 @@ struct Document {
     version: u32,
     servers: Vec<ServerDocument>,
     notifications: NotificationSettings,
+    #[serde(default)]
+    delivery: DeliverySettings,
 }
 #[derive(Deserialize)]
 struct VersionHeader {
@@ -228,6 +238,7 @@ fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
         notifications: config.notifications.clone(),
+        delivery: config.delivery,
         servers: config
             .servers
             .iter()
@@ -253,22 +264,27 @@ fn encode(config: &Configuration) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     let header: VersionHeader =
         serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-    let (servers, notifications) = match header.version {
+    let (servers, notifications, delivery) = match header.version {
         1 => {
             let document: LegacyDocument =
                 serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-            (document.servers, NotificationSettings::default())
+            (
+                document.servers,
+                NotificationSettings::default(),
+                DeliverySettings::default(),
+            )
         }
         2 => {
             let document: Document =
                 serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-            (document.servers, document.notifications)
+            (document.servers, document.notifications, document.delivery)
         }
         _ => return Err(ConfigError::UnsupportedVersion),
     };
     let mut config = Configuration {
         servers: BTreeMap::new(),
         notifications,
+        delivery,
     };
     for server in servers {
         let key = config.add_server(&server.url, &server.display_name)?;

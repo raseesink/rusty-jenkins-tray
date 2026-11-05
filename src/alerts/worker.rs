@@ -1,0 +1,196 @@
+use super::{AlertBackend, AlertError, AlertMessage, Permission};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError},
+    },
+    thread::{self, JoinHandle},
+};
+pub const QUEUE_CAPACITY: usize = 32;
+enum Command {
+    Check(bool),
+    Deliver(AlertMessage),
+}
+struct Request {
+    epoch: u64,
+    command: Command,
+}
+struct Update {
+    epoch: Option<u64>,
+    permission: Option<Permission>,
+    error: Option<AlertError>,
+    management: bool,
+}
+#[derive(Default)]
+struct Control {
+    epoch: AtomicU64,
+    stop: AtomicBool,
+}
+pub struct AlertService {
+    commands: SyncSender<Option<Request>>,
+    updates: Receiver<Update>,
+    control: Arc<Control>,
+    thread: Option<JoinHandle<()>>,
+    pub permission: Permission,
+    pub error: Option<AlertError>,
+    management_pending: bool,
+}
+impl AlertService {
+    pub fn spawn(backend: Box<dyn AlertBackend>) -> Self {
+        let (commands, requests) = mpsc::sync_channel(QUEUE_CAPACITY);
+        let (publish, updates) = mpsc::channel();
+        let control = Arc::new(Control::default());
+        let worker_control = control.clone();
+        let handle = thread::spawn(move || work(backend, requests, publish, worker_control));
+        Self {
+            commands,
+            updates,
+            control,
+            thread: Some(handle),
+            permission: Permission::Unknown,
+            error: None,
+            management_pending: false,
+        }
+    }
+    pub fn management_pending(&self) -> bool {
+        self.management_pending
+    }
+    pub fn check(&mut self) -> Result<(), AlertError> {
+        self.manage(false)
+    }
+    pub fn allow(&mut self) -> Result<(), AlertError> {
+        self.manage(true)
+    }
+    fn manage(&mut self, request: bool) -> Result<(), AlertError> {
+        if self.management_pending {
+            return Err(AlertError::Busy);
+        }
+        self.queue(Command::Check(request))?;
+        self.management_pending = true;
+        Ok(())
+    }
+    pub fn submit(&mut self, message: AlertMessage) -> Result<(), AlertError> {
+        self.queue(Command::Deliver(message))
+    }
+    fn queue(&mut self, command: Command) -> Result<(), AlertError> {
+        let result = if self.control.stop.load(Ordering::Acquire) {
+            Err(AlertError::Closed)
+        } else {
+            self.commands
+                .try_send(Some(Request {
+                    epoch: self.control.epoch.load(Ordering::Acquire),
+                    command,
+                }))
+                .map_err(queue_error)
+        };
+        if let Err(error) = result {
+            self.error = Some(error);
+        }
+        result
+    }
+    pub fn invalidate(&mut self) {
+        self.control.epoch.fetch_add(1, Ordering::AcqRel);
+    }
+    pub fn poll(&mut self) {
+        loop {
+            match self.updates.try_recv() {
+                Ok(update) => {
+                    if update
+                        .epoch
+                        .is_some_and(|epoch| epoch != self.control.epoch.load(Ordering::Acquire))
+                    {
+                        continue;
+                    }
+                    if update.management {
+                        self.management_pending = false;
+                    }
+                    self.permission = update.permission.unwrap_or(Permission::Unknown);
+                    self.error = update.error;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.management_pending = false;
+                    if !self.control.stop.load(Ordering::Acquire) {
+                        self.error = Some(AlertError::Worker);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    pub fn stop(&mut self) {
+        self.control.stop.store(true, Ordering::Release);
+        let _ = self.commands.try_send(None);
+    }
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+    pub fn join(&mut self) -> Result<(), AlertError> {
+        self.stop();
+        match self.thread.take() {
+            Some(handle) => handle.join().map_err(|_| AlertError::Worker),
+            None => Ok(()),
+        }
+    }
+}
+impl Drop for AlertService {
+    fn drop(&mut self) {
+        let _ = self.join();
+    }
+}
+fn queue_error(error: TrySendError<Option<Request>>) -> AlertError {
+    match error {
+        TrySendError::Full(_) => AlertError::QueueFull,
+        TrySendError::Disconnected(_) => AlertError::Closed,
+    }
+}
+fn work(
+    mut backend: Box<dyn AlertBackend>,
+    requests: Receiver<Option<Request>>,
+    publish: Sender<Update>,
+    control: Arc<Control>,
+) {
+    while let Ok(Some(request)) = requests.recv() {
+        if control.stop.load(Ordering::Acquire) {
+            break;
+        }
+        let (management, epoch) = match &request.command {
+            Command::Check(_) => (true, None),
+            Command::Deliver(_) => (false, Some(request.epoch)),
+        };
+        let cancelled = || {
+            control.stop.load(Ordering::Acquire)
+                || epoch.is_some_and(|epoch| epoch != control.epoch.load(Ordering::Acquire))
+        };
+        if cancelled() {
+            continue;
+        }
+        let authorization = backend.permission(matches!(request.command, Command::Check(true)));
+        let permission = authorization.ok();
+        let result = match request.command {
+            Command::Check(_) => authorization.map(|_| ()),
+            Command::Deliver(message) => {
+                if cancelled() {
+                    continue;
+                }
+                match authorization {
+                    Ok(Permission::Granted) => backend.send(&message),
+                    Ok(_) => Err(AlertError::Permission),
+                    Err(error) => Err(error),
+                }
+            }
+        };
+        if publish
+            .send(Update {
+                epoch,
+                permission,
+                error: result.err(),
+                management,
+            })
+            .is_err()
+        {
+            break;
+        }
+    }
+}

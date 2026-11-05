@@ -40,6 +40,31 @@ impl ControllerSettings {
                 Err(error) => self.notification_error = Some(error),
             }
         }
+        ui.separator();
+        ui.heading("Desktop alerts");
+        ui.label("Desktop alerts use the enabled build activity filters above. OS permission is also required.");
+        let mut delivery = *self.configuration().delivery();
+        let mut delivery_changed = ui
+            .checkbox(&mut delivery.enabled, "Show desktop alerts")
+            .changed();
+        delivery_changed |= ui
+            .add_enabled(
+                delivery.enabled,
+                egui::Checkbox::new(&mut delivery.sound, "Play notification sound"),
+            )
+            .changed();
+        if delivery_changed {
+            match self.store.update(|c| {
+                c.set_delivery(delivery);
+                Ok(())
+            }) {
+                Ok(()) => {
+                    self.notification_error = None;
+                    saved = true;
+                }
+                Err(error) => self.notification_error = Some(error),
+            }
+        }
         if let Some(error) = self.notification_error {
             ui.colored_label(
                 egui::Color32::from_rgb(220, 60, 60),

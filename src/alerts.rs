@@ -1,0 +1,112 @@
+//! Native alert delivery is independent of in-app activity recording preferences.
+use crate::notifications::Notification;
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeliverySettings {
+    pub enabled: bool,
+    pub sound: bool,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AlertMessage {
+    pub title: String,
+    pub body: String,
+    pub sound: bool,
+}
+impl AlertMessage {
+    pub fn from_event(event: &Notification, controller_label: &str, sound: bool) -> Self {
+        Self {
+            title: event.kind.label().into(),
+            body: plain(
+                &format!(
+                    "{controller_label} · #{} · {}",
+                    event.build_number,
+                    event.path.join(" / ")
+                ),
+                240,
+            ),
+            sound,
+        }
+    }
+    pub fn test(sound: bool) -> Self {
+        Self {
+            title: "Rusty Jenkins Tray".into(),
+            body: "This is a test desktop alert.".into(),
+            sound,
+        }
+    }
+}
+fn plain(text: &str, limit: usize) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .take(limit)
+        .collect()
+}
+pub fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+mod worker;
+pub use worker::{AlertService, QUEUE_CAPACITY};
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Permission {
+    Unknown,
+    NotDetermined,
+    Denied,
+    Granted,
+}
+impl Permission {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unknown => "Notification permission: unknown",
+            Self::NotDetermined => "Notification permission: not requested",
+            Self::Denied => "Notification permission: denied",
+            Self::Granted => "Notification permission: granted",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AlertError {
+    Native,
+    Timeout,
+    Permission,
+    QueueFull,
+    Busy,
+    Closed,
+    Worker,
+}
+impl std::fmt::Display for AlertError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+        Self::Native=>"Desktop alerts are unavailable. Check system notification settings; on macOS run the signed .app bundle.",
+        Self::Timeout=>"Notification operation timed out. An OS permission prompt may still be open; check permission again.",
+        Self::Permission=>"Desktop alerts need OS permission. Use Allow notifications in Settings and check system notification settings.",
+        Self::QueueFull=>"Too many pending desktop alerts. Some alerts were skipped; recent activity is still available.",
+        Self::Busy=>"A notification permission operation is already in progress.",
+        Self::Closed | Self::Worker=>"Desktop alert delivery stopped. Restart the application to reconnect.",
+    })
+    }
+}
+impl std::error::Error for AlertError {}
+pub trait AlertBackend: Send {
+    fn permission(&mut self, request: bool) -> Result<Permission, AlertError>;
+    fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError>;
+}
+
+pub mod native;
+pub fn toast_xml(message: &AlertMessage) -> String {
+    let audio = if message.sound {
+        "<audio src=\"ms-winsoundevent:Notification.Default\"/>"
+    } else {
+        "<audio silent=\"true\"/>"
+    };
+    format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{audio}</toast>",
+        escape_xml(&message.title),
+        escape_xml(&message.body)
+    )
+}

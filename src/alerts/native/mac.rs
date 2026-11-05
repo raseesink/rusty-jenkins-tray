@@ -1,0 +1,114 @@
+use crate::alerts::{AlertBackend, AlertError, AlertMessage, Permission};
+use mac_usernotifications::{AuthorizationStatus, Notification, NotificationSettings};
+use std::{future::Future, time::Duration};
+#[derive(Default)]
+pub struct NativeAlerts {
+    _private: (),
+}
+impl AlertBackend for NativeAlerts {
+    fn permission(&mut self, request: bool) -> Result<Permission, AlertError> {
+        if request {
+            wait(
+                mac_usernotifications::request_auth(),
+                Duration::from_secs(5),
+            )
+            .map(authorized)
+        } else {
+            wait(
+                mac_usernotifications::get_notification_settings(),
+                Duration::from_secs(5),
+            )
+            .map(settings_permission)
+        }
+    }
+    fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError> {
+        let mut notification = Notification::new()
+            .title(&message.title)
+            .message(&message.body);
+        if message.sound {
+            notification = notification.sound(mac_usernotifications::sound::DEFAULT);
+        }
+        wait(notification.send(), Duration::from_secs(5)).map(drop)
+    }
+}
+fn authorized(granted: bool) -> Permission {
+    if granted {
+        Permission::Granted
+    } else {
+        Permission::Denied
+    }
+}
+fn settings_permission(settings: NotificationSettings) -> Permission {
+    match settings.authorization_status {
+        AuthorizationStatus::Authorized
+        | AuthorizationStatus::Provisional
+        | AuthorizationStatus::Ephemeral => Permission::Granted,
+        AuthorizationStatus::Denied => Permission::Denied,
+        AuthorizationStatus::NotDetermined => Permission::NotDetermined,
+        AuthorizationStatus::Unknown => Permission::Unknown,
+    }
+}
+fn wait<T, E>(
+    future: impl Future<Output = Result<T, E>>,
+    timeout: Duration,
+) -> Result<T, AlertError> {
+    futures_lite::future::block_on(futures_lite::future::or(
+        async { future.await.map_err(native_error) },
+        async {
+            futures_timer::Delay::new(timeout).await;
+            Err(AlertError::Timeout)
+        },
+    ))
+}
+fn native_error<E>(_: E) -> AlertError {
+    AlertError::Native
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn maps_os_authorization_and_bounds_native_waits() {
+        use mac_usernotifications::NotificationSettingStatus as S;
+        for (status, permission) in [
+            (AuthorizationStatus::Authorized, Permission::Granted),
+            (AuthorizationStatus::Provisional, Permission::Granted),
+            (AuthorizationStatus::Ephemeral, Permission::Granted),
+            (AuthorizationStatus::Denied, Permission::Denied),
+            (
+                AuthorizationStatus::NotDetermined,
+                Permission::NotDetermined,
+            ),
+            (AuthorizationStatus::Unknown, Permission::Unknown),
+        ] {
+            let settings = NotificationSettings {
+                authorization_status: status,
+                alert_enabled: S::Enabled,
+                badge_enabled: S::Enabled,
+                sound_enabled: S::Enabled,
+                lock_screen_enabled: S::Enabled,
+                notification_center_enabled: S::Enabled,
+            };
+            assert_eq!(settings_permission(settings), permission);
+        }
+        assert_eq!(authorized(true), Permission::Granted);
+        assert_eq!(authorized(false), Permission::Denied);
+        assert_eq!(
+            wait(std::future::ready(Ok::<_, ()>(7)), Duration::from_secs(1)),
+            Ok(7)
+        );
+        assert_eq!(
+            wait(
+                std::future::ready(Err::<(), _>("secret OS data")),
+                Duration::from_secs(1)
+            ),
+            Err(AlertError::Native)
+        );
+        assert_eq!(
+            wait(
+                std::future::pending::<Result<(), ()>>(),
+                Duration::from_millis(1)
+            ),
+            Err(AlertError::Timeout)
+        );
+    }
+}

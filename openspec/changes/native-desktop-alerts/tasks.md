@@ -1,13 +1,13 @@
 ## 1. Settings and payloads
 
-- [ ] 1.1 Write failing file/widget tests for delivery defaults, persistence, malformed data and failed-save rollback; implement independent alert/sound controls until they pass.
-- [ ] 1.2 Write failing payload tests for event identity, Unicode bounds/control sanitization and XML escaping; implement until they pass.
+- [x] 1.1 Write failing file/widget tests for delivery defaults, persistence, malformed data and failed-save rollback; implement independent alert/sound controls until they pass.
+- [x] 1.2 Write failing payload tests for event identity, Unicode bounds/control sanitization and XML escaping; implement until they pass.
 
 ## 2. Background and native integration
 
-- [ ] 2.1 Write failing worker tests for explicit authorization, fresh permission checks, bounded queue, invalidation, errors/panic and shutdown; implement until they pass.
-- [ ] 2.2 Implement macOS UserNotifications and Windows app-specific WinRT adapters with native/error-mapping tests; verify macOS unbundled failures without prompts and signed-bundle query integration, and state Windows verification limits.
-- [ ] 2.3 Write failing desktop/widget tests for accepted-event delivery while hidden, filters/no replay, preference-only changes, permission controls and cooperative Quit; wire live startup with isolated smoke until they pass.
+- [x] 2.1 Write failing worker tests for explicit authorization, fresh permission checks, bounded queue, invalidation, errors/panic and shutdown; implement until they pass.
+- [x] 2.2 Implement macOS UserNotifications and Windows app-specific WinRT adapters with native/error-mapping tests; verify macOS unbundled failures without prompts and signed-bundle query integration, and state Windows verification limits.
+- [x] 2.3 Write failing desktop/widget tests for accepted-event delivery while hidden, filters/no replay, preference-only changes, permission controls and cooperative Quit; wire live startup with isolated smoke until they pass.
 
 ## 3. Review and completion
 

@@ -23,8 +23,22 @@ Unknown/not-built outcomes, absent build details, stale errors, cancelled batche
 
 `set_project_acknowledged(key, true)` silences the selected project across builds and contributes successful/idle tray state until explicitly cleared. Both acknowledgement modes suppress matching notifications. `is_acknowledged` reports effective acknowledgement: errors or cancelled state always remain visible even when acknowledgement is stored. Recovery to the same build restores its acknowledgement. Deselection clears all history and acknowledgement for that controller/job key; reselection starts silently.
 
-Settings now persists the master/per-kind event filters using the version-two configuration format. The controls describe in-app activity recording; native desktop alerts and sounds remain separate delivery work. Preference-only saves update policy without requesting another Jenkins read. Failed preference saves keep the committed recording behavior and show a nearby error.
+Settings now persists the master/per-kind event filters using the version-two configuration format. The controls describe in-app activity recording; native desktop alerts and sounds use the separate opt-in delivery section described below. Preference-only saves update policy without requesting another Jenkins read. Failed preference saves keep the committed recording behavior and show a nearby error.
 
 The desktop records only events from accepted report revisions, caps session activity at 100 by removing oldest entries, and exposes Recent activity with job/controller/build/event identity. Clear activity removes displayed entries without resetting deduplication history. See the actual [preference controls](screenshots/notification-preferences.png) and [activity view](screenshots/activity.png) rendered with fixture data.
 
-Native notification delivery and sounds remain required application work, including app identity and OS permission handling. Acknowledgements are session-only; they are not written to settings or the credential vault.
+Acknowledgements are session-only; they are not written to settings or the credential vault. Native delivery is described below.
+
+## Native desktop alerts
+
+Settings now has a separate **Desktop alerts** section. **Show desktop alerts** and **Play notification sound** default off and persist independently of activity recording. Alerts use the enabled activity/event filters above. Turning alerts on does not replay previously observed events, and clearing Recent activity does not cause delivery again.
+
+**Check notification permission** queries the OS without prompting. **Allow notifications** is the only action that asks macOS for permission or registers the app's Windows notification identity. **Send test alert** uses fixed test content and the current sound choice without contacting Jenkins or reading credentials. Denied permission must be changed in system notification settings. macOS requires the signed `.app` bundle; `cargo run` can monitor jobs but native alert operations report unavailable identity.
+
+Fresh accepted events are delivered on a background worker even while the window is hidden. Notifications contain the event label and bounded controller display name/job/build text, without controller URLs, raw build descriptions or credentials. Windows XML is escaped. Sound requests use the OS default and can still be suppressed by OS settings or Focus/Do Not Disturb. OS acceptance is not proof a banner or sound was presented.
+
+The command queue holds at most 32 pending operations. Overflow/native/permission/worker errors are redacted and visible in the monitor and Settings. Events are never retried or replayed automatically. Preference/selection/acknowledgement changes invalidate queued delivery; an OS request already in flight cannot be recalled. Quit discards backlog and joins the worker after its current operation. macOS waits are capped at five seconds; a permission prompt may remain open after timeout, so Check can be used later.
+
+Windows setup registers `org.rustyjenkinstray.app` under the current user's `Software\Classes\AppUserModelId`, with this application's display name. It never borrows PowerShell or another app's identity. This registration is not an installer, and notification click/relaunch actions remain future work.
+
+Automated macOS tests exercise unbundled errors and query-only signed-bundle permission without prompting or sending banners. Native delivery is covered through injected workers and real platform call paths, but positive visible/audible delivery requires user-granted permission and is not established by those tests. Windows full-app compilation/runtime verification remains outstanding where the host lacks a Windows C toolchain.

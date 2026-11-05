@@ -10,6 +10,7 @@ use crate::{
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{collections::VecDeque, path::Path, time::Duration};
 
+mod alert_controls;
 pub mod authentication;
 pub mod builds;
 mod native;
@@ -85,6 +86,7 @@ pub struct Desktop {
     pub settings: Option<settings::ControllerSettings>,
     pub settings_open: bool,
     pub builds: Option<builds::BuildActions>,
+    pub alerts: Option<crate::alerts::AlertService>,
     monitor: Box<dyn Monitoring>,
     tray: Box<dyn Tray>,
     policy: NotificationState,
@@ -114,6 +116,7 @@ impl Desktop {
             settings: None,
             settings_open: false,
             builds: None,
+            alerts: None,
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
@@ -165,6 +168,9 @@ impl Desktop {
             Action::Quit => {
                 self.quitting = true;
                 self.monitor.stop();
+                if let Some(alerts) = &mut self.alerts {
+                    alerts.stop();
+                }
                 if let Some(builds) = &mut self.builds {
                     builds.stop();
                 }
@@ -196,6 +202,9 @@ impl Desktop {
                 self.action(Action::Quit, ctx);
             }
         }
+        if let Some(alerts) = &mut self.alerts {
+            alerts.poll();
+        }
         let build_accepted = self.builds.as_mut().is_some_and(builds::BuildActions::poll);
         if build_accepted && !self.quitting {
             self.action(Action::Refresh, ctx);
@@ -221,6 +230,10 @@ impl Desktop {
             if !self.closed
                 && self.monitor.is_finished()
                 && self
+                    .alerts
+                    .as_ref()
+                    .is_none_or(crate::alerts::AlertService::is_finished)
+                && self
                     .builds
                     .as_ref()
                     .is_none_or(builds::BuildActions::is_finished)
@@ -244,6 +257,9 @@ impl Desktop {
                 if let Some(builds) = &mut self.builds {
                     builds.join();
                 }
+                if let Some(alerts) = &mut self.alerts {
+                    let _ = alerts.join();
+                }
                 self.closed = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -256,6 +272,22 @@ impl Desktop {
                                 .policy
                                 .observe(&update.report, self.configuration.notifications());
                             for event in events {
+                                if self.configuration.delivery().enabled
+                                    && let Some(alerts) = &mut self.alerts
+                                {
+                                    let label = self
+                                        .configuration
+                                        .servers()
+                                        .get(&event.key.controller)
+                                        .map(|s| s.display_name.as_str())
+                                        .unwrap_or("Jenkins");
+                                    let message = crate::alerts::AlertMessage::from_event(
+                                        &event,
+                                        label,
+                                        self.configuration.delivery().sound,
+                                    );
+                                    let _ = alerts.submit(message);
+                                }
                                 if self.activity.len() == 100 {
                                     self.activity.pop_front();
                                 }
@@ -291,7 +323,11 @@ impl Desktop {
             return;
         };
         let preferences_only = self.configuration.servers() == settings.configuration().servers()
-            && self.configuration.notifications() != settings.configuration().notifications();
+            && (self.configuration.notifications() != settings.configuration().notifications()
+                || self.configuration.delivery() != settings.configuration().delivery());
+        if let Some(alerts) = &mut self.alerts {
+            alerts.invalidate();
+        }
         self.configuration = settings.configuration().clone();
         if let Some(report) = &mut self.report {
             report.jobs.retain(|key, _| {
@@ -309,6 +345,9 @@ impl Desktop {
         }
     }
     fn show_monitoring_state(&self, ui: &mut egui::Ui) {
+        if let Some(error) = self.alerts.as_ref().and_then(|alerts| alerts.error) {
+            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+        }
         if let Some(error) = self.error {
             ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
         }
@@ -349,6 +388,11 @@ impl Desktop {
                             .id_salt("settings_page")
                             .show(ui, |ui| {
                                 changed = settings.show(ui);
+                                alert_controls::show(
+                                    self.alerts.as_mut(),
+                                    ui,
+                                    self.configuration.delivery().sound,
+                                );
                             });
                     }
                 });
@@ -571,6 +615,7 @@ impl Desktop {
                     }
                 });
                 for (key, action) in ack_actions {
+                    if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }
                     match action {
                         0 => {
                             self.policy.clear_build_acknowledgement(&key);

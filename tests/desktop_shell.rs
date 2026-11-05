@@ -1695,3 +1695,173 @@ fn run_build_supports_keyboard_activation() {
     release.send(()).unwrap();
     h.state_mut().builds.as_mut().unwrap().join();
 }
+
+#[derive(Default)]
+struct AlertState {
+    permissions: Vec<bool>,
+    messages: Vec<rusty_jenkins_tray::alerts::AlertMessage>,
+}
+struct FakeAlerts(std::sync::Arc<std::sync::Mutex<AlertState>>);
+impl rusty_jenkins_tray::alerts::AlertBackend for FakeAlerts {
+    fn permission(
+        &mut self,
+        request: bool,
+    ) -> Result<rusty_jenkins_tray::alerts::Permission, rusty_jenkins_tray::alerts::AlertError>
+    {
+        self.0.lock().unwrap().permissions.push(request);
+        Ok(rusty_jenkins_tray::alerts::Permission::Granted)
+    }
+    fn send(
+        &mut self,
+        message: &rusty_jenkins_tray::alerts::AlertMessage,
+    ) -> Result<(), rusty_jenkins_tray::alerts::AlertError> {
+        self.0.lock().unwrap().messages.push(message.clone());
+        Ok(())
+    }
+}
+#[test]
+fn native_alerts_follow_accepted_filtered_events_while_hidden_without_replay() {
+    use rusty_jenkins_tray::alerts::{AlertService, DeliverySettings};
+    let (mut desktop, monitor, _) = setup(config());
+    let state = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+    desktop.alerts = Some(AlertService::spawn(Box::new(FakeAlerts(state.clone()))));
+    let ctx = egui::Context::default();
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    desktop.action(Action::Hide, &ctx);
+    let mut next = update(0);
+    next.report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .number = 43;
+    monitor.borrow_mut().updates = vec![next.clone()];
+    desktop.tick(&ctx, 125);
+    assert_eq!(desktop.activity.len(), 1);
+    assert!(state.lock().unwrap().messages.is_empty());
+    desktop.configuration.set_delivery(DeliverySettings {
+        enabled: true,
+        sound: true,
+    });
+    monitor.borrow_mut().updates = vec![next.clone()];
+    desktop.tick(&ctx, 250);
+    assert!(state.lock().unwrap().messages.is_empty());
+    next.report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .number = 44;
+    monitor.borrow_mut().updates = vec![next.clone()];
+    desktop.tick(&ctx, 375);
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while state.lock().unwrap().messages.is_empty() {
+        assert!(std::time::Instant::now() < deadline);
+        desktop.tick(&ctx, 500);
+        std::thread::yield_now();
+    }
+    {
+        let s = state.lock().unwrap();
+        assert_eq!(s.messages.len(), 1);
+        assert!(s.messages[0].body.contains("#44"));
+        assert!(s.messages[0].sound);
+        assert_eq!(s.permissions, vec![false]);
+    }
+    // Old worker revision and unchanged snapshots do not submit again.
+    next.request_id = 99;
+    monitor.borrow_mut().updates = vec![next];
+    desktop.tick(&ctx, 625);
+    desktop.alerts.as_mut().unwrap().stop();
+    desktop.alerts.as_mut().unwrap().join().unwrap();
+    assert_eq!(state.lock().unwrap().messages.len(), 1);
+}
+#[test]
+fn permission_controls_are_explicit_and_delivery_only_saves_do_not_refresh() {
+    use rusty_jenkins_tray::alerts::AlertService;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    desktop.settings_open = true;
+    let state = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+    desktop.alerts = Some(AlertService::spawn(Box::new(FakeAlerts(state.clone()))));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000., 1700.))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(state.lock().unwrap().permissions.is_empty());
+    h.get_by_label("Show desktop alerts").click();
+    h.run();
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(h.state().configuration.delivery().enabled);
+    h.get_by_label("Check notification permission")
+        .click_accesskit();
+    h.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while h.state().alerts.as_ref().unwrap().management_pending() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 0);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(
+        h.query_by_label("Notification permission: granted")
+            .is_some()
+    );
+    h.get_by_label("Allow notifications").click_accesskit();
+    h.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while h.state().alerts.as_ref().unwrap().management_pending() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 0);
+        std::thread::yield_now();
+    }
+    h.run();
+    h.get_by_label("Send test alert").click_accesskit();
+    h.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while state.lock().unwrap().messages.is_empty() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(state.lock().unwrap().permissions.contains(&true));
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    monitor.borrow_mut().finished = true;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while !h.state().closed {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 0);
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn native_delivery_errors_remain_visible_and_acknowledgement_invalidates_backlog() {
+    use rusty_jenkins_tray::alerts::{AlertError, AlertService};
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    let state = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+    let mut alerts = AlertService::spawn(Box::new(FakeAlerts(state)));
+    alerts.error = Some(AlertError::Native);
+    desktop.alerts = Some(alerts);
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(h.query_by_label(&AlertError::Native.to_string()).is_some());
+    h.get_by_label("Acknowledge project").click();
+    h.run();
+    assert!(h.state().status().result == BuildResult::Successful);
+}
