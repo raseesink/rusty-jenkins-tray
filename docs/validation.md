@@ -1,5 +1,12 @@
 # Validation record
 
+## Monitor project removal
+
+- Default suite: 212 tests pass. Clean combined suite: 215 executions pass, including real macOS window/tray and signed-bundle/query-only notification smoke.
+- Formatting, strict Clippy and strict change validation pass. Production coverage: 5605/5605 regions, 408/408 functions and 3822/3822 lines (100% each), without production-source exclusions. Branch coverage is not measured.
+- Exact encoded identities shared across controllers, missing discovery, preserved drafts/preferences, no-op writes, storage rollback/retry, keyboard activation, disk-before-publication, immediate tray pruning, stale reports, queued alert invalidation and accepted build completion are covered. See `docs/reviews/monitor-project-removal.md` and the retained native fixture-window screenshot.
+- Windows runtime and live Jenkins remain unverified.
+
 ## Build status core
 
 - TDD red: `cargo +stable test --offline` failed with E0432 for missing BuildResult, BuildStatus, and aggregate before implementing the library.

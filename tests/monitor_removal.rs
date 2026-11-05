@@ -28,7 +28,7 @@ fn fixture(path: &std::path::Path) -> (Configuration, JobKey, DiscoveredJob) {
         true,
     )
     .unwrap();
-    let other = job(&b, "job/other/", "Other");
+    let other = job(&b, "job/team/job/feature%2Fmain/", "Other");
     c.set_selected(&b, std::slice::from_ref(&other), true)
         .unwrap();
     let mut store = ConfigStore::open(path).unwrap();
