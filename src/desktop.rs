@@ -12,6 +12,7 @@ use std::{collections::VecDeque, path::Path, time::Duration};
 
 pub mod authentication;
 mod native;
+pub mod navigation;
 pub mod projects;
 pub mod settings;
 pub use native::{LaunchOptions, WorkerMonitor, run};
@@ -407,11 +408,32 @@ impl Desktop {
                                         .corner_radius(10)
                                         .show(ui, |ui| {
                                             ui.set_min_width((ui.available_width() - 8.0).max(0.0));
-                                            ui.label(
+                                            let destinations = navigation::Destinations::for_job(key, view);
+                                            let title = ui.add(egui::Label::new(
                                                 RichText::new(view.path.join(" / "))
                                                     .size(18.0)
                                                     .strong(),
-                                            );
+                                            ).sense(egui::Sense::click()))
+                                                .on_hover_text("Double-click to open the project or a failed/running build console");
+                                            if title.double_clicked()
+                                                && let Some(destinations) = &destinations
+                                            {
+                                                ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
+                                            }
+                                            ui.horizontal_wrapped(|ui| {
+                                                let project = destinations.as_ref().map(|d| &d.project);
+                                                if ui.add_enabled(project.is_some(), egui::Button::new("Open project")).clicked()
+                                                    && let Some(url) = project
+                                                {
+                                                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                                }
+                                                let console = destinations.as_ref().and_then(|d| d.console.as_ref());
+                                                if ui.add_enabled(console.is_some(), egui::Button::new("Open console")).clicked()
+                                                    && let Some(url) = console
+                                                {
+                                                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                                }
+                                            });
                                             let status = view.status();
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.colored_label(

@@ -10,9 +10,9 @@ See proposal.md for motivation. Desktop renders JobKey/JobView pairs; keys conta
 
 ## Decisions
 
-- Add desktop::navigation with validated project/console/default destinations. Join only nonempty relative directory references; reject traversal (including encoded dots), backslashes, queries and fragments before joining. Reuse Jenkins URL validators after joining to retain context boundaries. Preserve encoded folder/branch names.
+- Add desktop::navigation with validated project/console/default destinations. Append only nonempty relative directory references using the URL path setter; reject traversal (including encoded dots), backslashes, queries and fragments before appending. Reuse the Jenkins controller URL validator and append to its path to retain context boundaries. Preserve encoded folder/branch names.
 - Construct console URLs from the job directory and numeric last build, ignoring BuildSummary.url. This avoids trusting arbitrary payload destinations and works when Jenkins omits the URL.
-- Add explicit accessible buttons and a title label with click sense for the contextual double-click shortcut. Use raw JobView status, independent of tray acknowledgement.
+- Add explicit accessible buttons and a title label with click sense for the contextual double-click shortcut. Use the raw observed snapshot status, independent of tray acknowledgement.
 - Enable eframe links and emit egui OpenUrl commands, using the existing platform integration rather than platform-specific subprocesses. Capture commands in tests without launching browsers.
 
 ## Risks / Trade-offs

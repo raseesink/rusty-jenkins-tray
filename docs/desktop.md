@@ -42,3 +42,9 @@ The script cleans old profiles, runs all default tests (including expected CLI f
 ## Framework decision
 
 eframe/egui 0.37 provides Rust widgets, AccessKit and an explicit hidden-window logic callback. tray-icon 0.26 supplies native status items/menus. Glow keeps the production graphics backend smaller than the default WGPU stack. egui_kittest exercises the actual widget/accessibility tree without opening native windows. See the [App contract](https://docs.rs/eframe/0.37.0/eframe/trait.App.html) and [tray threading requirements](https://docs.rs/tray-icon/0.26.1/tray_icon/).
+
+## Browser actions
+
+Each monitored job offers **Open project** and **Open console**. Console navigation uses the displayed last build number, including when the snapshot is stale, and is disabled until a build is known. Double-click the job title to open the console for failed, unstable or running jobs; other jobs open their project page. Acknowledgement does not change this shortcut.
+
+Buttons support keyboard activation. Navigation preserves controller context and encoded job directories and ignores URLs supplied in build payloads. Invalid destinations disable the actions. Browser requests use the system default browser through eframe on macOS and Windows; a request does not verify that the external browser opened or loaded Jenkins. Browser authentication uses its own session.

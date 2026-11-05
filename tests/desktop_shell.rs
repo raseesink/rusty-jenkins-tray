@@ -1,5 +1,8 @@
 use eframe::egui;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use rusty_jenkins_tray::{
     BuildResult, BuildStatus,
     config::Configuration,
@@ -1440,4 +1443,84 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     assert_ne!(light, dark);
     assert_eq!(snapshot(&destination), before);
     assert_eq!(snapshot(&restored_app), before);
+}
+
+fn navigation_harness() -> Harness<'static, (Desktop, Vec<String>)> {
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    Harness::builder().with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, state: &mut (Desktop, Vec<String>)| {
+            state.0.show(ui);
+            ui.ctx().output_mut(|output| {
+                for command in &output.commands {
+                    if let egui::OutputCommand::OpenUrl(url) = command {
+                        state.1.push(url.url.clone());
+                    }
+                }
+            });
+        },
+        (desktop, Vec::new()),
+    )
+}
+#[test]
+fn browser_buttons_emit_validated_destinations_and_disable_missing_builds() {
+    let mut h = navigation_harness();
+    h.get_by_label("Open project").click_accesskit();
+    h.run();
+    assert_eq!(h.state().1.last().unwrap(), "https://ci.example/job/api/");
+    h.get_by_label("Open console").click_accesskit();
+    h.run();
+    assert_eq!(
+        h.state().1.last().unwrap(),
+        "https://ci.example/job/api/42/console"
+    );
+    h.state_mut()
+        .0
+        .report
+        .as_mut()
+        .unwrap()
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot = None;
+    h.run();
+    assert!(
+        h.get_by_label("Open console")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(h.query_by_label("Open project").is_some());
+    let report = h.state_mut().0.report.as_mut().unwrap();
+    let (mut key, view) = report.jobs.pop_first().unwrap();
+    key.relative_url = "https://evil.example/".into();
+    report.jobs.insert(key, view);
+    h.run();
+    assert!(
+        h.get_by_label("Open project")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        h.get_by_label("Open console")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+#[test]
+fn title_double_click_navigates_using_raw_status_even_after_acknowledgement() {
+    let mut h = navigation_harness();
+    h.get_by_label("Acknowledge project").click();
+    h.run();
+    h.run_steps(30);
+    h.get_by_label("Platform / API").click();
+    h.run();
+    assert!(h.state().1.is_empty());
+    h.get_by_label("Platform / API").click();
+    h.run();
+    assert_eq!(
+        h.state().1.last().unwrap(),
+        "https://ci.example/job/api/42/console"
+    );
 }

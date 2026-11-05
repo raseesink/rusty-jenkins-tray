@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-Desktop job cards, a pure navigation policy module, widget/policy tests, and desktop documentation. No Jenkins writes, new credentials, or new dependencies. macOS and Windows use eframe's existing browser integration; external browser launch success is outside the application's observable contract.
+Desktop job cards, a pure navigation policy module, widget/policy tests, and desktop documentation. No Jenkins writes, new credentials, or new direct dependencies; enabling framework links adds its webbrowser dependency. macOS and Windows use eframe's existing browser integration; external browser launch success is outside the application's observable contract.
