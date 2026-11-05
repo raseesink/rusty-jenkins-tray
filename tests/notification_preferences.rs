@@ -1,0 +1,161 @@
+use egui_kittest::{Harness, kittest::Queryable};
+use rusty_jenkins_tray::{
+    config::{ConfigError, ConfigStore},
+    desktop::settings::ControllerSettings,
+    notifications::{NotificationKind, NotificationSettings},
+};
+use serde_json::json;
+use std::{collections::BTreeSet, fs};
+#[test]
+fn legacy_settings_upgrade_only_after_successful_edit_and_preferences_survive_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let legacy=json!({"version":1,"servers":[{"url":"https://ci.example/","display_name":"CI","selected":[{"relative_url":"job/api/","path":["Platform","API"]}]}]}).to_string();
+    fs::write(&path, &legacy).unwrap();
+    let mut store = ConfigStore::open(&path).unwrap();
+    assert_eq!(
+        store.config().notifications(),
+        &NotificationSettings::default()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+    let expected = NotificationSettings {
+        enabled: false,
+        muted: NotificationKind::ALL.into_iter().collect(),
+    };
+    store
+        .update(|config| {
+            config.set_notifications(expected.clone());
+            Ok(())
+        })
+        .unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(document["version"], 2);
+    assert_eq!(document["notifications"]["enabled"], false);
+    assert_eq!(
+        document["notifications"]["muted"],
+        json!([
+            "started",
+            "successful",
+            "regressed",
+            "fixed",
+            "improved",
+            "still_failing",
+            "still_unstable",
+            "aborted"
+        ])
+    );
+    let loaded = ConfigStore::open(&path).unwrap();
+    assert_eq!(loaded.config().notifications(), &expected);
+    assert_eq!(
+        loaded.config().servers()["https://ci.example/"].selected["job/api/"],
+        vec!["Platform", "API"]
+    );
+    for kind in NotificationKind::ALL {
+        assert!(!kind.label().is_empty());
+        let encoded = serde_json::to_value(kind).unwrap();
+        assert_eq!(
+            serde_json::from_value::<NotificationKind>(encoded).unwrap(),
+            kind
+        );
+    }
+}
+#[test]
+fn malformed_preferences_and_unknown_versions_are_rejected_without_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    for value in [
+        json!({"version":1,"servers":[],"notifications":null}),
+        json!({"version":1,"servers":[],"notifications":{"enabled":true,"muted":[]}}),
+        json!({"version":2,"servers":[]}),
+        json!({"version":2,"servers":[],"notifications":null}),
+        json!({"version":2,"servers":[],"notifications":{"enabled":"yes","muted":[]}}),
+        json!({"version":2,"servers":[],"notifications":{"enabled":true,"muted":["unknown"]}}),
+        json!({"version":2,"servers":[],"notifications":{"enabled":true,"muted":[],"token":"secret"}}),
+    ] {
+        let bytes = value.to_string();
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            ConfigStore::open(&path).err(),
+            Some(ConfigError::InvalidDocument)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+    }
+    fs::write(&path, r#"{"version":99,"servers":[]}"#).unwrap();
+    assert_eq!(
+        ConfigStore::open(&path).err(),
+        Some(ConfigError::UnsupportedVersion)
+    );
+}
+#[test]
+fn real_widgets_persist_filters_preserve_disabled_choices_and_roll_back_failed_saves() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let editor = ControllerSettings::open(&path).unwrap();
+    let mut harness = Harness::builder()
+        .with_size([960.0, 1000.0])
+        .build_ui_state(
+            |ui, state: &mut ControllerSettings| {
+                state.show(ui);
+            },
+            editor,
+        );
+    harness.get_by_label("Build started").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .configuration()
+            .notifications()
+            .muted
+            .contains(&NotificationKind::Started)
+    );
+    harness.get_by_label("Record build activity").click();
+    harness.run();
+    assert!(!harness.state().configuration().notifications().enabled);
+    harness.get_by_label("Build started").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .configuration()
+            .notifications()
+            .muted
+            .contains(&NotificationKind::Started)
+    );
+    harness.get_by_label("Record build activity").click();
+    harness.run();
+    harness.get_by_label("Build started").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .configuration()
+            .notifications()
+            .muted
+            .is_empty()
+    );
+    let saved = harness.state().configuration().clone();
+    let bytes = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    harness.get_by_label("Record build activity").click();
+    harness.run();
+    assert_eq!(harness.state().configuration(), &saved);
+    assert!(
+        harness
+            .query_by_label("Unable to save settings. Check the settings file and try again.")
+            .is_some()
+    );
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, bytes).unwrap();
+    harness.get_by_label("Build aborted").click();
+    harness.run();
+    assert_eq!(
+        ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .notifications()
+            .muted,
+        BTreeSet::from([NotificationKind::Aborted])
+    );
+}

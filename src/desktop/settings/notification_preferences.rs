@@ -1,0 +1,51 @@
+use super::*;
+use crate::notifications::{NotificationKind, NotificationSettings};
+impl ControllerSettings {
+    pub fn set_notifications(
+        &mut self,
+        settings: NotificationSettings,
+    ) -> Result<bool, ConfigError> {
+        self.store.update(|configuration| {
+            configuration.set_notifications(settings);
+            Ok(())
+        })?;
+        self.notification_error = None;
+        Ok(true)
+    }
+    pub(super) fn notification_preferences(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.separator();
+        ui.heading("Build activity");
+        ui.label("Choose which events appear in the activity log.");
+        let mut candidate = self.configuration().notifications().clone();
+        let mut changed = ui
+            .checkbox(&mut candidate.enabled, "Record build activity")
+            .changed();
+        ui.add_enabled_ui(candidate.enabled, |ui| {
+            for kind in NotificationKind::ALL {
+                let mut enabled = !candidate.muted.contains(&kind);
+                if ui.checkbox(&mut enabled, kind.label()).changed() {
+                    changed = true;
+                    if enabled {
+                        candidate.muted.remove(&kind);
+                    } else {
+                        candidate.muted.insert(kind);
+                    }
+                }
+            }
+        });
+        let mut saved = false;
+        if changed {
+            match self.set_notifications(candidate) {
+                Ok(committed) => saved = committed,
+                Err(error) => self.notification_error = Some(error),
+            }
+        }
+        if let Some(error) = self.notification_error {
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 60, 60),
+                SettingsError::Configuration(error).to_string(),
+            );
+        }
+        saved
+    }
+}

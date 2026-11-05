@@ -3,12 +3,12 @@
 use crate::{
     BuildResult, BuildStatus,
     config::{ConfigStore, Configuration},
-    notifications::{NotificationSettings, NotificationState},
+    notifications::{Notification, NotificationState},
     polling::{PollReport, WorkerError, WorkerUpdate},
     tray,
 };
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
-use std::{path::Path, time::Duration};
+use std::{collections::VecDeque, path::Path, time::Duration};
 
 pub mod authentication;
 mod native;
@@ -72,6 +72,7 @@ pub fn load_configuration(path: Option<&Path>) -> Result<Configuration, DesktopE
 pub struct Desktop {
     pub configuration: Configuration,
     pub report: Option<PollReport>,
+    pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,
     pub dark: bool,
@@ -99,6 +100,7 @@ impl Desktop {
             monitor,
             tray,
             report: None,
+            activity: VecDeque::new(),
             error: None,
             search: String::new(),
             dark: false,
@@ -221,8 +223,15 @@ impl Desktop {
                 Ok(updates) => {
                     for update in updates {
                         if update.request_id == self.expected {
-                            self.policy
-                                .observe(&update.report, &NotificationSettings::default());
+                            let events = self
+                                .policy
+                                .observe(&update.report, self.configuration.notifications());
+                            for event in events {
+                                if self.activity.len() == 100 {
+                                    self.activity.pop_front();
+                                }
+                                self.activity.push_back(event);
+                            }
                             self.report = Some(update.report);
                         }
                     }
@@ -252,6 +261,8 @@ impl Desktop {
         let Some(settings) = &self.settings else {
             return;
         };
+        let preferences_only = self.configuration.servers() == settings.configuration().servers()
+            && self.configuration.notifications() != settings.configuration().notifications();
         self.configuration = settings.configuration().clone();
         if let Some(report) = &mut self.report {
             report.jobs.retain(|key, _| {
@@ -262,9 +273,11 @@ impl Desktop {
             });
             report.tray = crate::aggregate(report.jobs.values().map(|view| view.status()));
             self.policy
-                .observe(report, &NotificationSettings::default());
+                .observe(report, self.configuration.notifications());
         }
-        self.action(Action::Refresh, ctx);
+        if !preferences_only {
+            self.action(Action::Refresh, ctx);
+        }
     }
     fn show_monitoring_state(&self, ui: &mut egui::Ui) {
         if let Some(error) = self.error {
@@ -462,6 +475,32 @@ impl Desktop {
                         } else {
                             ui.label("No jobs match your search.");
                         }
+                    }
+                    if !self.activity.is_empty() {
+                        ui.separator();
+                        egui::CollapsingHeader::new("Recent activity")
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                if ui.button("Clear activity").clicked() {
+                                    self.activity.clear();
+                                }
+                                for event in self.activity.iter().rev() {
+                                    ui.group(|ui| {
+                                        ui.label(RichText::new(event.path.join(" / ")).strong());
+                                        ui.colored_label(
+                                            status_color(event.result),
+                                            format!(
+                                                "#{} · {}",
+                                                event.build_number,
+                                                event.kind.label()
+                                            ),
+                                        );
+                                        ui.label(
+                                            RichText::new(&event.key.controller).small().weak(),
+                                        );
+                                    });
+                                }
+                            });
                     }
                 });
                 for (key, action) in ack_actions {

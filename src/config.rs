@@ -1,6 +1,7 @@
 //! Validated non-secret settings. ConfigStore is the single writer for its file.
 
 use crate::jenkins::{DiscoveredJob, JobEntry, directory_url, validated_resource};
+use crate::notifications::NotificationSettings;
 use atomicwrites::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,10 +31,17 @@ pub struct ServerSettings {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Configuration {
+    notifications: NotificationSettings,
     servers: BTreeMap<String, ServerSettings>,
 }
 
 impl Configuration {
+    pub fn notifications(&self) -> &NotificationSettings {
+        &self.notifications
+    }
+    pub fn set_notifications(&mut self, settings: NotificationSettings) {
+        self.notifications = settings;
+    }
     pub fn servers(&self) -> &BTreeMap<String, ServerSettings> {
         &self.servers
     }
@@ -187,6 +195,18 @@ fn controller(raw: &str) -> Result<reqwest::Url, ConfigError> {
 struct Document {
     version: u32,
     servers: Vec<ServerDocument>,
+    notifications: NotificationSettings,
+}
+#[derive(Deserialize)]
+struct VersionHeader {
+    version: u32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyDocument {
+    #[serde(rename = "version")]
+    _version: u32,
+    servers: Vec<ServerDocument>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -206,7 +226,8 @@ struct SelectionDocument {
 
 fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
-        version: 1,
+        version: 2,
+        notifications: config.notifications.clone(),
         servers: config
             .servers
             .iter()
@@ -230,13 +251,26 @@ fn encode(config: &Configuration) -> Vec<u8> {
 }
 
 fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
-    let document: Document =
+    let header: VersionHeader =
         serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-    if document.version != 1 {
-        return Err(ConfigError::UnsupportedVersion);
-    }
-    let mut config = Configuration::default();
-    for server in document.servers {
+    let (servers, notifications) = match header.version {
+        1 => {
+            let document: LegacyDocument =
+                serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
+            (document.servers, NotificationSettings::default())
+        }
+        2 => {
+            let document: Document =
+                serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
+            (document.servers, document.notifications)
+        }
+        _ => return Err(ConfigError::UnsupportedVersion),
+    };
+    let mut config = Configuration {
+        servers: BTreeMap::new(),
+        notifications,
+    };
+    for server in servers {
         let key = config.add_server(&server.url, &server.display_name)?;
         let mut jobs = Vec::new();
         for selection in server.selected {

@@ -1034,3 +1034,197 @@ fn credential_failure_stays_visible_after_leaving_settings() {
             .is_some()
     );
 }
+
+#[test]
+fn committed_preferences_filter_activity_without_replay_or_extra_refresh() {
+    use rusty_jenkins_tray::notifications::{NotificationKind, NotificationSettings};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    let ctx = egui::Context::default();
+    let report = |number| {
+        let mut value = update(0);
+        value
+            .report
+            .jobs
+            .values_mut()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .last_build
+            .as_mut()
+            .unwrap()
+            .number = number;
+        value
+    };
+    monitor.borrow_mut().updates = vec![report(42)];
+    desktop.tick(&ctx, 0);
+    assert!(desktop.activity.is_empty());
+    monitor.borrow_mut().updates = vec![report(43)];
+    desktop.tick(&ctx, 125);
+    assert_eq!(desktop.activity.len(), 1);
+    assert_eq!(desktop.activity[0].kind, NotificationKind::StillFailing);
+    desktop
+        .settings
+        .as_mut()
+        .unwrap()
+        .set_notifications(NotificationSettings {
+            enabled: false,
+            muted: Default::default(),
+        })
+        .unwrap();
+    desktop.settings_changed(&ctx);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    monitor.borrow_mut().updates = vec![report(44)];
+    desktop.tick(&ctx, 250);
+    assert_eq!(desktop.activity.len(), 1);
+    desktop
+        .settings
+        .as_mut()
+        .unwrap()
+        .set_notifications(NotificationSettings::default())
+        .unwrap();
+    desktop.settings_changed(&ctx);
+    monitor.borrow_mut().updates = vec![report(44)];
+    desktop.tick(&ctx, 375);
+    assert_eq!(desktop.activity.len(), 1);
+    for number in 45..=150 {
+        monitor.borrow_mut().updates = vec![report(number)];
+        desktop.tick(&ctx, 500);
+    }
+    assert_eq!(desktop.activity.len(), 100);
+    assert_eq!(desktop.activity.front().unwrap().build_number, 51);
+    assert_eq!(desktop.activity.back().unwrap().build_number, 150);
+    let mut harness = Harness::builder()
+        .with_size([960.0, 1200.0])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Clear activity").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Clear activity").click();
+    harness.run();
+    assert!(harness.state().activity.is_empty());
+    monitor.borrow_mut().updates = vec![report(150)];
+    harness.state_mut().tick(&ctx, 625);
+    assert!(harness.state().activity.is_empty());
+}
+
+#[test]
+fn activity_respects_acknowledgements_and_superseded_stale_cancelled_reports() {
+    let (mut desktop, monitor, _) = setup(config());
+    let ctx = egui::Context::default();
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Acknowledge project").click();
+    harness.run();
+    let report = |number, id| {
+        let mut report = update(id);
+        report
+            .report
+            .jobs
+            .values_mut()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .last_build
+            .as_mut()
+            .unwrap()
+            .number = number;
+        report
+    };
+    monitor.borrow_mut().updates = vec![report(43, 0)];
+    harness.state_mut().tick(&ctx, 125);
+    assert!(harness.state().activity.is_empty());
+    harness.get_by_label("Clear acknowledgement").click();
+    harness.run();
+    harness.state_mut().action(Action::Refresh, &ctx);
+    monitor.borrow_mut().updates = vec![report(44, 0)];
+    harness.state_mut().tick(&ctx, 250);
+    assert!(harness.state().activity.is_empty());
+    let mut stale = report(44, 1);
+    stale.report.jobs.values_mut().next().unwrap().error =
+        Some(rusty_jenkins_tray::polling::PollError::Read(
+            rusty_jenkins_tray::jenkins::ReadError::Transport,
+        ));
+    monitor.borrow_mut().updates = vec![stale];
+    harness.state_mut().tick(&ctx, 375);
+    assert!(harness.state().activity.is_empty());
+    let mut cancelled = report(45, 1);
+    cancelled.report.cancelled = true;
+    monitor.borrow_mut().updates = vec![cancelled];
+    harness.state_mut().tick(&ctx, 500);
+    assert!(harness.state().activity.is_empty());
+    monitor.borrow_mut().updates = vec![report(46, 1)];
+    harness.state_mut().tick(&ctx, 625);
+    assert_eq!(harness.state().activity.len(), 1);
+    assert_eq!(harness.state().activity[0].build_number, 46);
+}
+
+#[test]
+fn failed_preference_save_keeps_the_desktop_policy_committed() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    desktop.settings_open = true;
+    monitor.borrow_mut().updates = vec![update(0)];
+    let ctx = egui::Context::default();
+    desktop.tick(&ctx, 0);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let mut harness = Harness::builder()
+        .with_size([960.0, 1200.0])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Record build activity").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Record build activity").click();
+    harness.run();
+    assert!(harness.state().configuration.notifications().enabled);
+    assert!(
+        harness
+            .state()
+            .settings
+            .as_ref()
+            .unwrap()
+            .notification_error
+            .is_some()
+    );
+    let mut next = update(0);
+    next.report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .number = 43;
+    monitor.borrow_mut().updates = vec![next];
+    harness.state_mut().tick(&ctx, 125);
+    assert_eq!(harness.state().activity.len(), 1);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}

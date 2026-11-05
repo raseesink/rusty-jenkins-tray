@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::Receiver,
 };
+mod notification_preferences;
 mod picker;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,6 +57,7 @@ pub struct ControllerSettings {
     pub url: String,
     removing: bool,
     pub error: Option<SettingsError>,
+    pub notification_error: Option<ConfigError>,
     discovery: Option<(DiscoveryWorker, Receiver<DiscoveryUpdate>)>,
     expected_discovery: Option<(u64, String)>,
     jobs: Vec<DiscoveredJob>,
@@ -74,6 +76,7 @@ impl ControllerSettings {
                 url: String::new(),
                 removing: false,
                 error: None,
+                notification_error: None,
                 discovery: None,
                 expected_discovery: None,
                 jobs: Vec::new(),
@@ -260,6 +263,7 @@ impl ControllerSettings {
         });
         self.authentication.show(ui);
         changed |= self.project_panel(ui);
+        changed |= self.notification_preferences(ui);
         changed
     }
 }

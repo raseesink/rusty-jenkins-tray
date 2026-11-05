@@ -5,9 +5,11 @@ use crate::{
     BuildResult, BuildStatus, aggregate,
     polling::{JobKey, JobView, PollReport},
 };
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NotificationKind {
     Started,
     Successful,
@@ -19,6 +21,30 @@ pub enum NotificationKind {
     Aborted,
 }
 
+impl NotificationKind {
+    pub const ALL: [Self; 8] = [
+        Self::Started,
+        Self::Successful,
+        Self::Regressed,
+        Self::Fixed,
+        Self::Improved,
+        Self::StillFailing,
+        Self::StillUnstable,
+        Self::Aborted,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Started => "Build started",
+            Self::Successful => "Build succeeded",
+            Self::Regressed => "Build regressed",
+            Self::Fixed => "Build fixed",
+            Self::Improved => "Build improved",
+            Self::StillFailing => "Build still failing",
+            Self::StillUnstable => "Build still unstable",
+            Self::Aborted => "Build aborted",
+        }
+    }
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Notification {
     pub key: JobKey,
@@ -28,7 +54,8 @@ pub struct Notification {
     pub kind: NotificationKind,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NotificationSettings {
     pub enabled: bool,
     pub muted: BTreeSet<NotificationKind>,

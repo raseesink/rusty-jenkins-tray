@@ -189,7 +189,7 @@ fn successful_updates_are_immediately_persisted_and_survive_restart() {
         .unwrap();
     assert_eq!(ConfigStore::open(&path).unwrap().config(), store.config());
     let document: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(document["version"], 1);
+    assert_eq!(document["version"], 2);
     assert_eq!(document["servers"].as_array().unwrap().len(), 2);
     store.update(|config| config.remove_server(&b)).unwrap();
     assert_eq!(
@@ -272,7 +272,7 @@ fn invalid_documents_are_rejected_without_touching_their_bytes() {
     for (document, expected) in [
         ("not json".into(), ConfigError::InvalidDocument),
         (
-            json!({"version":2,"servers":[]}).to_string(),
+            json!({"version":99,"servers":[]}).to_string(),
             ConfigError::UnsupportedVersion,
         ),
         (

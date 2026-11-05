@@ -101,3 +101,11 @@
 - Both disposable native Keychain smoke tests pass, including credential-worker save/presence/forget and fresh-provider readback. No existing user entry is searched or modified. The native desktop smoke stays independent of user settings/credentials.
 - Combined shipping-source coverage: 3641/3641 regions, 261/261 functions and 2451/2451 lines (100% each), without source exclusions. Branch coverage is not measured. Formatting, strict Clippy and strict OpenSpec validation pass.
 - Inspected the actual masked form in a temporary macOS fixture window and retained `docs/screenshots/authentication.png`; the temporary harness was removed. Windows execution, live Jenkins and remaining application parity remain unverified.
+
+## Notification preferences and session activity
+
+- TDD red: new configuration/widget/session tests failed for missing preference accessors, serialized event identities, UI controls and desktop activity storage.
+- Green: 137 default tests and the explicitly invoked macOS native desktop smoke pass. Real files verify read-only version-one opening, successful version-two upgrade, exact event IDs, preference restart, malformed/unknown preference rejection and failed-write rollback. Actual widgets verify master/per-kind persistence and preserved disabled choices.
+- Session tests verify committed preference application without an extra network refresh, disabled-history advancement without replay, bounded/ordered retention, clear-without-replay, acknowledgement/obsolete/stale/cancelled silence and continued recording after a failed preference save.
+- Clean combined shipping-source coverage: 3804/3804 regions, 270/270 functions and 2560/2560 lines (100% each), with no source exclusions. Branch coverage is not measured. Formatting, strict Clippy and strict OpenSpec validation pass.
+- Inspected the actual preference and activity views in a temporary macOS fixture-window harness. Captures are retained as `docs/screenshots/notification-preferences.png` and `docs/screenshots/activity.png`; the temporary harness was removed. No external controller, user settings or native credential data was accessed. Native alert/sound delivery, Windows runtime and remaining application parity remain unverified.

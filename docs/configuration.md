@@ -13,11 +13,11 @@ Operations:
 
 Each operation validates URLs with the same origin/context rules as the Jenkins client. Controller roots cannot be selected as jobs; name paths must contain nonempty components. Invalid batches and rejected server edits do not partially change configuration. Use ConfigStore updates to get persistence and rollback across multiple operations.
 
-The version-one JSON format contains server/selection arrays, never password or token fields:
+The store reads legacy version-one files with default event filters and writes version two after a successful edit. Version two retains server/selection arrays and explicit notification preferences, never password or token fields:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "servers": [{
     "url": "https://ci.example/jenkins/",
     "display_name": "Production",
@@ -25,12 +25,18 @@ The version-one JSON format contains server/selection arrays, never password or 
       "relative_url": "job/repo/job/feature%2Fmain/",
       "path": ["repo", "feature/main"]
     }]
-  }]
+  }],
+  "notifications": {
+    "enabled": true,
+    "muted": ["started"]
+  }
 }
 ```
 
-Unknown fields and unsupported versions are rejected. Loaded controller and selection data passes through normal validation; malformed files are not silently overwritten. Native credential storage and the desktop default settings path/server editor are implemented; legacy import, credential lifecycle controls remain required work. The desktop now discovers and selects projects from Settings; choices are preserved when a job is absent from discovery.
+Unknown fields and unsupported versions are rejected. Loaded controller and selection data passes through normal validation; malformed files are not silently overwritten. Native credential storage and the desktop default settings path/server editor are implemented; legacy import remains required work. Explicit native credential controls are available in Settings. The desktop now discovers and selects projects from Settings; choices are preserved when a job is absent from discovery.
 
 The store creates missing parent directories and uses atomicwrites to sync a temporary file and replace the destination in the same directory. Readers see complete old or new JSON. Failed mutations never write; save failures retain old in-memory state. A filesystem error after replacement (for example a directory-sync error) can leave a complete new file on disk, so reopen the store to resolve uncertain disk state after a storage error.
 
 Own one writable store per path. Cross-process locking and multiple-application-instance policy belong to the desktop lifecycle cycle. Tests exercise actual local files; Windows CI is configured but has not run.
+
+Notification event IDs are `started`, `successful`, `regressed`, `fixed`, `improved`, `still_failing`, `still_unstable` and `aborted`. Version two requires the notification object and both fields; unknown kinds/fields and wrong types are rejected. Version one permits only its original fields, loads with recording enabled/no muted kinds, and is left unchanged on open. The next successful mutation writes version two atomically. Older binaries reject version-two documents; keep an older-format copy when planning a downgrade. Activity entries and acknowledgements remain session-only.
