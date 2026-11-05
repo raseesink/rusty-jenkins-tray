@@ -11,4 +11,4 @@
 ## 3. Review and completion
 
 - [x] 3.1 Review DTO compatibility, formatting bounds and UI behavior; fix findings with regression tests and commit review evidence.
-- [ ] 3.2 Verify requirements, sync/archive specs, commit and reassess the next cycle.
+- [x] 3.2 Verify requirements, sync/archive specs, commit and reassess the next cycle.
