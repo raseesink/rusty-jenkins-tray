@@ -21,6 +21,7 @@ pub enum ConfigError {
     InvalidDocument,
     UnsupportedVersion,
     Storage,
+    InvalidRefreshInterval,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -30,14 +31,40 @@ pub struct ServerSettings {
     pub selected: BTreeMap<String, Vec<String>>,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Configuration {
+    refresh_interval_seconds: u64,
     notifications: NotificationSettings,
     delivery: DeliverySettings,
     servers: BTreeMap<String, ServerSettings>,
 }
 
+fn default_refresh_interval() -> u64 {
+    15
+}
+
+impl Default for Configuration {
+    fn default() -> Self {
+        Self {
+            refresh_interval_seconds: default_refresh_interval(),
+            notifications: NotificationSettings::default(),
+            delivery: DeliverySettings::default(),
+            servers: BTreeMap::new(),
+        }
+    }
+}
+
 impl Configuration {
+    pub fn refresh_interval_seconds(&self) -> u64 {
+        self.refresh_interval_seconds
+    }
+    pub fn set_refresh_interval_seconds(&mut self, seconds: u64) -> Result<(), ConfigError> {
+        if !(1..=1_000_000).contains(&seconds) {
+            return Err(ConfigError::InvalidRefreshInterval);
+        }
+        self.refresh_interval_seconds = seconds;
+        Ok(())
+    }
     pub fn delivery(&self) -> &DeliverySettings {
         &self.delivery
     }
@@ -206,6 +233,8 @@ struct Document {
     notifications: NotificationSettings,
     #[serde(default)]
     delivery: DeliverySettings,
+    #[serde(default = "default_refresh_interval")]
+    refresh_interval_seconds: u64,
 }
 #[derive(Deserialize)]
 struct VersionHeader {
@@ -237,6 +266,7 @@ struct SelectionDocument {
 fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
+        refresh_interval_seconds: config.refresh_interval_seconds,
         notifications: config.notifications.clone(),
         delivery: config.delivery,
         servers: config
@@ -264,7 +294,7 @@ fn encode(config: &Configuration) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     let header: VersionHeader =
         serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-    let (servers, notifications, delivery) = match header.version {
+    let (servers, notifications, delivery, interval) = match header.version {
         1 => {
             let document: LegacyDocument =
                 serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
@@ -272,12 +302,18 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.servers,
                 NotificationSettings::default(),
                 DeliverySettings::default(),
+                default_refresh_interval(),
             )
         }
         2 => {
             let document: Document =
                 serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-            (document.servers, document.notifications, document.delivery)
+            (
+                document.servers,
+                document.notifications,
+                document.delivery,
+                document.refresh_interval_seconds,
+            )
         }
         _ => return Err(ConfigError::UnsupportedVersion),
     };
@@ -285,7 +321,9 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         servers: BTreeMap::new(),
         notifications,
         delivery,
+        refresh_interval_seconds: default_refresh_interval(),
     };
+    config.set_refresh_interval_seconds(interval)?;
     for server in servers {
         let key = config.add_server(&server.url, &server.display_name)?;
         let mut jobs = Vec::new();

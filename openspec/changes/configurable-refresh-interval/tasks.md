@@ -1,12 +1,12 @@
 ## 1. Durable interval
 
-- [ ] 1.1 Write failing tests for defaults, range/type rejection, old-document read-only compatibility, restart, preserved configuration and write rollback; implement validated persistence until they pass.
+- [x] 1.1 Write failing tests for defaults, range/type rejection, old-document read-only compatibility, restart, preserved configuration and write rollback; implement validated persistence until they pass.
 
 ## 2. Settings and scheduling
 
-- [ ] 2.1 Write failing widget/session tests for keyboard editing, invalid/no-op input, save retry, preserved drafts/history and disk-before-worker publication, including simultaneous notification changes; implement Settings and publication until they pass.
-- [ ] 2.2 Write failing scheduler/worker tests for custom completion-relative delay, saturating boundaries, idle wake and changed interval repeats; implement while preserving coalescing/non-overlap and default timer tests.
-- [ ] 2.3 Document the preference and inspect an actual fixture-window capture of its Settings controls.
+- [x] 2.1 Write failing widget/session tests for keyboard editing, invalid/no-op input, save retry, preserved drafts/history and disk-before-worker publication, including simultaneous notification changes; implement Settings and publication until they pass.
+- [x] 2.2 Write failing scheduler/worker tests for custom completion-relative delay, saturating boundaries, idle wake and changed interval repeats; implement while preserving coalescing/non-overlap and default timer tests.
+- [x] 2.3 Document the preference and inspect an actual fixture-window capture of its Settings controls.
 
 ## 3. Verification and completion
 

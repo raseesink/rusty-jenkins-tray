@@ -350,6 +350,8 @@ impl Desktop {
             return;
         };
         let preferences_only = self.configuration.servers() == settings.configuration().servers()
+            && self.configuration.refresh_interval_seconds()
+                == settings.configuration().refresh_interval_seconds()
             && (self.configuration.notifications() != settings.configuration().notifications()
                 || self.configuration.delivery() != settings.configuration().delivery());
         if let Some(alerts) = &mut self.alerts {

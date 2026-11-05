@@ -57,7 +57,11 @@ impl Worker {
                 if publish.send(WorkerUpdate { request_id, report }).is_err() {
                     break;
                 }
-                if let Ok(request) = requests.recv_timeout(next_refresh_delay(completed, now())) {
+                if let Ok(request) = requests.recv_timeout(next_refresh_delay(
+                    completed,
+                    now(),
+                    std::time::Duration::from_secs(configuration.refresh_interval_seconds()),
+                )) {
                     apply(request, &mut configuration, &mut request_id);
                 }
             }

@@ -244,19 +244,31 @@ fn cancellation_before_a_batch_and_stop_do_not_issue_job_requests() {
 #[test]
 fn scheduling_is_relative_to_completion_and_saturates_safely() {
     assert_eq!(
-        next_refresh_delay(Duration::from_secs(60), Duration::from_secs(60)),
+        next_refresh_delay(
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+            Duration::from_secs(15)
+        ),
         Duration::from_secs(15)
     );
     assert_eq!(
-        next_refresh_delay(Duration::from_secs(60), Duration::from_secs(65)),
+        next_refresh_delay(
+            Duration::from_secs(60),
+            Duration::from_secs(65),
+            Duration::from_secs(15)
+        ),
         Duration::from_secs(10)
     );
     assert_eq!(
-        next_refresh_delay(Duration::from_secs(60), Duration::from_secs(99)),
+        next_refresh_delay(
+            Duration::from_secs(60),
+            Duration::from_secs(99),
+            Duration::from_secs(15)
+        ),
         Duration::ZERO
     );
     assert_eq!(
-        next_refresh_delay(Duration::MAX, Duration::MAX),
+        next_refresh_delay(Duration::MAX, Duration::MAX, Duration::from_secs(15)),
         Duration::ZERO
     );
 }
@@ -424,5 +436,33 @@ fn real_worker_timer_waits_fifteen_seconds_after_completion() {
     assert_eq!((first.request_id, second.request_id), (0, 0));
     assert!(second.report.started_at >= first.report.completed_at + Duration::from_secs(15));
     assert_eq!(second.report.tray.result, BuildResult::Unstable);
+    worker.shutdown().unwrap();
+}
+
+#[test]
+fn changed_interval_wakes_idle_worker_and_repeats_after_new_completion_delay() {
+    let source = Script::new(
+        vec![
+            Ok(snapshot("first", "blue")),
+            Ok(snapshot("second", "blue")),
+            Ok(snapshot("third", "yellow")),
+        ],
+        Arc::new(AtomicU64::new(0)),
+    );
+    let mut configuration = config(&["job/a/"]);
+    configuration
+        .set_refresh_interval_seconds(1_000_000)
+        .unwrap();
+    let (mut worker, events) = Worker::spawn(configuration.clone(), Box::new(source));
+    let first = events.recv_timeout(Duration::from_secs(3)).unwrap();
+    configuration.set_refresh_interval_seconds(1).unwrap();
+    let id = worker.refresh(configuration).unwrap();
+    let second = events.recv_timeout(Duration::from_secs(3)).unwrap();
+    let third = events.recv_timeout(Duration::from_secs(4)).unwrap();
+    assert_eq!(first.request_id, 0);
+    assert_eq!((second.request_id, third.request_id), (id, id));
+    assert!(second.report.started_at - first.report.completed_at < Duration::from_secs(3));
+    assert!(third.report.started_at >= second.report.completed_at + Duration::from_secs(1));
+    assert_eq!(third.report.tray.result, BuildResult::Unstable);
     worker.shutdown().unwrap();
 }

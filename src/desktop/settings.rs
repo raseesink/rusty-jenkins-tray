@@ -9,6 +9,7 @@ use std::{
 };
 mod notification_preferences;
 mod picker;
+mod refresh_preferences;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsError {
@@ -28,6 +29,9 @@ impl std::fmt::Display for SettingsError {
             }
             Self::Configuration(ConfigError::DuplicateServer) => {
                 "That server is already configured."
+            }
+            Self::Configuration(ConfigError::InvalidRefreshInterval) => {
+                "Enter a whole number of seconds from 1 to 1000000."
             }
             Self::Configuration(_) => {
                 "Unable to save settings. Check the settings file and try again."
@@ -58,6 +62,8 @@ pub struct ControllerSettings {
     removing: bool,
     pub error: Option<SettingsError>,
     pub notification_error: Option<ConfigError>,
+    pub refresh_interval: String,
+    pub refresh_error: Option<ConfigError>,
     discovery: Option<(DiscoveryWorker, Receiver<DiscoveryUpdate>)>,
     expected_discovery: Option<(u64, String)>,
     jobs: Vec<DiscoveredJob>,
@@ -69,6 +75,8 @@ impl ControllerSettings {
     pub fn open(path: &Path) -> Result<Self, SettingsError> {
         ConfigStore::open(path)
             .map(|store| Self {
+                refresh_interval: store.config().refresh_interval_seconds().to_string(),
+                refresh_error: None,
                 authentication: Default::default(),
                 store,
                 original: None,
@@ -263,6 +271,7 @@ impl ControllerSettings {
         });
         self.authentication.show(ui);
         changed |= self.project_panel(ui);
+        changed |= self.refresh_preferences(ui);
         changed |= self.notification_preferences(ui);
         changed
     }

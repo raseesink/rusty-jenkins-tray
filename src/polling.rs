@@ -187,8 +187,6 @@ impl Poller {
     }
 }
 
-pub fn next_refresh_delay(completed: Duration, now: Duration) -> Duration {
-    completed
-        .saturating_add(REFRESH_INTERVAL)
-        .saturating_sub(now)
+pub fn next_refresh_delay(completed: Duration, now: Duration, interval: Duration) -> Duration {
+    completed.saturating_add(interval).saturating_sub(now)
 }

@@ -68,3 +68,7 @@ Missing data says Not available; a retained snapshot after a read error has a sa
 Inspected actual fixture-window captures: [light](screenshots/build-details-light.png), [dark](screenshots/build-details-dark.png). They use local fixture data only.
 
 Use **Stop monitoring** on a job card to save its deselection and immediately remove its row and tray contribution. This affects local monitoring only: Jenkins jobs, builds and credentials remain unchanged, and accepted build submissions finish. Re-select the job in Settings to monitor it again; recent activity remains available. Save failures keep the card and display an error for retry. If the subsequent refresh fails, the saved removal remains effective with a worker error. The [monitor preview](screenshots/monitor-removal.png) shows the action in an actual fixture window.
+
+## Refresh interval
+
+Settings offers **Refresh interval (seconds)** and **Save refresh interval**. Choose a whole number from 1 to 1000000; the default is 15. The delay starts after each refresh finishes, so slow batches never overlap. A successful changed value saves before an immediate refresh, then controls later automatic waits. Invalid values or save failures keep the committed schedule and retain the draft for retry. An unchanged save does no write or refresh. See the [actual Settings preview](screenshots/refresh-interval.png).

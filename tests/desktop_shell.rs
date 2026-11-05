@@ -2295,3 +2295,55 @@ fn removal_invalidates_queued_alerts_without_sending_after_delayed_permission() 
     }
     assert_eq!(sends.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
+
+#[test]
+fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (desktop, monitor, _) = removal_desktop(&path);
+    let old = desktop.configuration.clone();
+    let saved_path = path.clone();
+    monitor.borrow_mut().verify_refresh = Some(Box::new(move |configuration| {
+        assert_eq!(configuration.refresh_interval_seconds(), 31);
+        assert_eq!(
+            configuration,
+            rusty_jenkins_tray::config::ConfigStore::open(&saved_path)
+                .unwrap()
+                .config()
+        );
+    }));
+    let mut h = Harness::builder()
+        .with_size([1100., 1800.])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Acknowledge project").click();
+    h.run();
+    h.get_by_label("Settings").click();
+    h.run();
+    h.state_mut().settings.as_mut().unwrap().refresh_interval = "0".into();
+    h.run();
+    h.get_by_label("Save refresh interval").click();
+    h.run();
+    assert_eq!(h.state().configuration, old);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    let settings = h.state_mut().settings.as_mut().unwrap();
+    // Publish simultaneous preferences as one saved configuration; an event change
+    // must not accidentally classify the new interval as notification-only.
+    settings
+        .set_notifications(rusty_jenkins_tray::notifications::NotificationSettings {
+            enabled: false,
+            ..Default::default()
+        })
+        .unwrap();
+    settings.refresh_interval = "31".into();
+    h.run();
+    h.get_by_label("Save refresh interval").click();
+    h.run();
+    assert_eq!(h.state().configuration.refresh_interval_seconds(), 31);
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(h.state().status().result, BuildResult::Successful);
+    assert_eq!(h.state().report.as_ref().unwrap().jobs.len(), 1);
+    assert!(h.state().activity.is_empty());
+    h.get_by_label("Save refresh interval").click();
+    h.run();
+    assert_eq!(monitor.borrow().refreshes, 1);
+}
