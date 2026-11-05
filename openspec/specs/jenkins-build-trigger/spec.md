@@ -7,7 +7,7 @@ Allow users to submit builds for selected Jenkins jobs from the monitor using ex
 ## Requirements
 
 ### Requirement: Submit a bounded authenticated build request
-The client SHALL POST to the validated selected job directory's build endpoint with delay=0sec, preserving controller context and encoded job paths. It SHALL use saved username/API-token credentials or genuine anonymous access, verify TLS and refuse redirects. Credential-store failure SHALL prevent submission. Each explicit activation SHALL send at most one POST with automatic transport retries disabled. HTTP 201/202 SHALL mean accepted; other statuses SHALL remain explicit failures. A POST transport failure SHALL report an uncertain outcome rather than claiming no build was queued.
+The client SHALL POST to the validated selected job directory's build endpoint with delay=0sec, preserving controller context and encoded job paths. It SHALL use saved username/API-token credentials or genuine anonymous access, verify TLS and refuse redirects. Credential-store failure for controller credentials or job options SHALL prevent submission. Saved job token and cause SHALL be included as application/x-www-form-urlencoded POST fields, preserving Unicode and reserved characters, and SHALL NOT enter the request URL or error messages. Absent options SHALL retain existing request behavior. A job token SHALL NOT be treated as an API-token CSRF exemption; anonymous requests SHALL still prepare a crumb/session. Each explicit activation SHALL send at most one POST with automatic transport retries disabled. HTTP 201/202 SHALL mean accepted; other statuses SHALL remain explicit failures. A POST transport failure SHALL report an uncertain outcome rather than claiming no build was queued.
 
 #### Scenario: Submit with API token
 - **WHEN** the user runs a selected job with saved controller credentials
@@ -20,6 +20,14 @@ The client SHALL POST to the validated selected job directory's build endpoint w
 #### Scenario: Foreign endpoint
 - **WHEN** a requested job points outside the configured origin or context or contains credentials/query/fragment
 - **THEN** it is rejected before any crumb or build request
+
+#### Scenario: Job token and cause
+- **WHEN** a selected encoded job has saved token/cause options
+- **THEN** exactly one POST includes those encoded form fields for that captured job and retains the existing authentication and anonymous crumb rules
+
+#### Scenario: Options vault unavailable
+- **WHEN** loading saved job options fails or their payload is corrupt
+- **THEN** no crumb/build request is issued and the failure does not fall back to token-free submission
 
 ### Requirement: Support anonymous CSRF sessions
 Anonymous submission SHALL first request a crumb from the controller context, retain its transient session cookie and send both cookie and crumb header on the POST. A 404 crumb endpoint SHALL permit a single crumb-free POST for controllers without a crumb issuer. Other preparation failures SHALL prevent POST. Crumb responses SHALL be bounded to 64 KiB and invalid JSON, empty/invalid crumb headers and attempts to replace authentication, routing, cookie or framing headers SHALL be rejected. API-token submission SHALL use Jenkins' documented CSRF exemption without requiring crumb access. Errors SHALL NOT include secrets, cookies, response bodies or raw URLs.

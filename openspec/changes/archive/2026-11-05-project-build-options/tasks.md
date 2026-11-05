@@ -13,4 +13,4 @@
 
 - [x] 3.1 Pass formatting, strict Clippy, all tests, native vault/macOS desktop smoke and 100% production line/function/region coverage without exclusions.
 - [x] 3.2 Review identity, secret handling, CSRF and lifecycle behavior; fix findings with regressions and commit evidence.
-- [ ] 3.3 Verify scenarios, sync/archive specs, commit and reassess remaining parity.
+- [x] 3.3 Verify scenarios, sync/archive specs, commit and reassess remaining parity.
