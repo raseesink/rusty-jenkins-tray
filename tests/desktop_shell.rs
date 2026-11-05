@@ -1674,3 +1674,24 @@ fn build_submission_keeps_quit_responsive_and_settings_do_not_retarget_results()
         Err(BuildError::Stopped)
     );
 }
+
+#[test]
+fn run_build_supports_keyboard_activation() {
+    let (mut h, _, started, release) = build_harness(Ok(()));
+    h.get_by_label("Run build").focus();
+    h.run();
+    assert!(h.get_by_label("Run build").is_focused());
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    release.send(()).unwrap();
+    h.state_mut().builds.as_mut().unwrap().join();
+}

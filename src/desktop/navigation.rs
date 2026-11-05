@@ -41,20 +41,8 @@ impl Destinations {
 /// Validated configured project identity, shared by navigation and build actions.
 pub fn project_url(key: &JobKey) -> Option<String> {
     let resource = &key.relative_url;
-    if resource.is_empty()
-        || resource.starts_with('/')
-        || resource.contains([':', '?', '#', '\\'])
-        || resource.chars().any(char::is_control)
-    {
+    if !jenkins::valid_job_reference(resource) {
         return None;
-    }
-    // Inspect encoded separators for traversal without changing the emitted path.
-    let separators = resource.to_ascii_lowercase().replace("%2f", "/");
-    for segment in separators.split('/') {
-        let dots = segment.replace("%2e", ".");
-        if matches!(dots.as_str(), "." | "..") || dots.contains("%5c") {
-            return None;
-        }
     }
     let mut project = jenkins::directory_url(&key.controller).ok()?;
     let suffix = if resource.ends_with('/') { "" } else { "/" };

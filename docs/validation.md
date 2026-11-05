@@ -126,3 +126,11 @@
 - Destination tests cover controller contexts, encoded branches, unsafe references, missing/stale builds, untrusted payload URLs and status-based defaults. Widget tests capture real OpenUrl output for buttons and double-click, including no navigation on single-click/invalid destinations, missing-build disablement and acknowledgement independence.
 - Formatting, strict all-target/all-feature Clippy, full tests and clean shipping-source coverage pass: 4375/4375 regions, 312/312 functions and 2942/2942 lines (100% each), with no exclusions. Both real macOS native window/tray smoke tests pass. Branch coverage is not measured.
 - eframe links enables the framework's platform browser integration. External browser launch/page load and Windows runtime were not verified locally. See `docs/reviews/job-browser-actions.md`.
+
+## Authenticated build triggering
+
+- TDD red: HTTP tests failed for the missing build API; background model tests failed for the missing builds module; widget/session tests failed for the missing desktop service and action. Review tests reproduced accepted direct-API unsafe paths and proxy-routing crumb headers before their fixes.
+- Loopback fixtures verify exact encoded POST paths and Basic tokens, 201/202 acceptance, explicit HTTP failure, refused redirects, anonymous crumb/cookie sessions, crumb 404, malformed/oversized/truncated preparation, invalid/reserved headers, lost responses and actual POST timeout without automatic replay. Injected vault tests verify current credential replacement, genuine absence and storage failure preventing anonymous fallback.
+- Widgets/session tests verify accessible activation and Enter, one in-flight request, identity-scoped progress/results, acceptance-triggered refresh, unchanged targets on selection changes and responsive cooperative Quit. Native startup injects build services; smoke stays isolated from credential/build access.
+- Formatting, strict all-target/all-feature Clippy, full tests and clean production coverage pass: 4723/4723 regions, 336/336 functions and 3166/3166 lines (100% each), without exclusions. Both real macOS native smoke tests pass. Branch coverage is not measured.
+- External Jenkins, Windows runtime and actual project-token/parameterized submission remain unverified or outstanding; see `docs/reviews/authenticated-build-trigger.md`.

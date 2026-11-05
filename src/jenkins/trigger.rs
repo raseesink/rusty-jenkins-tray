@@ -3,6 +3,7 @@ use super::{JenkinsClient, ReadError};
 use reqwest::header::{HeaderName, HeaderValue};
 use serde::Deserialize;
 use std::io::Read;
+use zeroize::Zeroizing;
 
 const MAX_CRUMB: u64 = 64 * 1024;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,13 +17,17 @@ pub enum TriggerError {
 #[serde(rename_all = "camelCase")]
 struct Crumb {
     crumb_request_field: String,
-    crumb: String,
+    crumb: Zeroizing<String>,
 }
 impl JenkinsClient {
     pub fn trigger_build(&self, resource: &str) -> Result<(), TriggerError> {
         let mut url = self
             .resource_url(resource)
             .map_err(TriggerError::Preparation)?;
+        // resource_url already proves the normalized base-path prefix.
+        if !super::valid_job_reference(&url.path()[self.base.path().len()..]) {
+            return Err(TriggerError::Preparation(ReadError::InvalidUrl));
+        }
         url.set_path(&format!("{}build", url.path()));
         url.set_query(Some("delay=0sec"));
         let mut request = self.http.post(url);
@@ -55,7 +60,7 @@ impl JenkinsClient {
                 response.status().as_u16(),
             )));
         }
-        let mut body = Vec::new();
+        let mut body = Zeroizing::new(Vec::new());
         response
             .take(MAX_CRUMB + 1)
             .read_to_end(&mut body)
@@ -79,7 +84,12 @@ impl JenkinsClient {
                 | "upgrade"
                 | "te"
                 | "trailer"
-        ) || crumb.crumb.is_empty()
+                | "forwarded"
+                | "proxy-connection"
+                | "x-original-url"
+                | "x-rewrite-url"
+        ) || name.as_str().starts_with("x-forwarded-")
+            || crumb.crumb.trim().is_empty()
         {
             return Err(TriggerError::InvalidCrumb);
         }

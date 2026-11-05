@@ -249,3 +249,78 @@ fn crumb_exact_bound_and_truncated_body_are_distinguished() {
     );
     assert!(started.elapsed() < Duration::from_secs(2));
 }
+
+#[test]
+fn direct_build_api_rejects_encoded_traversal_and_controller_root() {
+    let s = Server::new(vec![]);
+    for path in [
+        "",
+        "job/%2e%2e%2f..%2foutside/",
+        "job/folder%5c..%5coutside/",
+    ] {
+        assert_eq!(
+            s.client(true).trigger_build(&format!("{}{path}", s.base)),
+            Err(TriggerError::Preparation(ReadError::InvalidUrl))
+        );
+    }
+    assert!(s.requests().is_empty());
+}
+#[test]
+fn crumb_cannot_override_proxy_routing_or_use_a_blank_value() {
+    for (field, value) in [
+        ("Forwarded", "host=evil.example"),
+        ("X-Forwarded-Host", "evil.example"),
+        ("X-Original-URL", "/outside"),
+        ("X-Rewrite-URL", "/outside"),
+        ("Proxy-Connection", "keep-alive"),
+        ("Jenkins-Crumb", "   "),
+    ] {
+        let s = Server::new(vec![response(200, "", &crumb(field, value))]);
+        assert_eq!(
+            s.client(false)
+                .trigger_build(&format!("{}job/api/", s.base)),
+            Err(TriggerError::InvalidCrumb)
+        );
+        assert_eq!(s.requests().len(), 1);
+    }
+}
+#[test]
+fn delayed_post_times_out_as_uncertain_without_replay() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        thread::sleep(Duration::from_millis(150));
+        let _ = stream.write_all(response(201, "", "").as_bytes());
+        listener.set_nonblocking(true).unwrap();
+        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+        String::from_utf8(request).unwrap()
+    });
+    let client = JenkinsClient::new(
+        &base,
+        Some(("user".into(), "token".into())),
+        Duration::from_millis(30),
+    )
+    .unwrap();
+    let started = Instant::now();
+    assert_eq!(
+        client.trigger_build(&format!("{base}job/api/")),
+        Err(TriggerError::Uncertain)
+    );
+    assert!(started.elapsed() < Duration::from_millis(140));
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .starts_with("POST /jenkins/job/api/build?delay=0sec")
+    );
+}

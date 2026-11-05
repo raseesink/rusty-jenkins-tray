@@ -210,3 +210,23 @@ fn transport_error(_: reqwest::Error) -> ReadError {
 fn body_error(_: std::io::Error) -> ReadError {
     ReadError::Transport
 }
+
+/// Inspect separators without decoding the emitted Jenkins branch path.
+pub(crate) fn valid_job_reference(resource: &str) -> bool {
+    if resource.is_empty()
+        || resource.starts_with('/')
+        || resource.contains([':', '?', '#', '\\'])
+        || resource.chars().any(char::is_control)
+    {
+        return false;
+    }
+    // Inspect encoded separators for traversal without changing the emitted path.
+    let separators = resource.to_ascii_lowercase().replace("%2f", "/");
+    for segment in separators.split('/') {
+        let dots = segment.replace("%2e", ".");
+        if matches!(dots.as_str(), "." | "..") || dots.contains("%5c") {
+            return false;
+        }
+    }
+    true
+}
