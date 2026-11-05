@@ -18,6 +18,7 @@ struct MonitorState {
     joins: usize,
     finished: bool,
     fail: bool,
+    refresh_fail: bool,
 }
 struct Monitor(Rc<RefCell<MonitorState>>);
 impl Monitoring for Monitor {
@@ -31,7 +32,7 @@ impl Monitoring for Monitor {
     }
     fn refresh(&mut self, _: &Configuration) -> Result<u64, WorkerError> {
         let mut s = self.0.borrow_mut();
-        if s.fail {
+        if s.fail || s.refresh_fail {
             Err(WorkerError::Closed)
         } else {
             s.refreshes += 1;
@@ -522,4 +523,70 @@ fn first_settings_save_before_any_report_requests_monitoring() {
             .servers()
             .contains_key("https://new.example/")
     );
+}
+
+#[test]
+fn settings_page_shows_monitor_failure_without_misreporting_a_durable_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    desktop.settings_open = true;
+    let editor = desktop.settings.as_mut().unwrap();
+    editor.name = "Durable CI".into();
+    editor.url = "https://ci.example/".into();
+    monitor.borrow_mut().fail = true;
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Save server").click();
+    harness.run();
+    assert_eq!(
+        rusty_jenkins_tray::config::ConfigStore::open(&path)
+            .unwrap()
+            .config(),
+        &harness.state().configuration
+    );
+    assert!(harness.state().settings.as_ref().unwrap().error.is_none());
+    assert!(
+        harness
+            .query_by_label(
+                "Monitoring stopped unexpectedly. Restart the application to reconnect."
+            )
+            .is_some()
+    );
+    harness
+        .state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    harness.run();
+    assert!(harness.query_by_label("Stopping monitoring…").is_some());
+}
+
+#[test]
+fn queued_old_report_cannot_restore_removed_jobs_after_refresh_submission_fails() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|configuration| {
+            *configuration = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    let ctx = egui::Context::default();
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    let editor = desktop.settings.as_mut().unwrap();
+    editor.select("https://ci.example/");
+    editor.request_remove();
+    editor.confirm_remove().unwrap();
+    monitor.borrow_mut().refresh_fail = true;
+    desktop.settings_changed(&ctx);
+    assert!(desktop.report.as_ref().unwrap().jobs.is_empty());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 125);
+    assert!(desktop.report.as_ref().unwrap().jobs.is_empty());
+    assert_eq!(desktop.status().result, BuildResult::Indeterminate);
 }

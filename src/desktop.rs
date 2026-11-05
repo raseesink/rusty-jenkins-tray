@@ -175,7 +175,7 @@ impl Desktop {
                 self.closed = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-        } else {
+        } else if !self.worker_failed {
             match self.monitor.updates() {
                 Ok(updates) => {
                     for update in updates {
@@ -225,6 +225,14 @@ impl Desktop {
         }
         self.action(Action::Refresh, ctx);
     }
+    fn show_monitoring_state(&self, ui: &mut egui::Ui) {
+        if let Some(error) = self.error {
+            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+        }
+        if self.quitting {
+            ui.label("Stopping monitoring…");
+        }
+    }
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.dark {
@@ -241,6 +249,7 @@ impl Desktop {
                     if ui.button("Back to monitor").clicked() {
                         self.settings_open = false;
                     }
+                    self.show_monitoring_state(ui);
                     if let Some(settings) = &mut self.settings {
                         changed = settings.show(ui);
                     }
@@ -266,8 +275,7 @@ impl Desktop {
                     if ui.button(label).clicked() {actions.push(action);}
                 }
             });
-            if let Some(error)=self.error {ui.colored_label(Color32::from_rgb(220,60,60),error.to_string());}
-            if self.quitting {ui.label("Stopping monitoring…");}
+            self.show_monitoring_state(ui);
             ui.separator();
             ui.horizontal(|ui| {
                 let label=ui.label("Search jobs");
