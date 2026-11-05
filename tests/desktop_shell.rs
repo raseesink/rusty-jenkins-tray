@@ -314,6 +314,12 @@ fn native_close_requests_hide_with_tray_and_quit_without_it() {
         if tray_failed {
             desktop.action(Action::Refresh, &ctx);
             assert_eq!(monitor.borrow().refreshes, 0);
+        } else {
+            tray.borrow_mut().actions.push(Action::Open);
+            let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| desktop.tick(ctx, 250));
+            output.textures_delta.clear();
+            assert!(desktop.visible);
+            assert_eq!(monitor.borrow().stops, 0);
         }
     }
 }
@@ -363,4 +369,50 @@ fn error_stale_waiting_and_optional_details_render_as_readable_text() {
         assert!(!text.is_empty());
         assert!(!text.contains("secret"));
     }
+}
+
+#[test]
+fn stopped_monitor_cannot_leave_a_healthy_or_animated_tray() {
+    for (color, expected) in [
+        ("blue_anime", BuildResult::Indeterminate),
+        ("yellow_anime", BuildResult::Unstable),
+        ("red_anime", BuildResult::Failed),
+    ] {
+        let (mut desktop, monitor, tray) = setup(config());
+        let ctx = egui::Context::default();
+        let mut report = update(0);
+        report
+            .report
+            .jobs
+            .values_mut()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .color = color.into();
+        let raw = report.report.clone();
+        monitor.borrow_mut().updates = vec![report];
+        desktop.tick(&ctx, 0);
+        desktop.action(Action::Hide, &ctx);
+        monitor.borrow_mut().fail = true;
+        desktop.tick(&ctx, 125);
+        let expected = BuildStatus {
+            result: expected,
+            building: false,
+            stuck: false,
+        };
+        assert_eq!(desktop.status(), expected);
+        assert_eq!(tray.borrow().frames.last().unwrap().0, expected);
+        assert_eq!(desktop.report, Some(raw));
+        assert_eq!(desktop.error, Some(DesktopError::Worker));
+        // A later tray failure must not erase knowledge that monitoring stopped.
+        tray.borrow_mut().fail = true;
+        desktop.error = Some(DesktopError::Tray);
+        assert_eq!(desktop.status(), expected);
+    }
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    monitor.borrow_mut().fail = true;
+    desktop.tick(&egui::Context::default(), 0);
+    assert_eq!(desktop.status().result, BuildResult::Indeterminate);
 }

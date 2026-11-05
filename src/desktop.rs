@@ -79,6 +79,7 @@ pub struct Desktop {
     policy: NotificationState,
     expected: u64,
     quitting: bool,
+    worker_failed: bool,
     tray_available: bool,
     last_frame: Option<(BuildStatus, u64)>,
 }
@@ -101,12 +102,26 @@ impl Desktop {
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
+            worker_failed: false,
             tray_available: true,
             last_frame: None,
         }
     }
     pub fn status(&self) -> BuildStatus {
-        self.policy.tray()
+        let status = self.policy.tray();
+        if self.worker_failed {
+            BuildStatus {
+                result: status.result.max(BuildResult::Indeterminate),
+                building: false,
+                stuck: false,
+            }
+        } else {
+            status
+        }
+    }
+    fn monitoring_failed(&mut self) {
+        self.worker_failed = true;
+        self.error = Some(DesktopError::Worker);
     }
     pub fn action(&mut self, action: Action, ctx: &egui::Context) {
         if self.quitting {
@@ -126,7 +141,7 @@ impl Desktop {
             }
             Action::Refresh => match self.monitor.refresh(&self.configuration) {
                 Ok(id) => self.expected = id,
-                Err(_) => self.error = Some(DesktopError::Worker),
+                Err(_) => self.monitoring_failed(),
             },
             Action::Cancel => self.monitor.cancel(),
             Action::Quit => {
@@ -150,7 +165,7 @@ impl Desktop {
         if self.quitting {
             if !self.closed && self.monitor.is_finished() {
                 if self.monitor.join().is_err() {
-                    self.error = Some(DesktopError::Worker);
+                    self.monitoring_failed();
                 }
                 self.closed = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -166,7 +181,7 @@ impl Desktop {
                         }
                     }
                 }
-                Err(_) => self.error = Some(DesktopError::Worker),
+                Err(_) => self.monitoring_failed(),
             }
         }
         let status = self.status();
