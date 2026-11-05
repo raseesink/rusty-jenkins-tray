@@ -12,4 +12,4 @@
 
 - [x] 3.1 Pass formatting, strict Clippy, full tests, existing macOS native smoke and 100% production line/function/region coverage without exclusions.
 - [x] 3.2 Review target/redirect/CSRF/feedback/lifecycle behavior, fix findings with regression evidence and commit review.
-- [ ] 3.3 Verify requirements/scenarios, sync/archive specs, commit and reassess parity.
+- [x] 3.3 Verify requirements/scenarios, sync/archive specs, commit and reassess parity.
