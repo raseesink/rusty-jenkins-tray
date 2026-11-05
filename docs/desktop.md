@@ -54,3 +54,7 @@ Buttons support keyboard activation. Navigation preserves controller context and
 Use **Run build** on a monitored job to submit its standard Jenkins build action. Submission resolves current controller credentials on a background thread. Only one submission can be in progress; the interface stays responsive and Quit waits for it to finish. Accepted requests show **Build queued.** and refresh monitoring; this does not imply the build started or succeeded. Results remain attached to the original job/controller even if selection changes.
 
 A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads. Parameter forms, per-project build tokens/cause and queue cancellation are not implemented yet.
+
+## Desktop alerts
+
+Settings offers separate opt-in alert/sound preferences and Check/Allow/Test controls. Only Allow requests permission or registers the Windows identity; normal startup and polling never prompt. macOS native alerts require the signed development `.app`, while unbundled monitoring remains available. Alerts use existing activity filters/acknowledgements and continue while the window is hidden. See [delivery behavior and verification limits](notifications.md#native-desktop-alerts).

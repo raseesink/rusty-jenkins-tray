@@ -198,3 +198,59 @@ fn completed_delivery_results_are_discarded_after_configuration_invalidation() {
     assert_eq!(s.error, None);
     assert_eq!(s.permission, Permission::Unknown);
 }
+#[test]
+fn successful_delivery_does_not_hide_an_overflow_error_before_user_sees_it() {
+    let state = Arc::new(Mutex::new(State::default()));
+    let mut s = AlertService::spawn(Box::new(Backend {
+        state: state.clone(),
+        permission: Ok(Permission::Granted),
+        send: Ok(()),
+    }));
+    s.error = Some(AlertError::QueueFull);
+    s.submit(AlertMessage::test(false)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while state.lock().unwrap().sent.is_empty() {
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    s.check().unwrap();
+    // Check is an explicit acknowledgement/recheck and may clear the error.
+    settle(&mut s, |s| !s.management_pending());
+    assert_eq!(s.error, None);
+    s.error = Some(AlertError::QueueFull);
+    s.submit(AlertMessage::test(false)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while state.lock().unwrap().sent.len() < 2 {
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    // Join ensures the delivery result is published before polling.
+    s.join().unwrap();
+    s.poll();
+    assert_eq!(s.error, Some(AlertError::QueueFull));
+}
+#[test]
+fn slow_ui_survives_many_completed_results_and_receives_overflow_feedback() {
+    let state = Arc::new(Mutex::new(State::default()));
+    let mut service = AlertService::spawn(Box::new(Backend {
+        state: state.clone(),
+        permission: Ok(Permission::Granted),
+        send: Ok(()),
+    }));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    for _ in 0..128 {
+        while let Err(error) = service.submit(AlertMessage::test(false)) {
+            assert_eq!(error, AlertError::QueueFull);
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
+        }
+    }
+    while state.lock().unwrap().sent.len() < 128 {
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    service.join().unwrap();
+    service.poll();
+    assert_eq!(service.error, Some(AlertError::QueueFull));
+    assert!(service.is_finished());
+}

@@ -38,12 +38,19 @@ impl AlertMessage {
 }
 fn plain(text: &str, limit: usize) -> String {
     text.chars()
-        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '\u{fffe}' | '\u{ffff}') {
+                ' '
+            } else {
+                ch
+            }
+        })
         .take(limit)
         .collect()
 }
 pub fn escape_xml(text: &str) -> String {
-    text.replace('&', "&amp;")
+    plain(text, usize::MAX)
+        .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
@@ -85,7 +92,7 @@ impl std::fmt::Display for AlertError {
         Self::Native=>"Desktop alerts are unavailable. Check system notification settings; on macOS run the signed .app bundle.",
         Self::Timeout=>"Notification operation timed out. An OS permission prompt may still be open; check permission again.",
         Self::Permission=>"Desktop alerts need OS permission. Use Allow notifications in Settings and check system notification settings.",
-        Self::QueueFull=>"Too many pending desktop alerts. Some alerts were skipped; recent activity is still available.",
+        Self::QueueFull=>"Some desktop alerts or status updates were skipped. Check recent activity.",
         Self::Busy=>"A notification permission operation is already in progress.",
         Self::Closed | Self::Worker=>"Desktop alert delivery stopped. Restart the application to reconnect.",
     })

@@ -29,6 +29,10 @@ The store reads legacy version-one files with default event filters and writes v
   "notifications": {
     "enabled": true,
     "muted": ["started"]
+  },
+  "delivery": {
+    "enabled": false,
+    "sound": false
   }
 }
 ```
@@ -40,3 +44,5 @@ The store creates missing parent directories and uses atomicwrites to sync a tem
 Own one writable store per path. Cross-process locking and multiple-application-instance policy belong to the desktop lifecycle cycle. Tests exercise actual local files; Windows CI is configured but has not run.
 
 Notification event IDs are `started`, `successful`, `regressed`, `fixed`, `improved`, `still_failing`, `still_unstable` and `aborted`. Version two requires the notification object and both fields; unknown kinds/fields and wrong types are rejected. Version one permits only its original fields, loads with recording enabled/no muted kinds, and is left unchanged on open. The next successful mutation writes version two atomically. Older binaries reject version-two documents; keep an older-format copy when planning a downgrade. Activity entries and acknowledgements remain session-only.
+
+The independent version-two `delivery` section controls desktop alerts and default notification sound. It is optional when reading old version-two files and defaults to false/false; once present both boolean fields are required and unknown fields are rejected. Version one also defaults delivery off. Successful edits write the explicit section without changing the version. Alert/sound choices persist but OS authorization remains managed by the operating system, not the JSON file. Binaries from before native-alert support reject the new section; remove it from a backup copy before downgrading.

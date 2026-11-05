@@ -11,6 +11,6 @@
 
 ## 3. Review and completion
 
-- [ ] 3.1 Document behavior/limits, pass formatting, clippy, full tests and 100% production line/function/region coverage with real macOS smoke.
-- [ ] 3.2 Review privacy, asynchronous lifecycle and platform identity; fix findings with regressions and commit review evidence.
+- [x] 3.1 Document behavior/limits, pass formatting, clippy, full tests and 100% production line/function/region coverage with real macOS smoke.
+- [x] 3.2 Review privacy, asynchronous lifecycle and platform identity; fix findings with regressions and commit review evidence.
 - [ ] 3.3 Verify requirements, sync/archive specs, commit and reassess the next cycle.

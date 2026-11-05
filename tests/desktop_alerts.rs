@@ -147,3 +147,15 @@ fn windows_toast_escapes_content_and_sets_explicit_audio() {
         assert_eq!(xml.contains("Notification.Default"), sound);
     }
 }
+#[test]
+fn toast_payload_replaces_xml_forbidden_unicode_and_control_characters() {
+    use rusty_jenkins_tray::alerts::toast_xml;
+    let xml = toast_xml(&AlertMessage {
+        title: "Build\0\u{fffe}".into(),
+        body: "API\u{ffff}\t🔧".into(),
+        sound: false,
+    });
+    assert!(xml.contains("Build  "));
+    assert!(xml.contains("API  🔧"));
+    assert!(!xml.contains(['\0', '\u{fffe}', '\u{ffff}', '\t']));
+}

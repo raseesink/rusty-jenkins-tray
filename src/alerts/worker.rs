@@ -1,9 +1,10 @@
 use super::{AlertBackend, AlertError, AlertMessage, Permission};
 use std::{
+    collections::VecDeque,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError},
+        mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread::{self, JoinHandle},
 };
@@ -23,13 +24,33 @@ struct Update {
     management: bool,
 }
 #[derive(Default)]
+struct Mailbox {
+    updates: VecDeque<Update>,
+    overflow: bool,
+}
+impl Mailbox {
+    fn push(&mut self, update: Update) {
+        if self.updates.len() == QUEUE_CAPACITY {
+            // At most one management command is outstanding; keep its result.
+            let index = self
+                .updates
+                .iter()
+                .position(|u| !u.management)
+                .expect("bounded results contain delivery updates");
+            self.updates.remove(index);
+            self.overflow = true;
+        }
+        self.updates.push_back(update);
+    }
+}
+#[derive(Default)]
 struct Control {
     epoch: AtomicU64,
     stop: AtomicBool,
+    results: Mutex<Mailbox>,
 }
 pub struct AlertService {
     commands: SyncSender<Option<Request>>,
-    updates: Receiver<Update>,
     control: Arc<Control>,
     thread: Option<JoinHandle<()>>,
     pub permission: Permission,
@@ -39,13 +60,11 @@ pub struct AlertService {
 impl AlertService {
     pub fn spawn(backend: Box<dyn AlertBackend>) -> Self {
         let (commands, requests) = mpsc::sync_channel(QUEUE_CAPACITY);
-        let (publish, updates) = mpsc::channel();
         let control = Arc::new(Control::default());
         let worker_control = control.clone();
-        let handle = thread::spawn(move || work(backend, requests, publish, worker_control));
+        let handle = thread::spawn(move || work(backend, requests, worker_control));
         Self {
             commands,
-            updates,
             control,
             thread: Some(handle),
             permission: Permission::Unknown,
@@ -93,30 +112,30 @@ impl AlertService {
         self.control.epoch.fetch_add(1, Ordering::AcqRel);
     }
     pub fn poll(&mut self) {
-        loop {
-            match self.updates.try_recv() {
-                Ok(update) => {
-                    if update
-                        .epoch
-                        .is_some_and(|epoch| epoch != self.control.epoch.load(Ordering::Acquire))
-                    {
-                        continue;
-                    }
-                    if update.management {
-                        self.management_pending = false;
-                    }
-                    self.permission = update.permission.unwrap_or(Permission::Unknown);
-                    self.error = update.error;
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.management_pending = false;
-                    if !self.control.stop.load(Ordering::Acquire) {
-                        self.error = Some(AlertError::Worker);
-                    }
-                    break;
-                }
+        let mailbox =
+            std::mem::take(&mut *self.control.results.lock().expect("alert result mailbox"));
+        for update in mailbox.updates {
+            if update
+                .epoch
+                .is_some_and(|epoch| epoch != self.control.epoch.load(Ordering::Acquire))
+            {
+                continue;
             }
+            if update.management {
+                self.management_pending = false;
+            }
+            self.permission = update.permission.unwrap_or(Permission::Unknown);
+            // An unrelated successful send must not hide a skipped/failed alert.
+            if update.management || update.error.is_some() {
+                self.error = update.error;
+            }
+        }
+        if mailbox.overflow {
+            self.error = Some(AlertError::QueueFull);
+        }
+        if self.is_finished() && !self.control.stop.load(Ordering::Acquire) {
+            self.management_pending = false;
+            self.error = Some(AlertError::Worker);
         }
     }
     pub fn stop(&mut self) {
@@ -148,7 +167,6 @@ fn queue_error(error: TrySendError<Option<Request>>) -> AlertError {
 fn work(
     mut backend: Box<dyn AlertBackend>,
     requests: Receiver<Option<Request>>,
-    publish: Sender<Update>,
     control: Arc<Control>,
 ) {
     while let Ok(Some(request)) = requests.recv() {
@@ -181,16 +199,19 @@ fn work(
                 }
             }
         };
-        if publish
-            .send(Update {
+        control
+            .results
+            .lock()
+            .expect("alert result mailbox")
+            .push(Update {
                 epoch,
                 permission,
                 error: result.err(),
                 management,
-            })
-            .is_err()
-        {
-            break;
-        }
+            });
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/alert_worker.rs"]
+mod tests;
