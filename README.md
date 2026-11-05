@@ -2,7 +2,7 @@
 
 Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray), targeting macOS and Windows.
 
-A Rust desktop and native tray shell with [background polling](docs/polling.md), [Jenkins reads](docs/jenkins-client.md), [configuration](docs/configuration.md), [native credentials](docs/credentials.md) and [notification policy](docs/notifications.md). See [desktop runtime instructions](docs/desktop.md) and [the roadmap](docs/roadmap.md) for remaining settings, actions and delivery work.
+A Rust desktop and native tray shell with [background polling](docs/polling.md), [Jenkins reads](docs/jenkins-client.md), [configuration](docs/configuration.md), [native credentials](docs/credentials.md) and [notification policy](docs/notifications.md). See [desktop runtime instructions](docs/desktop.md) and [the roadmap](docs/roadmap.md) for remaining project selection, authentication controls, actions and delivery work.
 
 ```sh
 cargo run --locked
@@ -31,4 +31,4 @@ export PATH="$CARGO_HOME/bin:$PATH"
 
 Coverage has no project-source exclusions. Line, region, and function coverage are enforced; this is not a branch-coverage claim. CI runs the same checks on macOS and Windows; configured jobs are not evidence of successful remote execution.
 
-Each feature follows OpenSpec explore → propose → proposal commit → apply with failing tests first → implementation commit → review/fixes → sync/archive and review commit.
+Each feature follows OpenSpec explore → propose → proposal commit → apply with failing tests first → implementation commit → review/fixes → review commit → sync/archive → archive commit.

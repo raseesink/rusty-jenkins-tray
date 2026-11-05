@@ -7,7 +7,11 @@ cargo run --locked
 cargo run --locked -- --config /path/to/settings.json
 ```
 
-Without a configuration argument the app starts empty. A supplied file uses the existing versioned [configuration schema](configuration.md); loading it is read-only. Native credentials are resolved only by the background worker for selected controllers. Server/project editing and the standard OS settings location are still pending.
+Ordinary startup opens `RustyJenkinsTray/settings.json` beneath the OS configuration directory: `~/Library/Application Support` on macOS and roaming app data on Windows. `--config PATH` chooses a different file for both loading and saving. A missing file starts empty without writing until the first accepted settings edit. Malformed or unsupported files fail without replacement.
+
+Use Settings to add a server, edit its label/URL or remove it after confirmation. Draft changes do not affect monitoring until Save succeeds; Cancel restores the committed fields. Blank names, invalid/credential-bearing URLs and duplicate normalized endpoints are rejected. Existing relative project selections survive label/endpoint edits; removed/relocated rows leave the tray immediately, and accepted changes request a new polling revision. A failed worker refresh after a save does not undo the saved settings.
+
+Native credentials are resolved only by the background worker for selected controllers. Endpoint changes never transfer credentials, and removal currently retains any secure-store entry. Credential editing/cleanup and project discovery/selection UI remain pending; monitored choices can still be supplied through the existing versioned [configuration schema](configuration.md). The [settings preview](screenshots/controller-settings.png) shows the actual page rendered with fixture servers.
 
 The window groups jobs by controller, searches hierarchical names without case sensitivity, offers light/dark themes, and shows raw status, build number and stale errors. Build/project acknowledgement changes effective tray health without overwriting raw rows. Refresh supersedes the accepted worker revision; obsolete results cannot replace current state. Cancel remains cooperative and does not interrupt a blocking read.
 

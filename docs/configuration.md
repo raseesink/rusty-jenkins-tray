@@ -29,7 +29,7 @@ The version-one JSON format contains server/selection arrays, never password or 
 }
 ```
 
-Unknown fields and unsupported versions are rejected. Loaded controller and selection data passes through normal validation; malformed files are not silently overwritten. Native credential storage, legacy import and OS default configuration paths remain separate required work.
+Unknown fields and unsupported versions are rejected. Loaded controller and selection data passes through normal validation; malformed files are not silently overwritten. Native credential storage and the desktop default settings path/server editor are implemented; legacy import, credential lifecycle controls and project selection UI remain required work.
 
 The store creates missing parent directories and uses atomicwrites to sync a temporary file and replace the destination in the same directory. Readers see complete old or new JSON. Failed mutations never write; save failures retain old in-memory state. A filesystem error after replacement (for example a directory-sync error) can leave a complete new file on disk, so reopen the store to resolve uncertain disk state after a storage error.
 

@@ -416,3 +416,110 @@ fn stopped_monitor_cannot_leave_a_healthy_or_animated_tray() {
     desktop.tick(&egui::Context::default(), 0);
     assert_eq!(desktop.status().result, BuildResult::Indeterminate);
 }
+
+#[test]
+fn durable_settings_prune_removed_jobs_and_reject_obsolete_reports() {
+    use rusty_jenkins_tray::desktop::settings::ControllerSettings;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            c.add_server("https://other.example/", "Other")?;
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings_changed(&egui::Context::default());
+    desktop.settings = Some(ControllerSettings::open(&path).unwrap());
+    monitor.borrow_mut().updates = vec![update(0)];
+    let ctx = egui::Context::default();
+    desktop.tick(&ctx, 0);
+    desktop.settings_changed(&ctx);
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(desktop.report.as_ref().unwrap().jobs.len(), 1);
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Acknowledge project").click();
+    harness.run();
+    harness.get_by_label("Settings").click();
+    harness.run();
+    harness.get_by_label("Production CI").click();
+    harness.run();
+    harness.get_by_label("Cancel edit").click();
+    harness.run();
+    // Save a label edit; unaffected acknowledgements stay effective.
+    harness.state_mut().settings.as_mut().unwrap().name = "Renamed".into();
+    harness.get_by_label("Save server").click();
+    harness.run();
+    assert_eq!(harness.state().status().result, BuildResult::Successful);
+    assert_eq!(monitor.borrow().refreshes, 2);
+    harness.get_by_label("Remove server").click();
+    harness.run();
+    harness.get_by_label("Confirm removal").click();
+    harness.run();
+    assert!(harness.state().report.as_ref().unwrap().jobs.is_empty());
+    assert_eq!(harness.state().status().result, BuildResult::Unknown);
+    assert_eq!(monitor.borrow().refreshes, 3);
+    monitor.borrow_mut().updates = vec![update(2)];
+    harness.state_mut().tick(&ctx, 125);
+    assert!(harness.state().report.as_ref().unwrap().jobs.is_empty());
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
+    assert!(!harness.state().settings_open);
+    // A successful save remains durable even when its refresh cannot be queued.
+    harness
+        .state_mut()
+        .settings
+        .as_mut()
+        .unwrap()
+        .select("https://other.example/");
+    harness.state_mut().settings.as_mut().unwrap().name = "Durable".into();
+    harness
+        .state_mut()
+        .settings
+        .as_mut()
+        .unwrap()
+        .save()
+        .unwrap();
+    monitor.borrow_mut().fail = true;
+    harness.state_mut().settings_changed(&ctx);
+    assert_eq!(
+        harness.state().configuration.servers()["https://other.example/"].display_name,
+        "Durable"
+    );
+    assert_eq!(harness.state().error, Some(DesktopError::Worker));
+}
+
+#[test]
+fn first_settings_save_before_any_report_requests_monitoring() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    // An unavailable settings page remains escapable for controlled hosts.
+    desktop.settings_open = true;
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
+    harness.state_mut().settings = Some(
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(
+            &directory.path().join("settings.json"),
+        )
+        .unwrap(),
+    );
+    harness.get_by_label("Settings").click();
+    harness.run();
+    let editor = harness.state_mut().settings.as_mut().unwrap();
+    editor.name = "New CI".into();
+    editor.url = "https://new.example/".into();
+    harness.get_by_label("Save server").click();
+    harness.run();
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert!(harness.state().report.is_none());
+    assert!(
+        harness
+            .state()
+            .configuration
+            .servers()
+            .contains_key("https://new.example/")
+    );
+}

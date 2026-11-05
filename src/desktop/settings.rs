@@ -1,0 +1,218 @@
+//! Controller drafts publish only after the non-secret store commits.
+use crate::config::{ConfigError, ConfigStore, Configuration};
+use eframe::egui;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettingsError {
+    Location,
+    Name,
+    Configuration(ConfigError),
+}
+impl std::fmt::Display for SettingsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Location => "Unable to locate the settings folder. Supply --config PATH.",
+            Self::Name => "Enter a server name.",
+            Self::Configuration(ConfigError::InvalidUrl) => {
+                "Enter an HTTP(S) server URL without credentials, query or fragment."
+            }
+            Self::Configuration(ConfigError::DuplicateServer) => {
+                "That server is already configured."
+            }
+            Self::Configuration(_) => {
+                "Unable to save settings. Check the settings file and try again."
+            }
+        })
+    }
+}
+impl std::error::Error for SettingsError {}
+
+pub fn configuration_path(
+    explicit: Option<&Path>,
+    os_directory: Option<&Path>,
+) -> Result<PathBuf, SettingsError> {
+    match explicit {
+        Some(path) => Ok(path.to_owned()),
+        None => os_directory
+            .map(|base| base.join("RustyJenkinsTray/settings.json"))
+            .ok_or(SettingsError::Location),
+    }
+}
+
+pub struct ControllerSettings {
+    store: ConfigStore,
+    original: Option<String>,
+    pub name: String,
+    pub url: String,
+    removing: bool,
+    pub error: Option<SettingsError>,
+}
+impl ControllerSettings {
+    pub fn open(path: &Path) -> Result<Self, SettingsError> {
+        ConfigStore::open(path)
+            .map(|store| Self {
+                store,
+                original: None,
+                name: String::new(),
+                url: String::new(),
+                removing: false,
+                error: None,
+            })
+            .map_err(SettingsError::Configuration)
+    }
+    pub fn configuration(&self) -> &Configuration {
+        self.store.config()
+    }
+    pub fn new_server(&mut self) {
+        self.original = None;
+        self.name.clear();
+        self.url.clear();
+        self.removing = false;
+        self.error = None;
+    }
+    pub fn select(&mut self, controller: &str) -> bool {
+        let Some(settings) = self.store.config().servers().get(controller) else {
+            return false;
+        };
+        self.name = settings.display_name.clone();
+        self.url = controller.into();
+        self.original = Some(controller.into());
+        self.removing = false;
+        self.error = None;
+        true
+    }
+    pub fn cancel(&mut self) {
+        if let Some(controller) = self.original.clone() {
+            self.select(&controller);
+        } else {
+            self.new_server();
+        }
+    }
+    pub fn save(&mut self) -> Result<bool, SettingsError> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err(SettingsError::Name);
+        }
+        let url = self.url.trim();
+        let controller = self
+            .store
+            .update(|configuration| match &self.original {
+                Some(old) => configuration.edit_server(old, url, name),
+                None => configuration.add_server(url, name),
+            })
+            .map_err(SettingsError::Configuration)?;
+        self.select(&controller);
+        Ok(true)
+    }
+    pub fn request_remove(&mut self) {
+        self.removing = self.original.is_some();
+    }
+    pub fn cancel_remove(&mut self) {
+        self.removing = false;
+    }
+    pub fn confirm_remove(&mut self) -> Result<bool, SettingsError> {
+        let Some(controller) = self.original.clone().filter(|_| self.removing) else {
+            return Ok(false);
+        };
+        self.store
+            .update(|configuration| configuration.remove_server(&controller))
+            .map_err(SettingsError::Configuration)?;
+        self.new_server();
+        Ok(true)
+    }
+    /// Returns true only when this frame durably changes settings.
+    pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.heading("Servers");
+        ui.label("Choose a server to edit its connection and display name.");
+        ui.add_space(12.0);
+        ui.columns(2, |columns| {
+            let left = &mut columns[0];
+            if left.button("New server").clicked() {
+                self.new_server();
+            }
+            if self.configuration().servers().is_empty() {
+                left.label("No servers configured.");
+            }
+            let servers: Vec<_> = self
+                .configuration()
+                .servers()
+                .iter()
+                .map(|(url, server)| {
+                    (
+                        url.clone(),
+                        server.display_name.clone(),
+                        server.selected.len(),
+                    )
+                })
+                .collect();
+            egui::ScrollArea::vertical()
+                .id_salt("servers")
+                .show(left, |ui| {
+                    for (url, name, count) in servers {
+                        ui.group(|ui| {
+                            if ui
+                                .selectable_label(self.original.as_ref() == Some(&url), name)
+                                .clicked()
+                            {
+                                self.select(&url);
+                            }
+                            ui.label(egui::RichText::new(&url).small().weak());
+                            ui.label(format!("{count} monitored projects"));
+                        });
+                    }
+                });
+            let right = &mut columns[1];
+            right.heading(if self.original.is_some() {
+                "Edit server"
+            } else {
+                "Add server"
+            });
+            let label = right.label("Server name");
+            right
+                .text_edit_singleline(&mut self.name)
+                .labelled_by(label.id);
+            let label = right.label("Server URL");
+            right
+                .add(
+                    egui::TextEdit::singleline(&mut self.url).hint_text("https://jenkins.example/"),
+                )
+                .labelled_by(label.id);
+            if self.removing {
+                right.label("Remove this server and its monitored project choices?");
+                if right.button("Confirm removal").clicked() {
+                    match self.confirm_remove() {
+                        Ok(saved) => changed = saved,
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                if right.button("Keep server").clicked() {
+                    self.cancel_remove();
+                }
+            } else {
+                right.horizontal_wrapped(|ui| {
+                    if ui.button("Save server").clicked() {
+                        match self.save() {
+                            Ok(saved) => changed = saved,
+                            Err(error) => self.error = Some(error),
+                        }
+                    }
+                    if ui.button("Cancel edit").clicked() {
+                        self.cancel();
+                    }
+                    if ui
+                        .add_enabled(self.original.is_some(), egui::Button::new("Remove server"))
+                        .clicked()
+                    {
+                        self.request_remove();
+                    }
+                });
+            }
+            if let Some(error) = self.error {
+                right.colored_label(egui::Color32::from_rgb(220, 60, 60), error.to_string());
+            }
+        });
+        changed
+    }
+}

@@ -1,4 +1,5 @@
-use super::{Action, Desktop, DesktopError, Monitoring, Tray, load_configuration};
+use super::settings::{ControllerSettings, SettingsError, configuration_path};
+use super::{Action, Desktop, DesktopError, Monitoring, Tray};
 use crate::{
     BuildStatus,
     config::Configuration,
@@ -322,15 +323,29 @@ fn monitor_from_vault(
         Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
     ))
 }
-fn prepare(options: &LaunchOptions) -> Result<(Configuration, WorkerMonitor), DesktopError> {
+fn configuration_error(_: SettingsError) -> DesktopError {
+    DesktopError::Configuration
+}
+fn prepare(
+    options: &LaunchOptions,
+) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
+    prepare_with_directory(options, dirs::config_dir())
+}
+fn prepare_with_directory(
+    options: &LaunchOptions,
+    directory: Option<PathBuf>,
+) -> Result<(Configuration, WorkerMonitor, Option<ControllerSettings>), DesktopError> {
     if options.smoke {
         let configuration = fixture_configuration();
         let monitor = WorkerMonitor::spawn(configuration.clone(), Box::new(Fixture));
-        Ok((configuration, monitor))
+        Ok((configuration, monitor, None))
     } else {
-        let configuration = load_configuration(options.configuration.as_deref())?;
+        let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
+            .map_err(configuration_error)?;
+        let settings = ControllerSettings::open(&path).map_err(configuration_error)?;
+        let configuration = settings.configuration().clone();
         monitor_from_vault(configuration.clone(), CredentialVault::native())
-            .map(|monitor| (configuration, monitor))
+            .map(|monitor| (configuration, monitor, Some(settings)))
     }
 }
 
@@ -343,7 +358,7 @@ fn run_with(
     options: LaunchOptions,
     launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
 ) -> Result<(), DesktopError> {
-    let (configuration, monitor) = prepare(&options)?;
+    let (configuration, monitor, settings) = prepare(&options)?;
     let flags = Arc::new(AtomicU32::new(0));
     let app_flags = flags.clone();
     let native_options = eframe::NativeOptions {
@@ -357,8 +372,10 @@ fn run_with(
         native_options,
         Box::new(move |_| {
             NativeTray::create().map(|tray| {
+                let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(tray));
+                desktop.settings = settings;
                 Box::new(NativeApp {
-                    desktop: Desktop::new(configuration, Box::new(monitor), Box::new(tray)),
+                    desktop,
                     epoch: Instant::now(),
                     smoke: options.smoke,
                     phase: 0,

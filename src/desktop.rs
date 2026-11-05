@@ -11,6 +11,7 @@ use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{path::Path, time::Duration};
 
 mod native;
+pub mod settings;
 pub use native::{LaunchOptions, WorkerMonitor, run};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,6 +75,8 @@ pub struct Desktop {
     pub dark: bool,
     pub visible: bool,
     pub closed: bool,
+    pub settings: Option<settings::ControllerSettings>,
+    pub settings_open: bool,
     monitor: Box<dyn Monitoring>,
     tray: Box<dyn Tray>,
     policy: NotificationState,
@@ -99,6 +102,8 @@ impl Desktop {
             dark: false,
             visible: true,
             closed: false,
+            settings: None,
+            settings_open: false,
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
@@ -202,6 +207,24 @@ impl Desktop {
         }
         ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
     }
+    pub fn settings_changed(&mut self, ctx: &egui::Context) {
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        self.configuration = settings.configuration().clone();
+        if let Some(report) = &mut self.report {
+            report.jobs.retain(|key, _| {
+                self.configuration
+                    .servers()
+                    .get(&key.controller)
+                    .is_some_and(|server| server.selected.contains_key(&key.relative_url))
+            });
+            report.tray = crate::aggregate(report.jobs.values().map(|view| view.status()));
+            self.policy
+                .observe(report, &NotificationSettings::default());
+        }
+        self.action(Action::Refresh, ctx);
+    }
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         ctx.set_theme(if self.dark {
@@ -210,6 +233,23 @@ impl Desktop {
             egui::Theme::Light
         });
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+        if self.settings_open {
+            let mut changed = false;
+            egui::CentralPanel::default()
+                .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
+                .show(ui, |ui| {
+                    if ui.button("Back to monitor").clicked() {
+                        self.settings_open = false;
+                    }
+                    if let Some(settings) = &mut self.settings {
+                        changed = settings.show(ui);
+                    }
+                });
+            if changed {
+                self.settings_changed(&ctx);
+            }
+            return;
+        }
         let mut actions = Vec::new();
         egui::CentralPanel::default().frame(egui::Frame::central_panel(ui.style()).inner_margin(24)).show(ui,|ui| {
             ui.horizontal(|ui| {
@@ -221,6 +261,7 @@ impl Desktop {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tray::tooltip(self.status())).color(status_color(self.status().result)).strong());
                 ui.checkbox(&mut self.dark,"Dark theme");
+                if ui.add_enabled(self.settings.is_some(),egui::Button::new("Settings")).clicked() {self.settings_open = true;}
                 for (label,action) in [("Refresh",Action::Refresh),("Cancel refresh",Action::Cancel),("Hide to tray",Action::Hide),("Quit",Action::Quit)] {
                     if ui.button(label).clicked() {actions.push(action);}
                 }
@@ -273,7 +314,7 @@ impl Desktop {
                     ui.label(format!("Last refresh · {:.1}s since monitoring started",report.completed_at.as_secs_f64()));
                 } else if self.configuration.servers().values().any(|server|!server.selected.is_empty()) {ui.label("Connecting to Jenkins…");}
                 if count==0 {
-                    if query.is_empty() {ui.label("No monitored jobs yet.");ui.label("Open a saved configuration with --config PATH. Server and project editing is coming next.");}
+                    if query.is_empty() {ui.label("No monitored jobs yet.");ui.label("Add a server in Settings to get started. Select monitored projects in your configuration file.");}
                     else {ui.label("No jobs match your search.");}
                 }
             });

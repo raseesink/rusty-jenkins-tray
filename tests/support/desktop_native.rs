@@ -110,22 +110,19 @@ fn command_line_and_native_event_decoding() {
         Err(DesktopError::Tray)
     );
     assert_eq!(
-        run_with(LaunchOptions::default(), &mut |_, _| Err(
-            eframe::Error::AppCreation(Box::new(std::io::Error::other("secret graphics error")))
-        )),
+        run_with(test_options(), &mut |_, _| Err(eframe::Error::AppCreation(
+            Box::new(std::io::Error::other("secret graphics error"))
+        ))),
         Err(DesktopError::Window)
     );
 }
 #[test]
 fn framework_success_is_propagated_without_a_native_window() {
-    assert_eq!(
-        run_with(LaunchOptions::default(), &mut |_, _| Ok(())),
-        Ok(())
-    );
+    assert_eq!(run_with(test_options(), &mut |_, _| Ok(())), Ok(()));
 }
 #[test]
 fn normal_preparation_uses_real_worker_and_supports_all_monitor_controls() {
-    let (configuration, mut monitor) = prepare(&LaunchOptions::default()).unwrap();
+    let (configuration, mut monitor, _) = prepare(&test_options()).unwrap();
     assert!(configuration.servers().is_empty());
     let until = Instant::now() + Duration::from_secs(3);
     loop {
@@ -157,7 +154,7 @@ impl Tray for TestTray {
 }
 #[test]
 fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
-    let (configuration, mut monitor) = prepare(&LaunchOptions::default()).unwrap();
+    let (configuration, mut monitor, _) = prepare(&test_options()).unwrap();
     monitor.stop();
     monitor.join().unwrap();
     let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
@@ -215,7 +212,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
 }
 #[test]
 fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
-    let (configuration, mut monitor) = prepare(&LaunchOptions {
+    let (configuration, mut monitor, _) = prepare(&LaunchOptions {
         smoke: true,
         configuration: None,
     })
@@ -253,7 +250,7 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
 }
 #[test]
 fn final_queued_update_is_delivered_before_closed_error() {
-    let (_, mut monitor) = prepare(&LaunchOptions::default()).unwrap();
+    let (_, mut monitor, _) = prepare(&test_options()).unwrap();
     monitor.stop();
     monitor.join().unwrap();
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -272,4 +269,39 @@ fn final_queued_update_is_delivered_before_closed_error() {
     drop(sender);
     assert_eq!(monitor.updates().unwrap(), vec![update]);
     assert_eq!(monitor.updates(), Err(WorkerError::Closed));
+}
+
+fn test_options() -> LaunchOptions {
+    let directory = tempfile::tempdir().unwrap();
+    LaunchOptions {
+        configuration: Some(directory.path().join("unused-settings.json")),
+        smoke: false,
+    }
+}
+
+#[test]
+fn default_startup_keeps_the_store_and_missing_location_is_explicit() {
+    assert!(matches!(
+        prepare_with_directory(&LaunchOptions::default(), None),
+        Err(DesktopError::Configuration)
+    ));
+    let directory = tempfile::tempdir().unwrap();
+    let (_, mut monitor, settings) =
+        prepare_with_directory(&LaunchOptions::default(), Some(directory.path().to_owned()))
+            .unwrap();
+    let mut settings = settings.unwrap();
+    settings.name = "Persisted".into();
+    settings.url = "https://ci.example/".into();
+    settings.save().unwrap();
+    monitor.stop();
+    monitor.join().unwrap();
+    let (configuration, mut monitor, _) =
+        prepare_with_directory(&LaunchOptions::default(), Some(directory.path().to_owned()))
+            .unwrap();
+    assert_eq!(
+        configuration.servers()["https://ci.example/"].display_name,
+        "Persisted"
+    );
+    monitor.stop();
+    monitor.join().unwrap();
 }
