@@ -11,4 +11,4 @@
 
 - [x] 3.1 Pass formatting, clippy, full tests and 100% production line/function/region coverage with real macOS smoke.
 - [x] 3.2 Review identity/error/lifecycle behavior, fix findings with tests and commit review evidence.
-- [ ] 3.3 Verify, sync/archive specs, commit and reassess the next cycle.
+- [x] 3.3 Verify, sync/archive specs, commit and reassess the next cycle.
