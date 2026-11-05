@@ -28,7 +28,7 @@ impl std::fmt::Display for BuildError {
             Self::Busy=>"A build request is already in progress.",
             Self::NotSelected | Self::InvalidJob=>"This job is no longer available for submission.",
             Self::Stopped=>"Build submission has stopped.",
-            Self::NotRunning=>"The observed running build changed or is unavailable. Choose a current build.",
+            Self::NotRunning=>"The observed running build changed or is unavailable. Cancel and choose a current build.",
             Self::Client(_)=>"Unable to authenticate or prepare the build request. Check Jenkins before trying again.",
             Self::Worker | Self::Trigger(TriggerError::Uncertain)=>"Build request outcome is unknown. Check Jenkins before trying again.",
             Self::Trigger(_)=>"Build request failed or was rejected. Check Jenkins before trying again.",

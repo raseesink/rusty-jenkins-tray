@@ -58,9 +58,12 @@ impl JenkinsClient {
         match response.status().as_u16() {
             200 | 202 | 204 => Ok(()),
             code @ (302 | 303) => {
-                let destination = response
-                    .headers()
-                    .get(reqwest::header::LOCATION)
+                let mut locations = response.headers().get_all(reqwest::header::LOCATION).iter();
+                let location = locations.next();
+                if locations.next().is_some() {
+                    return Err(TriggerError::Http(code));
+                }
+                let destination = location
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| stop.join(value).ok());
                 if destination

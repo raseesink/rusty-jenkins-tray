@@ -643,3 +643,21 @@ fn abort_source_uses_only_controller_credentials_and_stops_before_network_on_vau
     invalid.relative_url = "../outside/".into();
     assert_eq!(source.abort(&invalid, 42), Err(BuildError::InvalidJob));
 }
+
+#[test]
+fn abort_rejects_ambiguous_multiple_location_headers_without_following_any_of_them() {
+    for code in [302, 303] {
+        for second in ["/jenkins/job/a/42/", "https://foreign.invalid/"] {
+            let s = Server::new(vec![response(
+                code,
+                &format!("Location: /jenkins/job/a/42/\r\nLocation: {second}\r\n"),
+                "",
+            )]);
+            assert_eq!(
+                s.client(true).abort_build(&format!("{}job/a/", s.base), 42),
+                Err(TriggerError::Http(code))
+            );
+            assert_eq!(s.requests().len(), 1);
+        }
+    }
+}

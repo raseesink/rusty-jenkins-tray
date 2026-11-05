@@ -202,6 +202,9 @@ impl Desktop {
             .request(key, &self.configuration)
     }
     fn abort_target(&self, key: &crate::polling::JobKey) -> Option<builds::AbortTarget> {
+        if self.worker_failed {
+            return None;
+        }
         if !self
             .configuration
             .servers()
@@ -261,7 +264,7 @@ impl Desktop {
                 ui.heading(format!("Abort build #{}?", target.number()));
                 ui.label(format!("{}{}", target.key().controller, target.key().relative_url));
                 ui.label("This requests Jenkins to stop this numbered build. It may take time to finish.");
-                if !eligible { ui.label("The observed running build changed or is unavailable. Cancel and choose a current build."); }
+                if !eligible { ui.label(builds::BuildError::NotRunning.to_string()); }
                 if !ready { ui.label("Build actions are unavailable or busy."); }
                 confirm = ui.add_enabled(eligible && ready, egui::Button::new("Confirm abort")).clicked();
                 cancel = ui.button("Cancel abort").clicked();

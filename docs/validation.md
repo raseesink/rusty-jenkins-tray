@@ -1,5 +1,12 @@
 # Validation record
 
+## Observed numbered build abort
+
+- TDD red: new tests failed for missing AbortTarget/operation/worker/client and confirmation APIs. Review regressions reproduced duplicate Location acknowledgement and abort eligibility after monitoring failure; both pass after fixes.
+- Final clean suite: 257 default tests plus three explicit macOS native smoke executions pass (260 total). Formatting, strict Clippy and strict change validation pass. Measured macOS production coverage: 6930/6930 regions, 503/503 functions and 4611/4611 lines (100% each), without project-source exclusions. Branch coverage is not measured.
+- Real loopback HTTP verifies exact encoded numbered POST, authentication/crumb sessions, strict single-header redirect acknowledgement without following, one-shot uncertain failures and vault failure before networking. Worker/widget/session tests verify captured number, stale/unknown/failed-monitor rejection, shared admission, keyboard confirmation, dismissal, scrolling, old-number feedback, refresh and responsive shutdown. See `docs/reviews/observed-build-abort.md` and the retained native fixture-window screenshot.
+- No external controller, real abort, user credentials or settings were used. Queue cancellation, live Jenkins and Windows runtime remain unverified.
+
 ## Per-project build tokens and cause text
 
 - TDD red: new vault/HTTP tests failed for missing build-options APIs. Review regressions reproduced silent control trimming, trailing-slash identity collapse and unreachable Close controls for long job paths; all pass after fixes.
