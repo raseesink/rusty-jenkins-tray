@@ -135,3 +135,27 @@ fn corrupt_and_unavailable_options_fail_explicitly_instead_of_becoming_absent() 
     }
     vault.delete_build_options(&key).unwrap();
 }
+
+#[test]
+fn distinct_saved_relative_directories_do_not_collapse_in_vault_identity() {
+    assert_ne!(
+        build_options_identity("https://ci.example/jenkins/", "job/a/").unwrap(),
+        build_options_identity("https://ci.example/jenkins/", "job/a//").unwrap()
+    );
+}
+
+#[test]
+fn invalid_identity_blocks_save_and_forget_before_touching_any_entry() {
+    let vault = CredentialVault::with_store(mock::Store::new().unwrap());
+    let options = BuildOptions::new("token", "").unwrap();
+    for identity in ["not JSON", r#"["https://ci.example/","../escape/"]"#] {
+        assert_eq!(
+            vault.save_build_options(identity, &options),
+            Err(CredentialError::InvalidUrl)
+        );
+        assert_eq!(
+            vault.delete_build_options(identity),
+            Err(CredentialError::InvalidUrl)
+        );
+    }
+}

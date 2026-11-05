@@ -130,7 +130,7 @@ impl BuildOptionsEditor {
         if self.busy() {
             return Err(OptionsError::Busy);
         }
-        let options = BuildOptions::new(self.token.trim(), self.cause.trim());
+        let options = BuildOptions::new(&self.token, &self.cause);
         self.clear_draft();
         self.submit(Command::Save(options.map_err(|_| OptionsError::Invalid)?))
     }
@@ -212,6 +212,7 @@ impl BuildOptionsEditor {
         }
         let mut open = self.open;
         egui::Window::new("Build options")
+            .max_height((ctx.content_rect().height() - 48.0).max(200.0)).vscroll(true)
             .default_width(500.0).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).open(&mut open).collapsible(false).show(ctx, |ui| {
             if let Some(key) = &self.key { ui.label(format!("{}{}", key.controller, key.relative_url)); }
             ui.label(if self.busy() { "Saving build options…" } else if self.loading { "Checking build options…" } else { match self.presence { Some(true)=>"Build options saved", Some(false)=>"No saved build options", None=>"Build options unavailable" } });

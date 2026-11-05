@@ -72,3 +72,50 @@ fn real_widgets_replace_forget_and_clear_masked_drafts_without_configuration_or_
     h.state_mut().stop();
     h.state_mut().join().unwrap();
 }
+
+#[test]
+fn control_characters_cannot_be_silently_trimmed_into_a_saved_token() {
+    use rusty_jenkins_tray::{
+        credentials::build_options_identity, desktop::build_options::OptionsError,
+    };
+    let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
+    let mut editor = BuildOptionsEditor::default();
+    editor.attach(CommandWorker::spawn(Box::new(vault.clone())));
+    editor.bind(target());
+    editor.token.push_str("\nsecret");
+    editor.cause.push_str("cause");
+    assert_eq!(editor.save(), Err(OptionsError::Invalid));
+    assert!(editor.token.is_empty() && editor.cause.is_empty());
+    assert!(
+        vault
+            .load_build_options(
+                &build_options_identity(&target().controller, &target().relative_url).unwrap()
+            )
+            .unwrap()
+            .is_none()
+    );
+    editor.stop();
+    editor.join().unwrap();
+}
+
+#[test]
+fn long_job_identity_keeps_editor_controls_reachable_at_minimum_window_size() {
+    let mut editor = BuildOptionsEditor::default();
+    editor.attach(CommandWorker::spawn(Box::new(CredentialVault::with_store(
+        keyring_core::mock::Store::new().unwrap(),
+    ))));
+    let mut key = target();
+    key.relative_url = format!("job/{}/", "long-job-identity-".repeat(150));
+    editor.bind(key);
+    let mut h = Harness::builder()
+        .with_size([640., 420.])
+        .build_ui_state(|ui, s: &mut BuildOptionsEditor| s.show(ui.ctx()), editor);
+    settle(&mut h);
+    h.get_by_label("Close build options").scroll_to_me();
+    h.run();
+    h.get_by_label("Close build options").click();
+    h.run();
+    assert!(!h.state().open);
+    h.state_mut().stop();
+    h.state_mut().join().unwrap();
+}

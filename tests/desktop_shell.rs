@@ -2386,7 +2386,7 @@ fn card_build_options_support_keyboard_save_without_refresh_and_clear_on_navigat
         credentials::{CredentialVault, build_options_identity},
         desktop::authentication::CommandWorker,
     };
-    let (mut h, monitor, started, _release) = build_harness(Ok(()));
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
     let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
     h.state_mut()
         .builds
@@ -2454,6 +2454,17 @@ fn card_build_options_support_keyboard_save_without_refresh_and_clear_on_navigat
             .token(),
         "job-secret"
     );
+    h.state_mut().request_build(key.clone()).unwrap();
+    assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 250);
+        std::thread::yield_now();
+    }
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert!(!h.state().builds.as_ref().unwrap().options.is_finished());
     h.state_mut()
         .builds
         .as_mut()
@@ -2559,4 +2570,56 @@ fn options_mutation_blocks_build_and_retarget_then_quit_waits_responsively() {
     }
     assert!(identity.contains("job/api/"));
     assert_eq!(monitor.borrow().joins, 1);
+}
+
+#[test]
+fn closed_options_errors_remain_visible_and_panicked_options_worker_is_joined() {
+    use rusty_jenkins_tray::{
+        credentials::{BuildOptions, CredentialError},
+        desktop::{
+            authentication::{CommandWorker, CredentialBackend},
+            build_options::OptionsError,
+        },
+    };
+    let (mut h, monitor, _, _) = build_harness(Ok(()));
+    h.state_mut().builds.as_mut().unwrap().options.error = Some(OptionsError::Storage);
+    h.run();
+    assert!(
+        h.query_by_label(&OptionsError::Storage.to_string())
+            .is_some()
+    );
+    struct Panics;
+    impl CredentialBackend<BuildOptions> for Panics {
+        fn presence(&mut self, _: &str) -> Result<bool, CredentialError> {
+            panic!("fixture backend panic")
+        }
+        fn save(&mut self, _: &str, _: &BuildOptions) -> Result<(), CredentialError> {
+            unreachable!()
+        }
+        fn forget(&mut self, _: &str) -> Result<(), CredentialError> {
+            unreachable!()
+        }
+    }
+    let editor = &mut h.state_mut().builds.as_mut().unwrap().options;
+    editor.attach(CommandWorker::spawn(Box::new(Panics)));
+    editor.bind(update(0).report.jobs.pop_first().unwrap().0);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !h.state().builds.as_ref().unwrap().options.is_finished() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    h.state_mut().tick(&egui::Context::default(), 0);
+    assert_eq!(
+        h.state().builds.as_ref().unwrap().options.error,
+        Some(OptionsError::Worker)
+    );
+    monitor.borrow_mut().finished = true;
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    h.state_mut().tick(&egui::Context::default(), 125);
+    assert!(h.state().closed);
+    assert_eq!(
+        h.state().builds.as_ref().unwrap().options.error,
+        Some(OptionsError::Worker)
+    );
 }

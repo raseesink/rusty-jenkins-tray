@@ -1,5 +1,12 @@
 # Validation record
 
+## Per-project build tokens and cause text
+
+- TDD red: new vault/HTTP tests failed for missing build-options APIs. Review regressions reproduced silent control trimming, trailing-slash identity collapse and unreachable Close controls for long job paths; all pass after fixes.
+- Final clean coverage: 243 default tests plus three explicit macOS native smoke executions pass (246 total). Formatting, strict Clippy and strict change validation pass. Measured macOS production coverage: 6570/6570 regions, 481/481 functions and 4402/4402 lines (100% each), without project-source exclusions. Branch coverage is not measured.
+- Three separately invoked disposable Keychain tests pass, including native build-options replacement/restart/delete with a maximum escaped payload. Exact identity, controller credential isolation, corrupt/unavailable entries, encoded form fields, preserved CSRF, one-shot submission, widgets, stale results, draft/undo cleanup, long-path scrolling and responsive lifecycle are covered. See `docs/reviews/project-build-options.md` and `docs/screenshots/project-build-options.png`.
+- No real user settings, existing credentials or external Jenkins controller were used. Windows runtime and live Jenkins remain unverified.
+
 ## Windows portable development package
 
 - TDD red: the first PE packaging test failed for the missing module/API. Focused builder/CLI tests pass after implementation. Review red: altered README entry casing was accepted by PowerShell's default comparison; the new contract regression passes after enforcing case-sensitive names.

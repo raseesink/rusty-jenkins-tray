@@ -38,7 +38,11 @@ pub fn build_options_identity(controller: &str, relative: &str) -> Result<String
     if !crate::jenkins::valid_job_reference(relative) {
         return Err(CredentialError::InvalidUrl);
     }
-    let relative = format!("{}/", relative.trim_end_matches('/'));
+    let relative = if relative.ends_with('/') {
+        relative.to_owned()
+    } else {
+        format!("{relative}/")
+    };
     Ok(
         serde_json::to_string(&(base.as_str(), relative))
             .expect("string pair is JSON serializable"),

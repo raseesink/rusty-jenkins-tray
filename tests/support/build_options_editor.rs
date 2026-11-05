@@ -110,3 +110,136 @@ fn stale_inspections_and_failed_mutations_cannot_publish_to_another_identity() {
     e.stop();
     e.join().unwrap();
 }
+
+#[test]
+fn editor_errors_and_undo_state_are_cleared_without_prefilling_old_values() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let mut editor = editor();
+    editor.bind(key("a"));
+    editor.token.push_str("invalid\nvalue");
+    let mut h = Harness::builder()
+        .with_size([900., 900.])
+        .build_ui_state(|ui, s: &mut BuildOptionsEditor| s.show(ui.ctx()), editor);
+    h.get_by_label("Save build options").click();
+    h.run();
+    assert!(
+        h.query_by_label(&OptionsError::Invalid.to_string())
+            .is_some()
+    );
+    h.state_mut().error = None;
+    h.state_mut().identity = None;
+    h.state_mut().request_forget();
+    assert_eq!(h.state_mut().confirm_forget(), Ok(false));
+    h.state_mut().identity = Some(build_options_identity("https://ci.example/", "job/a/").unwrap());
+    h.state_mut().request_forget();
+    h.state_mut().worker.as_mut().unwrap().0.stop();
+    h.run();
+    h.get_by_label("Confirm forget build options").click();
+    h.run();
+    assert_eq!(h.state().error, Some(OptionsError::Worker));
+    h.state_mut().stop();
+    h.state_mut().join().unwrap();
+    let ctx = egui::Context::default();
+    let mut text = "fixture-secret".to_owned();
+    let mut id = None;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |root| {
+        egui::CentralPanel::default().show(root, |ui| {
+            id = Some(sensitive_field(ui, "Job build token", &mut text, true));
+        });
+    });
+    output.textures_delta.clear();
+    let mut state = egui::text_edit::TextEditState::load(&ctx, id.unwrap()).unwrap();
+    let current = (
+        egui::text::CCursorRange::one(egui::text::CCursor::new(0)),
+        String::new(),
+    );
+    let mut undo = state.undoer();
+    undo.add_undo(&(current.0, "old-token".into()));
+    assert!(undo.has_undo(&current));
+    state.set_undoer(undo);
+    state.store(&ctx, id.unwrap());
+    let mut output = ctx.run_ui(egui::RawInput::default(), |root| {
+        egui::CentralPanel::default().show(root, |ui| {
+            sensitive_field(ui, "Job build token", &mut text, true);
+        });
+    });
+    output.textures_delta.clear();
+    let state = egui::text_edit::TextEditState::load(&ctx, id.unwrap()).unwrap();
+    assert!(!state.undoer().has_undo(&current));
+    assert!(!state.undoer().has_redo(&current));
+}
+
+#[test]
+fn delayed_results_show_presence_and_saving_states_and_chrome_close_clears_drafts() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let mut e = editor();
+    e.bind(key("a"));
+    let (send, receiver) = std::sync::mpsc::channel();
+    e.worker.as_mut().unwrap().1 = receiver;
+    let mut h = Harness::builder()
+        .with_size([1000., 1000.])
+        .build_ui_state(|ui, s: &mut BuildOptionsEditor| s.show(ui.ctx()), e);
+    h.state_mut().loading = false;
+    h.state_mut().key = None;
+    h.run();
+    assert!(h.query_by_label("Build options unavailable").is_some());
+    h.state_mut().key = Some(key("a"));
+    h.state_mut().presence = Some(false);
+    h.run();
+    assert!(h.query_by_label("No saved build options").is_some());
+    h.state_mut().token.push_str("fixture-secret");
+    h.run();
+    h.get_by_label("Save build options").click();
+    h.run();
+    assert!(h.query_by_label("Saving build options…").is_some());
+    let id = h.state().pending.unwrap();
+    let identity = h.state().identity.clone().unwrap();
+    h.get_by_label("Close window").click();
+    h.run();
+    assert!(!h.state().open);
+    assert!(h.state().token.is_empty());
+    send.send(CredentialUpdate {
+        id,
+        controller: identity.clone(),
+        mutation: true,
+        result: Ok(true),
+    })
+    .unwrap();
+    h.state_mut().poll();
+    assert_eq!(h.state().presence, Some(true));
+    h.state_mut().bind(key("a"));
+    let id = h.state().expected.unwrap();
+    send.send(CredentialUpdate {
+        id,
+        controller: identity.clone(),
+        mutation: false,
+        result: Ok(true),
+    })
+    .unwrap();
+    h.state_mut().poll();
+    h.run();
+    assert!(h.query_by_label("Build options saved").is_some());
+    h.get_by_label("Forget build options").click();
+    h.run();
+    h.get_by_label("Keep build options").click();
+    h.run();
+    h.get_by_label("Forget build options").click();
+    h.run();
+    h.get_by_label("Confirm forget build options").click();
+    h.run();
+    let id = h.state().pending.unwrap();
+    send.send(CredentialUpdate {
+        id,
+        controller: identity,
+        mutation: true,
+        result: Ok(false),
+    })
+    .unwrap();
+    h.state_mut().poll();
+    h.run();
+    assert_eq!(h.state().presence, Some(false));
+    h.get_by_label("Close build options").click();
+    h.run();
+    h.state_mut().stop();
+    h.state_mut().join().unwrap();
+}

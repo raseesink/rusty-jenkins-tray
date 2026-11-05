@@ -48,9 +48,10 @@ impl JenkinsBuildSource {
 impl BuildSource for JenkinsBuildSource {
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError> {
         let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
-        let identity =
-            crate::credentials::build_options_identity(&key.controller, &key.relative_url)
-                .map_err(|error| BuildError::Client(ClientError::Credentials(error)))?;
+        // The vault canonicalizes this pair. Navigation has already validated
+        // the target; retain both components instead of hashing an absolute URL.
+        let identity = serde_json::to_string(&(&key.controller, &key.relative_url))
+            .expect("job identity string pair is JSON serializable");
         let options = self
             .vault
             .load_build_options(&identity)
