@@ -110,6 +110,7 @@ fn validation_and_real_storage_failures_preserve_committed_settings() {
     assert!(ControllerSettings::open(&path).is_err());
     for error in [
         SettingsError::Name,
+        SettingsError::AuthenticationBusy,
         SettingsError::Location,
         SettingsError::Configuration(ConfigError::InvalidUrl),
         SettingsError::Configuration(ConfigError::DuplicateServer),
@@ -210,4 +211,41 @@ fn relocation_preserves_relative_project_selection() {
         editor.configuration().servers()["https://new.example/"].selected["job/api/"],
         vec!["Folder", "API"]
     );
+}
+
+#[test]
+fn forget_uses_the_saved_address_even_when_the_url_draft_changes() {
+    use rusty_jenkins_tray::{
+        credentials::{CredentialVault, Credentials},
+        desktop::authentication::CredentialWorker,
+    };
+    use std::time::{Duration, Instant};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut editor = ControllerSettings::open(&path).unwrap();
+    editor.name = "CI".into();
+    editor.url = "https://ci.example/".into();
+    editor.save().unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
+    for url in ["https://ci.example/", "https://other.example/"] {
+        vault
+            .save(url, &Credentials::new("user", "token").unwrap())
+            .unwrap();
+    }
+    editor
+        .authentication
+        .attach(CredentialWorker::spawn(Box::new(vault.clone())));
+    editor.url = "https://other.example/".into();
+    editor.authentication.request_forget();
+    editor.authentication.confirm_forget().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while editor.authentication.busy() {
+        editor.authentication.poll();
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(vault.load("https://ci.example/").unwrap().is_none());
+    assert!(vault.load("https://other.example/").unwrap().is_some());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }

@@ -14,11 +14,13 @@ pub enum SettingsError {
     Location,
     Name,
     Configuration(ConfigError),
+    AuthenticationBusy,
 }
 impl std::fmt::Display for SettingsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Location => "Unable to locate the settings folder. Supply --config PATH.",
+            Self::AuthenticationBusy => "Wait for the credential change to finish.",
             Self::Name => "Enter a server name.",
             Self::Configuration(ConfigError::InvalidUrl) => {
                 "Enter an HTTP(S) server URL without credentials, query or fragment."
@@ -47,6 +49,7 @@ pub fn configuration_path(
 }
 
 pub struct ControllerSettings {
+    pub authentication: super::authentication::Authentication,
     store: ConfigStore,
     original: Option<String>,
     pub name: String,
@@ -64,6 +67,7 @@ impl ControllerSettings {
     pub fn open(path: &Path) -> Result<Self, SettingsError> {
         ConfigStore::open(path)
             .map(|store| Self {
+                authentication: Default::default(),
                 store,
                 original: None,
                 name: String::new(),
@@ -83,6 +87,10 @@ impl ControllerSettings {
         self.store.config()
     }
     pub fn new_server(&mut self) {
+        if self.authentication.busy() {
+            return;
+        }
+        self.authentication.bind(None);
         self.reset_projects();
         self.original = None;
         self.name.clear();
@@ -91,12 +99,16 @@ impl ControllerSettings {
         self.error = None;
     }
     pub fn select(&mut self, controller: &str) -> bool {
+        if self.authentication.busy() {
+            return false;
+        }
         let Some(settings) = self.store.config().servers().get(controller) else {
             return false;
         };
         self.name = settings.display_name.clone();
         self.url = controller.into();
         self.original = Some(controller.into());
+        self.authentication.bind(Some(controller));
         self.removing = false;
         self.error = None;
         self.reload_projects();
@@ -110,6 +122,9 @@ impl ControllerSettings {
         }
     }
     pub fn save(&mut self) -> Result<bool, SettingsError> {
+        if self.authentication.busy() {
+            return Err(SettingsError::AuthenticationBusy);
+        }
         let name = self.name.trim();
         if name.is_empty() {
             return Err(SettingsError::Name);
@@ -126,12 +141,18 @@ impl ControllerSettings {
         Ok(true)
     }
     pub fn request_remove(&mut self) {
+        if self.authentication.busy() {
+            return;
+        }
         self.removing = self.original.is_some();
     }
     pub fn cancel_remove(&mut self) {
         self.removing = false;
     }
     pub fn confirm_remove(&mut self) -> Result<bool, SettingsError> {
+        if self.authentication.busy() {
+            return Err(SettingsError::AuthenticationBusy);
+        }
         let Some(controller) = self.original.clone().filter(|_| self.removing) else {
             return Ok(false);
         };
@@ -147,9 +168,10 @@ impl ControllerSettings {
         ui.heading("Servers");
         ui.label("Choose a server to edit its connection and display name.");
         ui.add_space(12.0);
+        let available = !self.authentication.busy();
         ui.columns(2, |columns| {
             let left = &mut columns[0];
-            if left.button("New server").clicked() {
+            if left.add_enabled(available,egui::Button::new("New server")).clicked() {
                 self.new_server();
             }
             if self.configuration().servers().is_empty() {
@@ -174,7 +196,7 @@ impl ControllerSettings {
                     for (url, name, count) in servers {
                         ui.group(|ui| {
                             if ui
-                                .selectable_label(self.original.as_ref() == Some(&url), name)
+                                .add_enabled(available,egui::Button::selectable(self.original.as_ref() == Some(&url), name))
                                 .clicked()
                             {
                                 self.select(&url);
@@ -192,17 +214,19 @@ impl ControllerSettings {
             });
             let label = right.label("Server name");
             right
-                .text_edit_singleline(&mut self.name)
+                .add_enabled(available,egui::TextEdit::singleline(&mut self.name))
                 .labelled_by(label.id);
             let label = right.label("Server URL");
             right
-                .add(
+                .add_enabled(available,
                     egui::TextEdit::singleline(&mut self.url).hint_text("https://jenkins.example/"),
                 )
                 .labelled_by(label.id);
+            right.label(egui::RichText::new("Credentials stay with their saved address.").small().weak());
             if self.removing {
                 right.label("Remove this server and its monitored project choices?");
-                if right.button("Confirm removal").clicked() {
+                right.label("Stored credentials are kept. Forget credentials first to remove authentication too.");
+                if right.add_enabled(available,egui::Button::new("Confirm removal")).clicked() {
                     match self.confirm_remove() {
                         Ok(saved) => changed = saved,
                         Err(error) => self.error = Some(error),
@@ -213,17 +237,17 @@ impl ControllerSettings {
                 }
             } else {
                 right.horizontal_wrapped(|ui| {
-                    if ui.button("Save server").clicked() {
+                    if ui.add_enabled(available,egui::Button::new("Save server")).clicked() {
                         match self.save() {
                             Ok(saved) => changed = saved,
                             Err(error) => self.error = Some(error),
                         }
                     }
-                    if ui.button("Cancel edit").clicked() {
+                    if ui.add_enabled(available,egui::Button::new("Cancel edit")).clicked() {
                         self.cancel();
                     }
                     if ui
-                        .add_enabled(self.original.is_some(), egui::Button::new("Remove server"))
+                        .add_enabled(available && self.original.is_some(), egui::Button::new("Remove server"))
                         .clicked()
                     {
                         self.request_remove();
@@ -234,6 +258,7 @@ impl ControllerSettings {
                 right.colored_label(egui::Color32::from_rgb(220, 60, 60), error.to_string());
             }
         });
+        self.authentication.show(ui);
         changed |= self.project_panel(ui);
         changed
     }

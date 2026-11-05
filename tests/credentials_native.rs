@@ -67,3 +67,70 @@ fn disposable_native_credentials_survive_a_fresh_provider_and_are_deleted() {
     assert_eq!(fresh.load(&upper).unwrap().unwrap().username(), "upper");
     vault.delete(&upper).unwrap();
 }
+
+#[test]
+#[ignore = "explicit native credential-worker smoke; creates and deletes only a generated test entry"]
+fn credential_worker_persists_and_forgets_a_disposable_native_entry() {
+    use rusty_jenkins_tray::desktop::authentication::{CredentialCommand, CredentialWorker};
+    use std::time::Duration;
+    let id = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let url = format!(
+        "https://credential-worker-smoke-{}-{id}.invalid/",
+        std::process::id()
+    );
+    let vault = CredentialVault::native().unwrap();
+    struct Cleanup(CredentialVault, String);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = self.0.delete(&self.1);
+        }
+    }
+    let _cleanup = Cleanup(vault.clone(), url.clone());
+    let (mut worker, updates) = CredentialWorker::spawn(Box::new(vault.clone()));
+    worker
+        .request(
+            &url,
+            CredentialCommand::Save(
+                Credentials::new("native-worker-user", "native-worker-token").unwrap(),
+            ),
+        )
+        .unwrap();
+    assert_eq!(
+        updates
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .result,
+        Ok(true)
+    );
+    assert_eq!(
+        CredentialVault::native()
+            .unwrap()
+            .load(&url)
+            .unwrap()
+            .unwrap()
+            .token(),
+        "native-worker-token"
+    );
+    worker.request(&url, CredentialCommand::Inspect).unwrap();
+    assert_eq!(
+        updates
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .result,
+        Ok(true)
+    );
+    worker.request(&url, CredentialCommand::Forget).unwrap();
+    worker.stop();
+    worker.join().unwrap();
+    assert_eq!(
+        updates
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .result,
+        Ok(false)
+    );
+    assert!(vault.load(&url).unwrap().is_none());
+}

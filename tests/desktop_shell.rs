@@ -777,3 +777,186 @@ fn project_choices_remain_reachable_at_the_minimum_native_window_size() {
             .is_empty()
     );
 }
+
+#[test]
+fn credential_completion_refreshes_hidden_settings_and_quit_waits_for_mutation() {
+    use rusty_jenkins_tray::{
+        credentials::{CredentialError, Credentials},
+        desktop::authentication::{CredentialBackend, CredentialWorker},
+    };
+    use std::sync::mpsc;
+    struct Gate {
+        started: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+    impl CredentialBackend for Gate {
+        fn presence(&mut self, _: &str) -> Result<bool, CredentialError> {
+            Ok(false)
+        }
+        fn save(&mut self, _: &str, _: &Credentials) -> Result<(), CredentialError> {
+            self.started.send(()).unwrap();
+            self.release.recv_timeout(Duration::from_secs(3)).unwrap();
+            Ok(())
+        }
+        fn forget(&mut self, _: &str) -> Result<(), CredentialError> {
+            Ok(())
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    let (started, ready) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    settings
+        .authentication
+        .attach(CredentialWorker::spawn(Box::new(Gate {
+            started,
+            release: wait,
+        })));
+    settings.select("https://ci.example/");
+    settings.authentication.username.push_str("user");
+    settings.authentication.token.push_str("token");
+    settings.authentication.save().unwrap();
+    ready.recv_timeout(Duration::from_secs(3)).unwrap();
+    settings.url = "https://new.example/".into();
+    assert!(settings.save().is_err());
+    assert!(!settings.select("https://missing.example/"));
+    settings.new_server();
+    settings.request_remove();
+    assert!(settings.confirm_remove().is_err());
+    desktop.settings = Some(settings);
+    release.send(()).unwrap();
+    let ctx = egui::Context::default();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while desktop.settings.as_ref().unwrap().authentication.busy() {
+        desktop.tick(&ctx, 0);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    assert!(desktop.report.is_none());
+    let editor = desktop.settings.as_mut().unwrap();
+    editor.authentication.username.push_str("user");
+    editor.authentication.token.push_str("next-token");
+    editor.authentication.save().unwrap();
+    ready.recv_timeout(Duration::from_secs(3)).unwrap();
+    monitor.borrow_mut().finished = true;
+    desktop.action(Action::Quit, &ctx);
+    desktop.tick(&ctx, 125);
+    assert!(!desktop.closed);
+    release.send(()).unwrap();
+    while !desktop.closed {
+        desktop.tick(&ctx, 250);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(desktop.error, None);
+}
+
+#[test]
+fn credential_drafts_clear_when_settings_are_left_or_the_window_hides() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut desktop, _, _) = setup(Configuration::default());
+    desktop.settings = Some(
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(
+            &directory.path().join("settings.json"),
+        )
+        .unwrap(),
+    );
+    desktop.settings_open = true;
+    desktop
+        .settings
+        .as_mut()
+        .unwrap()
+        .authentication
+        .token
+        .push_str("private-token");
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .settings
+            .as_ref()
+            .unwrap()
+            .authentication
+            .token
+            .is_empty()
+    );
+    harness
+        .state_mut()
+        .settings
+        .as_mut()
+        .unwrap()
+        .authentication
+        .token
+        .push_str("another-token");
+    harness
+        .state_mut()
+        .action(Action::Hide, &egui::Context::default());
+    assert!(
+        harness
+            .state()
+            .settings
+            .as_ref()
+            .unwrap()
+            .authentication
+            .token
+            .is_empty()
+    );
+}
+#[test]
+fn credential_worker_panic_is_joined_during_desktop_exit() {
+    use rusty_jenkins_tray::{
+        credentials::{CredentialError, Credentials},
+        desktop::authentication::{CredentialBackend, CredentialWorker},
+    };
+    struct Panic;
+    impl CredentialBackend for Panic {
+        fn presence(&mut self, _: &str) -> Result<bool, CredentialError> {
+            panic!("injected panic")
+        }
+        fn save(&mut self, _: &str, _: &Credentials) -> Result<(), CredentialError> {
+            unreachable!()
+        }
+        fn forget(&mut self, _: &str) -> Result<(), CredentialError> {
+            unreachable!()
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    let mut settings = rusty_jenkins_tray::desktop::settings::ControllerSettings::open(
+        &directory.path().join("settings.json"),
+    )
+    .unwrap();
+    settings
+        .authentication
+        .attach(CredentialWorker::spawn(Box::new(Panic)));
+    settings.authentication.bind(Some("https://ci.example/"));
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !settings.authentication.is_finished() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    desktop.settings = Some(settings);
+    monitor.borrow_mut().finished = true;
+    let ctx = egui::Context::default();
+    desktop.action(Action::Quit, &ctx);
+    desktop.tick(&ctx, 0);
+    assert!(desktop.closed);
+    assert_eq!(desktop.error, Some(DesktopError::Worker));
+}

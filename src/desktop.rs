@@ -10,6 +10,7 @@ use crate::{
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{path::Path, time::Duration};
 
+pub mod authentication;
 mod native;
 pub mod projects;
 pub mod settings;
@@ -141,6 +142,9 @@ impl Desktop {
             }
             Action::Hide => {
                 if self.tray_available {
+                    if let Some(settings) = &mut self.settings {
+                        settings.authentication.clear_draft();
+                    }
                     self.visible = false;
                     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                 }
@@ -155,6 +159,7 @@ impl Desktop {
                 self.monitor.stop();
                 if let Some(settings) = &mut self.settings {
                     settings.stop_discovery();
+                    settings.authentication.stop();
                 }
             }
         }
@@ -171,6 +176,18 @@ impl Desktop {
                 self.action(Action::Quit, ctx);
             }
         }
+        let authentication_changed = if let Some(settings) = &mut self.settings {
+            let changed = settings.authentication.poll();
+            if changed && !self.quitting {
+                settings.reload_projects();
+            }
+            changed
+        } else {
+            false
+        };
+        if authentication_changed && !self.quitting {
+            self.action(Action::Refresh, ctx);
+        }
         if !self.quitting
             && let Some(settings) = &mut self.settings
         {
@@ -179,16 +196,20 @@ impl Desktop {
         if self.quitting {
             if !self.closed
                 && self.monitor.is_finished()
-                && self
-                    .settings
-                    .as_ref()
-                    .is_none_or(|settings| settings.discovery_finished())
+                && self.settings.as_ref().is_none_or(|settings| {
+                    settings.discovery_finished() && settings.authentication.is_finished()
+                })
             {
                 if self.monitor.join().is_err() {
                     self.monitoring_failed();
                 }
                 if let Some(settings) = &mut self.settings
                     && settings.join_discovery().is_err()
+                {
+                    self.monitoring_failed();
+                }
+                if let Some(settings) = &mut self.settings
+                    && settings.authentication.join().is_err()
                 {
                     self.monitoring_failed();
                 }
@@ -268,6 +289,9 @@ impl Desktop {
                 .show(ui, |ui| {
                     if ui.button("Back to monitor").clicked() {
                         self.settings_open = false;
+                        if let Some(settings) = &mut self.settings {
+                            settings.authentication.clear_draft();
+                        }
                     }
                     self.show_monitoring_state(ui);
                     if let Some(settings) = &mut self.settings {

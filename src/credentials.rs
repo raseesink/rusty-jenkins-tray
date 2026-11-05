@@ -1,5 +1,5 @@
-//! Explicit OS credential storage. Serialize per-controller operations in the
-//! application worker; never substitute anonymous access for a storage error.
+//! Explicit OS credential storage. Credential mutations belong to their command
+//! worker; never substitute anonymous access for a storage error.
 
 use crate::jenkins::{JenkinsClient, ReadError, directory_url};
 use keyring_core::{CredentialStore, Entry, Error};

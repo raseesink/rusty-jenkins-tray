@@ -314,28 +314,30 @@ fn smoke_result(enabled: bool, flags: u32) -> Result<(), DesktopError> {
         Ok(())
     }
 }
+struct NativeServices {
+    monitor: WorkerMonitor,
+    discovery: (DiscoveryWorker, Receiver<super::projects::DiscoveryUpdate>),
+    authentication: (
+        super::authentication::CredentialWorker,
+        Receiver<super::authentication::CredentialUpdate>,
+    ),
+}
 fn monitor_from_vault(
     configuration: Configuration,
     vault: Result<CredentialVault, CredentialError>,
-) -> Result<
-    (
-        WorkerMonitor,
-        DiscoveryWorker,
-        std::sync::mpsc::Receiver<super::projects::DiscoveryUpdate>,
-    ),
-    DesktopError,
-> {
+) -> Result<NativeServices, DesktopError> {
     let vault = vault.map_err(|_| DesktopError::Worker)?;
     let (discovery, updates) =
         DiscoveryWorker::spawn(Box::new(JenkinsDiscovery::new(vault.clone())));
-    Ok((
-        WorkerMonitor::spawn(
+    let authentication = super::authentication::CredentialWorker::spawn(Box::new(vault.clone()));
+    Ok(NativeServices {
+        monitor: WorkerMonitor::spawn(
             configuration,
             Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
         ),
-        discovery,
-        updates,
-    ))
+        discovery: (discovery, updates),
+        authentication,
+    })
 }
 fn configuration_error(_: SettingsError) -> DesktopError {
     DesktopError::Configuration
@@ -358,12 +360,11 @@ fn prepare_with_directory(
             .map_err(configuration_error)?;
         let mut settings = ControllerSettings::open(&path).map_err(configuration_error)?;
         let configuration = settings.configuration().clone();
-        monitor_from_vault(configuration.clone(), CredentialVault::native()).map(
-            |(monitor, discovery, updates)| {
-                settings.attach_discovery((discovery, updates));
-                (configuration, monitor, Some(settings))
-            },
-        )
+        monitor_from_vault(configuration.clone(), CredentialVault::native()).map(|services| {
+            settings.attach_discovery(services.discovery);
+            settings.authentication.attach(services.authentication);
+            (configuration, services.monitor, Some(settings))
+        })
     }
 }
 
