@@ -1,5 +1,12 @@
 # Validation record
 
+## Configurable refresh interval
+
+- TDD red: new tests failed to compile for missing interval accessors, validation error, Settings editor and configurable scheduling helper. Focused tests pass after implementation.
+- Full default suite: 217 tests pass. Clean combined coverage: 220 test executions including real macOS window/tray and signed query-only notification smoke; 5698/5698 regions, 415/415 functions and 3899/3899 production lines (100% each), with no production-source exclusions. Strengthened review tests pass independently and under coverage. Branch coverage is not measured.
+- Formatting, strict Clippy and strict change validation pass. Old-file compatibility, strict persisted types/ranges, widget keyboard input, retry/no-op saves, disk-before-refresh publication, retained session policy/activity, simultaneous preference edits, custom/default real worker waits and saturation are covered. See `docs/reviews/configurable-refresh-interval.md` and the actual fixture-window capture `docs/screenshots/refresh-interval.png`.
+- Windows runtime and live Jenkins remain unverified.
+
 ## Monitor project removal
 
 - Default suite: 212 tests pass. Clean combined suite: 215 executions pass, including real macOS window/tray and signed-bundle/query-only notification smoke.

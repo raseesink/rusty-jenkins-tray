@@ -2300,7 +2300,24 @@ fn removal_invalidates_queued_alerts_without_sending_after_delayed_permission() 
 fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    let (desktop, monitor, _) = removal_desktop(&path);
+    let (mut desktop, monitor, _) = removal_desktop(&path);
+    let mut next = update(0);
+    next.report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .number = 43;
+    monitor.borrow_mut().updates = vec![next];
+    desktop.tick(&egui::Context::default(), 125);
+    assert_eq!(desktop.activity.len(), 1);
+    let activity = desktop.activity.clone();
     let old = desktop.configuration.clone();
     let saved_path = path.clone();
     monitor.borrow_mut().verify_refresh = Some(Box::new(move |configuration| {
@@ -2325,6 +2342,21 @@ fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
     h.run();
     assert_eq!(h.state().configuration, old);
     assert_eq!(monitor.borrow().refreshes, 0);
+    let bytes = std::fs::read(&path).unwrap();
+    let old_report = h.state().report.clone();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    h.state_mut().settings.as_mut().unwrap().refresh_interval = "31".into();
+    h.run();
+    h.get_by_label("Save refresh interval").click();
+    h.run();
+    assert_eq!(h.state().configuration, old);
+    assert_eq!(h.state().report, old_report);
+    assert_eq!(h.state().activity, activity);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(h.state().status().result, BuildResult::Successful);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, bytes).unwrap();
     let settings = h.state_mut().settings.as_mut().unwrap();
     // Publish simultaneous preferences as one saved configuration; an event change
     // must not accidentally classify the new interval as notification-only.
@@ -2342,7 +2374,7 @@ fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
     assert_eq!(monitor.borrow().refreshes, 1);
     assert_eq!(h.state().status().result, BuildResult::Successful);
     assert_eq!(h.state().report.as_ref().unwrap().jobs.len(), 1);
-    assert!(h.state().activity.is_empty());
+    assert_eq!(h.state().activity, activity);
     h.get_by_label("Save refresh interval").click();
     h.run();
     assert_eq!(monitor.borrow().refreshes, 1);

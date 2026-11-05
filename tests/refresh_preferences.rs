@@ -91,7 +91,12 @@ fn widgets_validate_noop_and_retry_saving_without_losing_controller_drafts() {
         );
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
-    h.state_mut().refresh_interval = "27".into();
+    h.state_mut().refresh_interval.clear();
+    h.run();
+    h.get_by_label("Refresh interval (seconds)").click();
+    h.get_by_label("Refresh interval (seconds)").type_text("27");
+    h.run();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
     h.run();
