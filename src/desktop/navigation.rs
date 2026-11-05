@@ -19,8 +19,10 @@ impl Destinations {
         {
             return None;
         }
-        for segment in resource.split('/') {
-            let dots = segment.to_ascii_lowercase().replace("%2e", ".");
+        // Inspect encoded separators for traversal without changing the emitted path.
+        let separators = resource.to_ascii_lowercase().replace("%2f", "/");
+        for segment in separators.split('/') {
+            let dots = segment.replace("%2e", ".");
             if matches!(dots.as_str(), "." | "..") || dots.contains("%5c") {
                 return None;
             }

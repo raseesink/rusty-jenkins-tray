@@ -1524,3 +1524,39 @@ fn title_double_click_navigates_using_raw_status_even_after_acknowledgement() {
         "https://ci.example/job/api/42/console"
     );
 }
+
+#[test]
+fn title_shortcut_opens_healthy_project_and_rejects_invalid_destination() {
+    let mut h = navigation_harness();
+    h.state_mut()
+        .0
+        .report
+        .as_mut()
+        .unwrap()
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .color = "blue".into();
+    h.run();
+    for _ in 0..2 {
+        h.get_by_label("Platform / API").click();
+        h.run();
+    }
+    assert_eq!(h.state().1.last().unwrap(), "https://ci.example/job/api/");
+    h.state_mut().1.clear();
+    let report = h.state_mut().0.report.as_mut().unwrap();
+    let (mut key, view) = report.jobs.pop_first().unwrap();
+    key.relative_url = "../escape/".into();
+    report.jobs.insert(key, view);
+    h.run();
+    h.run_steps(30);
+    for _ in 0..2 {
+        h.get_by_label("Platform / API").click();
+        h.run();
+    }
+    assert!(h.state().1.is_empty());
+}

@@ -119,3 +119,10 @@
 - macOS CI now packages an ad-hoc development app and uploads a permission-preserving ZIP. No remote CI or Windows runtime was executed locally. The declared macOS 11.0 baseline follows binary build metadata, rather than older-OS execution. Native alert/sound integration, release signing/notarization, Windows installation and remaining parity are outstanding.
 
 - Review reproduced and fixed a parser panic on overflowing entry-point arithmetic. Bounded command parsing and checked segment ranges now reject malformed images without full symbol/VM parsing. See `docs/reviews/macos-app-bundle.md`.
+
+## Project and console browser actions
+
+- TDD red: destination tests failed for the missing navigation module; widget tests failed for missing browser actions. Review regressions reproduced encoded-slash traversal acceptance before the fix.
+- Destination tests cover controller contexts, encoded branches, unsafe references, missing/stale builds, untrusted payload URLs and status-based defaults. Widget tests capture real OpenUrl output for buttons and double-click, including no navigation on single-click/invalid destinations, missing-build disablement and acknowledgement independence.
+- Formatting, strict all-target/all-feature Clippy, full tests and clean shipping-source coverage pass: 4375/4375 regions, 312/312 functions and 2942/2942 lines (100% each), with no exclusions. Both real macOS native window/tray smoke tests pass. Branch coverage is not measured.
+- eframe links enables the framework's platform browser integration. External browser launch/page load and Windows runtime were not verified locally. See `docs/reviews/job-browser-actions.md`.

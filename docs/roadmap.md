@@ -27,3 +27,7 @@ Every cycle includes explore/propose/commit, apply via TDD/commit, review/fix, s
 ## Current verification limits
 
 Local macOS validation only until remote CI runs. Jenkins HTTP reads are verified against local fixtures, not a live controller. Native window/tray smoke and app-only screenshots are verified locally; Windows runtime and remaining application parity are still outstanding. The overall reimplementation remains incomplete.
+
+## Next cycle assessment
+
+With project/console navigation implemented, the next action gap is **Run build**. The original `BusinessComponents/JenkinsService.cs` posts to `build?delay=0sec` with optional project token/cause. Implement a background authenticated trigger with explicit user activation, Jenkins CSRF/session handling, no automatic replay of a possibly accepted POST, redacted failures and loopback request tests before connecting the monitor UI. Per-project build tokens need a vault-backed design rather than plaintext configuration. Native notifications/sounds and Windows runtime/package verification remain separate major parity gaps.

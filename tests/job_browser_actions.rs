@@ -79,6 +79,8 @@ fn rejects_unsafe_references_and_controllers() {
         "job/../api/",
         "job/%2e%2e/api/",
         "job/%2E/api/",
+        "job/folder%2f..%2Fapi/",
+        "job/%2e%2e%2fapi/",
         "job/api/?token=secret",
         "job/api/#fragment",
         "job\\api/",
@@ -100,4 +102,10 @@ fn rejects_unsafe_references_and_controllers() {
         k.controller = controller.into();
         assert!(Destinations::for_job(&k, &view("blue", None)).is_none());
     }
+}
+
+#[test]
+fn encoded_branch_separator_is_preserved_when_it_is_not_traversal() {
+    let d = Destinations::for_job(&key("job/feature%2Fmain/"), &view("blue", None)).unwrap();
+    assert_eq!(d.project, "https://ci.example/jenkins/job/feature%2Fmain/");
 }
