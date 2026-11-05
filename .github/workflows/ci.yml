@@ -37,8 +37,30 @@ jobs:
         with:
           name: RustyJenkinsTray-macos-dev
           path: target/bundle/RustyJenkinsTray-macos-dev.zip
+      - name: Build Windows release with static CRT
+        if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --bin rusty-jenkins-tray --target x86_64-pc-windows-msvc --locked
+      - name: Package and verify extracted Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo run --bin package-windows --locked -- target/x86_64-pc-windows-msvc/release/rusty-jenkins-tray.exe target/package/RustyJenkinsTray-windows-x64-dev.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed.' }
+          $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata failed.' }
+          ./scripts/verify-windows-package.ps1 -Executable target/x86_64-pc-windows-msvc/release/rusty-jenkins-tray.exe -Archive target/package/RustyJenkinsTray-windows-x64-dev.zip -Version $metadata.packages[0].version -Captures target/windows-package-smoke
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: RustyJenkinsTray-windows-x64-dev
+          path: target/package/RustyJenkinsTray-windows-x64-dev.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-smoke-${{ matrix.os }}
-          path: target/desktop-smoke-*.png
+          path: |
+            target/desktop-smoke-*.png
+            target/windows-package-smoke/*

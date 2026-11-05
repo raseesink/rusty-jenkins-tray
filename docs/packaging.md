@@ -1,4 +1,6 @@
-# macOS development app
+# Development packages
+
+## macOS app
 
 Build on macOS with the pinned Rust toolchain and Apple's `plutil`, `codesign` and `ditto` tools:
 
@@ -31,3 +33,36 @@ For fixture-only verification from another working directory, use absolute paths
 This creates the output directory and exercises native tray animation, hide/reopen, both window captures and cooperative Quit without reading user settings or credentials. The ignored `signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory` test also verifies metadata, the published signature, ZIP extraction, the extracted signature and unchanged bundle contents. `scripts/coverage.sh` includes it on macOS. A loose executable intentionally fails `--require-bundle`. The macOS-specific packaging smoke is excluded on Windows; Windows runtime evidence is still outstanding.
 
 Bundle identity is a prerequisite for modern native notifications. This cycle does not implement permission prompts, visible native alerts or sounds; those are the next integration work.
+
+## Windows x64 portable ZIP
+
+On a Windows development host with Visual Studio C++ build tools and the pinned Rust toolchain, build with static CRT and create a new ZIP:
+
+```powershell
+$priorRustFlags = $env:RUSTFLAGS
+try {
+    $env:RUSTFLAGS = '-C target-feature=+crt-static'
+    cargo build --release --bin rusty-jenkins-tray --target x86_64-pc-windows-msvc --locked
+    if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+} finally { $env:RUSTFLAGS = $priorRustFlags }
+cargo run --bin package-windows --locked -- target/x86_64-pc-windows-msvc/release/rusty-jenkins-tray.exe target/package/RustyJenkinsTray-windows-x64-dev.zip
+```
+
+Extract the complete ZIP and run `RustyJenkinsTray/rusty-jenkins-tray.exe`. This unsigned development package targets Windows 10 or later with an OpenGL driver. It has no installer, code signature, login registration or automatic updates. Windows policy may require a trusted publisher for distribution; signing remains release work.
+
+The archive contains exactly the executable, `manifest.json` and `README.txt` under `RustyJenkinsTray/`. The manifest records the Cargo version, application ID, architecture, fixed executable name and SHA-256 of the archived bytes. It is an integrity record, not proof of publisher trust. The packager validates PE headers/sections, x64 PE32+ architecture, executable/non-DLL characteristics, GUI/CUI subsystem and a file-backed executable entry. It does not prove arbitrary DLL dependency closure or Windows loader acceptance. Identical input bytes generate identical ZIP bytes. The command can run on macOS to package an already-built Windows executable; that does not run Windows code.
+
+The command reads only the input file and never collects adjacent files, settings or vault entries. It stages beside the output and finalizes/synchronizes before publication without replacing existing files, directories or symlinks. Input bytes are read once for validation, hashing and archiving. Use an unused output name; failures return redacted errors and remove private staging.
+
+Normal startup keeps the existing standard per-user settings path and Windows Credential Manager identity. Closing hides to tray; tray Open restores the window and Quit ends monitoring. Deleting the extracted folder removes the application files while retaining settings/credentials.
+
+For fixture-only verification on Windows:
+
+```powershell
+$metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+./scripts/verify-windows-package.ps1 -Executable target/x86_64-pc-windows-msvc/release/rusty-jenkins-tray.exe -Archive target/package/RustyJenkinsTray-windows-x64-dev.zip -Version $metadata.packages[0].version -Captures target/windows-package-smoke
+```
+
+Choose a new capture directory. The script checks the exact archive entries, product/version/identity, digest and byte equality; extracts into temporary state; runs the extracted executable from an unrelated directory with a 60-second timeout; and checks the native smoke exit and light/dark captures. It always cleans extraction and stops its process on failure. No real settings, credentials or controllers are accessed by smoke mode. CI is configured to build/package/verify on Windows and upload the ZIP only after success, retaining captures/logs for diagnosis.
+
+Local macOS tests verify PE fixtures, ZIP round-trip/exact bytes, reproducibility, CLI errors, failed writes/sync/publication and destination races. YAML parsing and workflow/script review are local checks. No Windows host or Git remote is connected in this checkout; this is configured CI, not an observed Windows build or runtime result. A local GNU cross-check stops at the missing MinGW C compiler. Actual Windows execution, native credential/alert behavior and trusted installer/signing verification remain outstanding.

@@ -8,7 +8,8 @@ description = "Cross-platform Jenkins tray monitor"
 license = "MIT"
 
 [dependencies]
-goblin = { version = "0.10.7", default-features = false, features = ["std", "mach64"] }
+goblin = { version = "0.10.7", default-features = false, features = ["std", "mach64", "pe64"] }
+zip = { version = "9.4.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 scroll = "0.13.0"
 tempfile = "3"
 time = "0.3.55"

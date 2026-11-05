@@ -9,6 +9,7 @@ pub mod jenkins;
 pub mod notifications;
 pub mod polling;
 pub mod tray;
+pub mod windows_package;
 
 /// Result severity in the original Jenkins Tray ordering.
 /// Unknown is lower than successful; indeterminate represents known uncertainty.
