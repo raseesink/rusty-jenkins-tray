@@ -270,6 +270,14 @@ impl Desktop {
         if let Some(error) = self.error {
             ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
         }
+        if !self.settings_open
+            && let Some(error) = self
+                .settings
+                .as_ref()
+                .and_then(|settings| settings.authentication.error)
+        {
+            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+        }
         if self.quitting {
             ui.label("Stopping monitoring…");
         }

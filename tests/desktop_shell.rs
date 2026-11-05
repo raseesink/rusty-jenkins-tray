@@ -960,3 +960,77 @@ fn credential_worker_panic_is_joined_during_desktop_exit() {
     assert!(desktop.closed);
     assert_eq!(desktop.error, Some(DesktopError::Worker));
 }
+
+#[test]
+fn credential_failure_stays_visible_after_leaving_settings() {
+    use rusty_jenkins_tray::{
+        credentials::{CredentialError, Credentials},
+        desktop::authentication::{CredentialBackend, CredentialWorker},
+    };
+    use std::sync::mpsc;
+    struct Fails {
+        started: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+    impl CredentialBackend for Fails {
+        fn presence(&mut self, _: &str) -> Result<bool, CredentialError> {
+            Ok(false)
+        }
+        fn save(&mut self, _: &str, _: &Credentials) -> Result<(), CredentialError> {
+            self.started.send(()).unwrap();
+            self.release.recv_timeout(Duration::from_secs(3)).unwrap();
+            Err(CredentialError::Unavailable)
+        }
+        fn forget(&mut self, _: &str) -> Result<(), CredentialError> {
+            Ok(())
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    settings.name = "CI".into();
+    settings.url = "https://ci.example/".into();
+    settings.save().unwrap();
+    desktop.configuration = settings.configuration().clone();
+    let (started, ready) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    settings
+        .authentication
+        .attach(CredentialWorker::spawn(Box::new(Fails {
+            started,
+            release: wait,
+        })));
+    settings.authentication.username.push_str("user");
+    settings.authentication.token.push_str("token");
+    settings.authentication.save().unwrap();
+    ready.recv_timeout(Duration::from_secs(3)).unwrap();
+    desktop.settings = Some(settings);
+    desktop.settings_open = true;
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
+    release.send(()).unwrap();
+    let ctx = egui::Context::default();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while harness
+        .state()
+        .settings
+        .as_ref()
+        .unwrap()
+        .authentication
+        .busy()
+    {
+        harness.state_mut().tick(&ctx, 0);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    harness.run();
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(
+        harness
+            .query_by_label("Unable to access the secure credential store. Try again.")
+            .is_some()
+    );
+}
