@@ -1,3 +1,4 @@
+use super::projects::{DiscoveryWorker, JenkinsDiscovery};
 use super::settings::{ControllerSettings, SettingsError, configuration_path};
 use super::{Action, Desktop, DesktopError, Monitoring, Tray};
 use crate::{
@@ -316,11 +317,24 @@ fn smoke_result(enabled: bool, flags: u32) -> Result<(), DesktopError> {
 fn monitor_from_vault(
     configuration: Configuration,
     vault: Result<CredentialVault, CredentialError>,
-) -> Result<WorkerMonitor, DesktopError> {
+) -> Result<
+    (
+        WorkerMonitor,
+        DiscoveryWorker,
+        std::sync::mpsc::Receiver<super::projects::DiscoveryUpdate>,
+    ),
+    DesktopError,
+> {
     let vault = vault.map_err(|_| DesktopError::Worker)?;
-    Ok(WorkerMonitor::spawn(
-        configuration,
-        Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
+    let (discovery, updates) =
+        DiscoveryWorker::spawn(Box::new(JenkinsDiscovery::new(vault.clone())));
+    Ok((
+        WorkerMonitor::spawn(
+            configuration,
+            Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
+        ),
+        discovery,
+        updates,
     ))
 }
 fn configuration_error(_: SettingsError) -> DesktopError {
@@ -342,10 +356,14 @@ fn prepare_with_directory(
     } else {
         let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
             .map_err(configuration_error)?;
-        let settings = ControllerSettings::open(&path).map_err(configuration_error)?;
+        let mut settings = ControllerSettings::open(&path).map_err(configuration_error)?;
         let configuration = settings.configuration().clone();
-        monitor_from_vault(configuration.clone(), CredentialVault::native())
-            .map(|monitor| (configuration, monitor, Some(settings)))
+        monitor_from_vault(configuration.clone(), CredentialVault::native()).map(
+            |(monitor, discovery, updates)| {
+                settings.attach_discovery((discovery, updates));
+                (configuration, monitor, Some(settings))
+            },
+        )
     }
 }
 

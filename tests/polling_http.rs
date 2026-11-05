@@ -250,3 +250,76 @@ fn worker_connects_saved_selection_vault_http_and_tray_while_other_jobs_fail() {
     );
     assert!(views.next().unwrap().error.is_none());
 }
+
+#[test]
+fn discovery_source_uses_controller_credentials_and_keeps_errors_explicit() {
+    use rusty_jenkins_tray::desktop::projects::{DiscoverySource, JenkinsDiscovery, ProjectsError};
+    use rusty_jenkins_tray::jenkins::DiscoveryError;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
+    let fixture = thread::spawn(move || {
+        for auth in [Some("Basic dXNlcjp0b2tlbg=="), None] {
+            let until = Instant::now() + Duration::from_secs(3);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < until);
+                        thread::yield_now();
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut bytes = vec![];
+            while !bytes.ends_with(b"\r\n\r\n") {
+                let mut b = [0];
+                stream.read_exact(&mut b).unwrap();
+                bytes.push(b[0]);
+            }
+            let request = String::from_utf8(bytes).unwrap();
+            assert!(request.starts_with("GET /jenkins/api/json?"));
+            let actual = request.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case("authorization")
+                    .then_some(value.trim())
+            });
+            assert_eq!(actual, auth);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{{\"jobs\":[]}}"
+            )
+            .unwrap();
+        }
+    });
+    let store = mock::Store::new().unwrap();
+    let vault = CredentialVault::with_store(store);
+    vault
+        .save(&base, &Credentials::new("user", "token").unwrap())
+        .unwrap();
+    let mut source = JenkinsDiscovery::new(vault.clone());
+    assert_eq!(source.discover(&base, &|| false), Ok(vec![]));
+    vault.delete(&base).unwrap();
+    assert_eq!(source.discover(&base, &|| false), Ok(vec![]));
+    fixture.join().unwrap();
+    assert_eq!(
+        source.discover(&base, &|| true),
+        Err(ProjectsError::Discovery(DiscoveryError::Cancelled))
+    );
+    assert_eq!(
+        source.discover("https://user:secret@ci.example/", &|| false),
+        Err(ProjectsError::Client(ClientError::Credentials(
+            CredentialError::InvalidUrl
+        )))
+    );
+    for error in [
+        ProjectsError::Client(ClientError::Credentials(CredentialError::Unavailable)),
+        ProjectsError::Discovery(DiscoveryError::Read(ReadError::Transport)),
+    ] {
+        assert!(!error.to_string().contains("secret"));
+    }
+}

@@ -348,3 +348,30 @@ fn exhausted_budget_stops_before_reading_another_container() {
     );
     fixture.join().unwrap();
 }
+
+#[test]
+fn cancellation_before_after_and_during_traversal_never_returns_partial_success() {
+    use std::cell::Cell;
+    let client = JenkinsClient::new("http://127.0.0.1:1/", None, Duration::from_secs(1)).unwrap();
+    assert_eq!(
+        client.discover_until(10, &|| true),
+        Err(DiscoveryError::Cancelled)
+    );
+    for jobs in [
+        vec![],
+        vec![entry("folder", "job/folder/", Some(FOLDER), None)],
+    ] {
+        let (base, handle) = server(vec![step("", jobs)]);
+        let calls = Cell::new(0);
+        let client = JenkinsClient::new(&base, None, Duration::from_secs(1)).unwrap();
+        assert_eq!(
+            client.discover_until(10, &|| {
+                let before = calls.get();
+                calls.set(before + 1);
+                before >= 1
+            }),
+            Err(DiscoveryError::Cancelled)
+        );
+        handle.join().unwrap();
+    }
+}

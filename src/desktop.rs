@@ -11,6 +11,7 @@ use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{path::Path, time::Duration};
 
 mod native;
+pub mod projects;
 pub mod settings;
 pub use native::{LaunchOptions, WorkerMonitor, run};
 
@@ -152,6 +153,9 @@ impl Desktop {
             Action::Quit => {
                 self.quitting = true;
                 self.monitor.stop();
+                if let Some(settings) = &mut self.settings {
+                    settings.stop_discovery();
+                }
             }
         }
     }
@@ -167,9 +171,25 @@ impl Desktop {
                 self.action(Action::Quit, ctx);
             }
         }
+        if !self.quitting
+            && let Some(settings) = &mut self.settings
+        {
+            settings.poll_projects();
+        }
         if self.quitting {
-            if !self.closed && self.monitor.is_finished() {
+            if !self.closed
+                && self.monitor.is_finished()
+                && self
+                    .settings
+                    .as_ref()
+                    .is_none_or(|settings| settings.discovery_finished())
+            {
                 if self.monitor.join().is_err() {
+                    self.monitoring_failed();
+                }
+                if let Some(settings) = &mut self.settings
+                    && settings.join_discovery().is_err()
+                {
                     self.monitoring_failed();
                 }
                 self.closed = true;
@@ -260,80 +280,169 @@ impl Desktop {
             return;
         }
         let mut actions = Vec::new();
-        egui::CentralPanel::default().frame(egui::Frame::central_panel(ui.style()).inner_margin(24)).show(ui,|ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Jenkins").size(30.0).strong());
-                ui.label(RichText::new("TRAY MONITOR").small().color(Color32::from_rgb(100,116,139)));
-            });
-            ui.label("Your builds, at a glance.");
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(tray::tooltip(self.status())).color(status_color(self.status().result)).strong());
-                ui.checkbox(&mut self.dark,"Dark theme");
-                if ui.add_enabled(self.settings.is_some(),egui::Button::new("Settings")).clicked() {self.settings_open = true;}
-                for (label,action) in [("Refresh",Action::Refresh),("Cancel refresh",Action::Cancel),("Hide to tray",Action::Hide),("Quit",Action::Quit)] {
-                    if ui.button(label).clicked() {actions.push(action);}
-                }
-            });
-            self.show_monitoring_state(ui);
-            ui.separator();
-            ui.horizontal(|ui| {
-                let label=ui.label("Search jobs");
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Project or folder name").desired_width(320.0)).labelled_by(label.id);
-            });
-            let query=self.search.to_lowercase();
-            let mut count=0;
-            let mut ack_actions=Vec::new();
-            egui::ScrollArea::vertical().show(ui,|ui| {
-                if let Some(report)=&self.report {
-                    for (controller,settings) in self.configuration.servers() {
-                        let jobs:Vec<_>=report.jobs.iter().filter(|(key,view)|key.controller==*controller && view.path.join(" / ").to_lowercase().contains(&query)).collect();
-                        if jobs.is_empty() {continue;}
-                        ui.add_space(10.0);
-                        ui.heading(&settings.display_name);
-                        ui.label(RichText::new(controller).small().weak());
-                        for (key,view) in jobs {
-                            count+=1;
-                            ui.push_id((&key.controller,&key.relative_url),|ui| {
-                                egui::Frame::group(ui.style()).inner_margin(16).corner_radius(10).show(ui,|ui| {
-                                    ui.set_min_width((ui.available_width()-8.0).max(0.0));
-                                    ui.label(RichText::new(view.path.join(" / ")).size(18.0).strong());
-                                    let status=view.status();
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.colored_label(status_color(status.result),tray::tooltip(status));
-                                        if let Some(build)=view.snapshot.as_ref().and_then(|snapshot|snapshot.last_build.as_ref()) {
-                                            ui.label(format!("Last build #{}",build.number));
-                                        }
-                                        if let Some(error)=view.error {ui.label(format!("Stale · {error:?}"));}
-                                    });
-                                    ui.horizontal_wrapped(|ui| {
-                                        if self.policy.is_acknowledged(key) {
-                                            if ui.button("Clear acknowledgement").clicked() {ack_actions.push((key.clone(),0));}
-                                        } else {
-                                            if ui.add_enabled(self.policy.can_acknowledge_build(key),egui::Button::new("Acknowledge build")).clicked() {ack_actions.push((key.clone(),1));}
-                                            if ui.button("Acknowledge project").clicked() {ack_actions.push((key.clone(),2));}
-                                        }
-                                    });
-                                });
-                            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Jenkins").size(30.0).strong());
+                    ui.label(
+                        RichText::new("TRAY MONITOR")
+                            .small()
+                            .color(Color32::from_rgb(100, 116, 139)),
+                    );
+                });
+                ui.label("Your builds, at a glance.");
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(tray::tooltip(self.status()))
+                            .color(status_color(self.status().result))
+                            .strong(),
+                    );
+                    ui.checkbox(&mut self.dark, "Dark theme");
+                    if ui
+                        .add_enabled(self.settings.is_some(), egui::Button::new("Settings"))
+                        .clicked()
+                    {
+                        self.settings_open = true;
+                    }
+                    for (label, action) in [
+                        ("Refresh", Action::Refresh),
+                        ("Cancel refresh", Action::Cancel),
+                        ("Hide to tray", Action::Hide),
+                        ("Quit", Action::Quit),
+                    ] {
+                        if ui.button(label).clicked() {
+                            actions.push(action);
                         }
                     }
-                    ui.add_space(12.0);
-                    ui.label(format!("Last refresh · {:.1}s since monitoring started",report.completed_at.as_secs_f64()));
-                } else if self.configuration.servers().values().any(|server|!server.selected.is_empty()) {ui.label("Connecting to Jenkins…");}
-                if count==0 {
-                    if query.is_empty() {ui.label("No monitored jobs yet.");ui.label("Add a server in Settings to get started. Select monitored projects in your configuration file.");}
-                    else {ui.label("No jobs match your search.");}
+                });
+                self.show_monitoring_state(ui);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let label = ui.label("Search jobs");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.search)
+                            .hint_text("Project or folder name")
+                            .desired_width(320.0),
+                    )
+                    .labelled_by(label.id);
+                });
+                let query = self.search.to_lowercase();
+                let mut count = 0;
+                let mut ack_actions = Vec::new();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    if let Some(report) = &self.report {
+                        for (controller, settings) in self.configuration.servers() {
+                            let jobs: Vec<_> = report
+                                .jobs
+                                .iter()
+                                .filter(|(key, view)| {
+                                    key.controller == *controller
+                                        && view.path.join(" / ").to_lowercase().contains(&query)
+                                })
+                                .collect();
+                            if jobs.is_empty() {
+                                continue;
+                            }
+                            ui.add_space(10.0);
+                            ui.heading(&settings.display_name);
+                            ui.label(RichText::new(controller).small().weak());
+                            for (key, view) in jobs {
+                                count += 1;
+                                ui.push_id((&key.controller, &key.relative_url), |ui| {
+                                    egui::Frame::group(ui.style())
+                                        .inner_margin(16)
+                                        .corner_radius(10)
+                                        .show(ui, |ui| {
+                                            ui.set_min_width((ui.available_width() - 8.0).max(0.0));
+                                            ui.label(
+                                                RichText::new(view.path.join(" / "))
+                                                    .size(18.0)
+                                                    .strong(),
+                                            );
+                                            let status = view.status();
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.colored_label(
+                                                    status_color(status.result),
+                                                    tray::tooltip(status),
+                                                );
+                                                if let Some(build) =
+                                                    view.snapshot.as_ref().and_then(|snapshot| {
+                                                        snapshot.last_build.as_ref()
+                                                    })
+                                                {
+                                                    ui.label(format!(
+                                                        "Last build #{}",
+                                                        build.number
+                                                    ));
+                                                }
+                                                if let Some(error) = view.error {
+                                                    ui.label(format!("Stale · {error:?}"));
+                                                }
+                                            });
+                                            ui.horizontal_wrapped(|ui| {
+                                                if self.policy.is_acknowledged(key) {
+                                                    if ui.button("Clear acknowledgement").clicked()
+                                                    {
+                                                        ack_actions.push((key.clone(), 0));
+                                                    }
+                                                } else {
+                                                    if ui
+                                                        .add_enabled(
+                                                            self.policy.can_acknowledge_build(key),
+                                                            egui::Button::new("Acknowledge build"),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        ack_actions.push((key.clone(), 1));
+                                                    }
+                                                    if ui.button("Acknowledge project").clicked() {
+                                                        ack_actions.push((key.clone(), 2));
+                                                    }
+                                                }
+                                            });
+                                        });
+                                });
+                            }
+                        }
+                        ui.add_space(12.0);
+                        ui.label(format!(
+                            "Last refresh · {:.1}s since monitoring started",
+                            report.completed_at.as_secs_f64()
+                        ));
+                    } else if self
+                        .configuration
+                        .servers()
+                        .values()
+                        .any(|server| !server.selected.is_empty())
+                    {
+                        ui.label("Connecting to Jenkins…");
+                    }
+                    if count == 0 {
+                        if query.is_empty() {
+                            ui.label("No monitored jobs yet.");
+                            ui.label("Choose a server and monitored projects in Settings.");
+                        } else {
+                            ui.label("No jobs match your search.");
+                        }
+                    }
+                });
+                for (key, action) in ack_actions {
+                    match action {
+                        0 => {
+                            self.policy.clear_build_acknowledgement(&key);
+                            self.policy.set_project_acknowledged(&key, false);
+                        }
+                        1 => {
+                            self.policy.acknowledge_build(&key);
+                        }
+                        _ => {
+                            self.policy.set_project_acknowledged(&key, true);
+                        }
+                    }
                 }
             });
-            for (key,action) in ack_actions {
-                match action {
-                    0=>{self.policy.clear_build_acknowledgement(&key);self.policy.set_project_acknowledged(&key,false);},
-                    1=>{self.policy.acknowledge_build(&key);},
-                    _=>{self.policy.set_project_acknowledged(&key,true);},
-                }
-            }
-        });
         for action in actions {
             self.action(action, &ctx);
         }

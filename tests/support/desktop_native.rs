@@ -166,6 +166,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     });
     harness.step();
     harness.state_mut().smoke = true;
+    harness.state_mut().desktop.report = None;
     harness.state_mut().epoch = Instant::now() - Duration::from_secs(5);
     harness.step();
     assert_eq!(harness.state().phase, 5);

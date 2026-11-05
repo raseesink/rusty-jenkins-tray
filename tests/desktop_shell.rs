@@ -590,3 +590,158 @@ fn queued_old_report_cannot_restore_removed_jobs_after_refresh_submission_fails(
     assert!(desktop.report.as_ref().unwrap().jobs.is_empty());
     assert_eq!(desktop.status().result, BuildResult::Indeterminate);
 }
+
+#[test]
+fn quit_waits_for_discovery_without_blocking_the_desktop_thread() {
+    use rusty_jenkins_tray::desktop::projects::{DiscoverySource, DiscoveryWorker, ProjectsError};
+    use std::sync::mpsc;
+    struct Gated {
+        started: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+    impl DiscoverySource for Gated {
+        fn discover(
+            &mut self,
+            _: &str,
+            _: &dyn Fn() -> bool,
+        ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+            self.started.send(()).unwrap();
+            self.release.recv_timeout(Duration::from_secs(3)).unwrap();
+            Ok(vec![])
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    let (started, ready) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    settings.attach_discovery(DiscoveryWorker::spawn(Box::new(Gated {
+        started,
+        release: wait,
+    })));
+    settings.select("https://ci.example/");
+    ready.recv_timeout(Duration::from_secs(3)).unwrap();
+    desktop.settings = Some(settings);
+    monitor.borrow_mut().finished = true;
+    let ctx = egui::Context::default();
+    desktop.action(Action::Quit, &ctx);
+    desktop.tick(&ctx, 0);
+    assert!(!desktop.closed);
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !desktop.closed {
+        desktop.tick(&ctx, 125);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(desktop.error, None);
+}
+
+#[test]
+fn project_checkbox_and_clear_publish_monitoring_revisions_after_persistence() {
+    use rusty_jenkins_tray::desktop::projects::{DiscoverySource, DiscoveryWorker, ProjectsError};
+    struct Source;
+    impl DiscoverySource for Source {
+        fn discover(
+            &mut self,
+            _: &str,
+            _: &dyn Fn() -> bool,
+        ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+            Ok(vec![DiscoveredJob {
+                path: vec!["Platform".into(), "API".into()],
+                job: JobEntry {
+                    name: "API".into(),
+                    url: "https://ci.example/job/api/".into(),
+                    class: None,
+                    color: Some("blue".into()),
+                },
+            }])
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            c.clear_selected("https://ci.example/")
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    settings.attach_discovery(DiscoveryWorker::spawn(Box::new(Source)));
+    settings.select("https://ci.example/");
+    desktop.settings = Some(settings);
+    let ctx = egui::Context::default();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while desktop.settings.as_ref().unwrap().loading {
+        desktop.tick(&ctx, 0);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Settings").click();
+    harness.run();
+    harness.get_by_label("Platform / API").click();
+    harness.run();
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(
+        rusty_jenkins_tray::config::ConfigStore::open(&path)
+            .unwrap()
+            .config(),
+        &harness.state().configuration
+    );
+    monitor.borrow_mut().updates = vec![update(1)];
+    harness.state_mut().tick(&ctx, 0);
+    assert_eq!(harness.state().status().result, BuildResult::Failed);
+    harness.get_by_label("Clear all choices").click();
+    harness.run();
+    assert_eq!(monitor.borrow().refreshes, 2);
+    assert!(harness.state().report.as_ref().unwrap().jobs.is_empty());
+}
+
+#[test]
+fn a_panicked_discovery_worker_is_joined_and_exit_stays_explicit() {
+    use rusty_jenkins_tray::desktop::projects::{DiscoverySource, DiscoveryWorker, ProjectsError};
+    struct Panic;
+    impl DiscoverySource for Panic {
+        fn discover(
+            &mut self,
+            _: &str,
+            _: &dyn Fn() -> bool,
+        ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+            panic!("injected discovery panic");
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    settings.name = "CI".into();
+    settings.url = "https://ci.example/".into();
+    settings.save().unwrap();
+    settings.attach_discovery(DiscoveryWorker::spawn(Box::new(Panic)));
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !settings.discovery_finished() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let (mut desktop, monitor, _) = setup(settings.configuration().clone());
+    desktop.settings = Some(settings);
+    monitor.borrow_mut().finished = true;
+    let ctx = egui::Context::default();
+    desktop.action(Action::Quit, &ctx);
+    desktop.tick(&ctx, 0);
+    assert!(desktop.closed);
+    assert_eq!(desktop.error, Some(DesktopError::Worker));
+}

@@ -1,7 +1,13 @@
 //! Controller drafts publish only after the non-secret store commits.
+use super::projects::{DiscoveryUpdate, DiscoveryWorker, ProjectsError};
 use crate::config::{ConfigError, ConfigStore, Configuration};
+use crate::{jenkins::DiscoveredJob, polling::WorkerError};
 use eframe::egui;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::Receiver,
+};
+mod picker;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsError {
@@ -47,6 +53,12 @@ pub struct ControllerSettings {
     pub url: String,
     removing: bool,
     pub error: Option<SettingsError>,
+    discovery: Option<(DiscoveryWorker, Receiver<DiscoveryUpdate>)>,
+    expected_discovery: Option<(u64, String)>,
+    jobs: Vec<DiscoveredJob>,
+    pub loading: bool,
+    pub discovery_error: Option<ProjectsError>,
+    pub project_search: String,
 }
 impl ControllerSettings {
     pub fn open(path: &Path) -> Result<Self, SettingsError> {
@@ -58,6 +70,12 @@ impl ControllerSettings {
                 url: String::new(),
                 removing: false,
                 error: None,
+                discovery: None,
+                expected_discovery: None,
+                jobs: Vec::new(),
+                loading: false,
+                discovery_error: None,
+                project_search: String::new(),
             })
             .map_err(SettingsError::Configuration)
     }
@@ -65,6 +83,7 @@ impl ControllerSettings {
         self.store.config()
     }
     pub fn new_server(&mut self) {
+        self.reset_projects();
         self.original = None;
         self.name.clear();
         self.url.clear();
@@ -80,6 +99,7 @@ impl ControllerSettings {
         self.original = Some(controller.into());
         self.removing = false;
         self.error = None;
+        self.reload_projects();
         true
     }
     pub fn cancel(&mut self) {
@@ -149,6 +169,7 @@ impl ControllerSettings {
                 .collect();
             egui::ScrollArea::vertical()
                 .id_salt("servers")
+                .max_height(220.0)
                 .show(left, |ui| {
                     for (url, name, count) in servers {
                         ui.group(|ui| {
@@ -213,6 +234,7 @@ impl ControllerSettings {
                 right.colored_label(egui::Color32::from_rgb(220, 60, 60), error.to_string());
             }
         });
+        changed |= self.project_panel(ui);
         changed
     }
 }

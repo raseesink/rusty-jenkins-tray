@@ -60,6 +60,7 @@ impl Credentials {
     }
 }
 
+#[derive(Clone)]
 pub struct CredentialVault {
     store: Arc<CredentialStore>,
 }
