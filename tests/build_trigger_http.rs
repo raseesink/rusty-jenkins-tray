@@ -450,3 +450,196 @@ fn build_source_resolves_saved_job_options_and_fails_before_network_on_corruptio
     );
     assert_eq!(s.requests().len(), 1);
 }
+
+#[test]
+fn abort_posts_only_the_numbered_encoded_build_and_preserves_auth_and_anonymous_sessions() {
+    for authenticated in [false, true] {
+        let mut responses = Vec::new();
+        if !authenticated {
+            responses.push(response(
+                200,
+                "Set-Cookie: sid=abort; Path=/\r\n",
+                &crumb("Jenkins-Crumb", "abort-crumb"),
+            ));
+        }
+        responses.push(response(202, "", ""));
+        let s = Server::new(responses);
+        s.client(authenticated)
+            .abort_build(&format!("{}job/team/job/feature%2Fmain/", s.base), 42)
+            .unwrap();
+        let requests = s.requests();
+        let post = requests.last().unwrap();
+        assert!(post.starts_with("POST /jenkins/job/team/job/feature%2Fmain/42/stop HTTP/1.1\r\n"));
+        assert!(
+            !post.contains("lastBuild")
+                && !post.contains("delay=")
+                && !post.contains("token=")
+                && !post.contains("cause=")
+        );
+        assert_eq!(requests.len(), if authenticated { 1 } else { 2 });
+        if authenticated {
+            assert!(post.to_lowercase().contains("authorization: basic"));
+        } else {
+            assert!(
+                post.to_lowercase().contains("jenkins-crumb: abort-crumb")
+                    && post.contains("sid=abort")
+            );
+        }
+    }
+    for code in [200, 204] {
+        let s = Server::new(vec![response(code, "", "")]);
+        s.client(true)
+            .abort_build(&format!("{}job/a/", s.base), u64::MAX)
+            .unwrap();
+        assert!(s.requests()[0].contains(&format!("/{}/stop HTTP", u64::MAX)));
+    }
+}
+#[test]
+fn abort_acknowledges_only_expected_redirect_destinations_without_following() {
+    for code in [302, 303] {
+        for location in [".", "..", "/jenkins/job/a/42/", "/jenkins/job/a/"] {
+            let s = Server::new(vec![response(
+                code,
+                &format!("Location: {location}\r\n"),
+                "",
+            )]);
+            s.client(true)
+                .abort_build(&format!("{}job/a/", s.base), 42)
+                .unwrap();
+            assert_eq!(s.requests().len(), 1);
+        }
+        for location in [
+            "",
+            "/login",
+            "/jenkins/",
+            "/jenkins/job/a/43/",
+            "/jenkins/job/a/42/?login=true",
+            "https://foreign.invalid/",
+            "http://user:secret@foreign.invalid/",
+            "http://[",
+            "é",
+        ] {
+            let s = Server::new(vec![response(
+                code,
+                &format!("Location: {location}\r\n"),
+                "",
+            )]);
+            assert_eq!(
+                s.client(true).abort_build(&format!("{}job/a/", s.base), 42),
+                Err(TriggerError::Http(code))
+            );
+            assert_eq!(s.requests().len(), 1);
+        }
+        let s = Server::new(vec![response(code, "", "")]);
+        assert_eq!(
+            s.client(true).abort_build(&format!("{}job/a/", s.base), 42),
+            Err(TriggerError::Http(code))
+        );
+    }
+}
+#[test]
+fn abort_invalid_preparation_http_failures_and_lost_response_never_replay() {
+    let s = Server::new(vec![]);
+    let client = s.client(false);
+    for resource in [
+        s.base.clone(),
+        "https://foreign.invalid/job/a/".into(),
+        format!("{}job/a/?secret=token", s.base),
+        format!("{}job/a/#fragment", s.base),
+    ] {
+        assert_eq!(
+            client.abort_build(&resource, 42),
+            Err(TriggerError::Preparation(ReadError::InvalidUrl))
+        );
+    }
+    assert_eq!(
+        client.abort_build(&format!("{}job/a/", s.base), 0),
+        Err(TriggerError::Preparation(ReadError::InvalidUrl))
+    );
+    assert!(s.requests().is_empty());
+    for code in [201, 301, 307, 308, 401, 403, 404, 500] {
+        let s = Server::new(vec![response(code, "Location: /login\r\n", "")]);
+        assert_eq!(
+            s.client(true).abort_build(&format!("{}job/a/", s.base), 42),
+            Err(TriggerError::Http(code))
+        );
+        assert_eq!(s.requests().len(), 1);
+    }
+    let s = Server::new(vec![response(403, "", "")]);
+    assert_eq!(
+        s.client(false)
+            .abort_build(&format!("{}job/a/", s.base), 42),
+        Err(TriggerError::Preparation(ReadError::Http(403)))
+    );
+    assert_eq!(s.requests().len(), 1);
+    let s = Server::new(vec![String::new()]);
+    assert_eq!(
+        s.client(true).abort_build(&format!("{}job/a/", s.base), 42),
+        Err(TriggerError::Uncertain)
+    );
+    assert_eq!(s.requests().len(), 1);
+}
+
+#[test]
+fn abort_source_uses_only_controller_credentials_and_stops_before_network_on_vault_failure() {
+    use keyring_core::api::CredentialStoreApi;
+    use rusty_jenkins_tray::{
+        credentials::{
+            BUILD_OPTIONS_SERVICE, BuildOptions, ClientError, CredentialError, CredentialVault,
+            Credentials, SERVICE, build_options_identity,
+        },
+        desktop::builds::{BuildError, BuildSource, JenkinsBuildSource},
+        polling::JobKey,
+    };
+    let s = Server::new(vec![response(200, "", "")]);
+    let store = keyring_core::mock::Store::new().unwrap();
+    let vault = CredentialVault::with_store(store.clone());
+    let key = JobKey {
+        controller: s.base.clone(),
+        relative_url: "job/team/job/branch%2Fmain/".into(),
+    };
+    vault
+        .save(&s.base, &Credentials::new("user", "api-token").unwrap())
+        .unwrap();
+    vault
+        .save_build_options(
+            &build_options_identity(&key.controller, &key.relative_url).unwrap(),
+            &BuildOptions::new("job-secret", "cause").unwrap(),
+        )
+        .unwrap();
+    let options = store
+        .search(&std::collections::HashMap::from([(
+            "service",
+            BUILD_OPTIONS_SERVICE,
+        )]))
+        .unwrap()
+        .pop()
+        .unwrap();
+    options.set_secret(b"corrupt build-only options").unwrap();
+    let credential = store
+        .search(&std::collections::HashMap::from([("service", SERVICE)]))
+        .unwrap()
+        .pop()
+        .unwrap();
+    credential
+        .as_any()
+        .downcast_ref::<keyring_core::mock::Cred>()
+        .unwrap()
+        .set_error(keyring_core::Error::PlatformFailure(Box::new(
+            std::io::Error::other("private-token"),
+        )));
+    let source = JenkinsBuildSource::new(vault);
+    assert_eq!(
+        source.abort(&key, 42),
+        Err(BuildError::Client(ClientError::Credentials(
+            CredentialError::Unavailable
+        )))
+    );
+    assert!(s.requests().is_empty());
+    source.abort(&key, 42).unwrap();
+    assert_eq!(s.requests().len(), 1);
+    assert!(!s.requests()[0].contains("job-secret") && !s.requests()[0].contains("cause="));
+    let mut invalid = key;
+    invalid.relative_url = "../outside/".into();
+    assert_eq!(source.abort(&invalid, 42), Err(BuildError::InvalidJob));
+}

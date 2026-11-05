@@ -1573,6 +1573,13 @@ struct GatedBuild {
     result: Result<(), rusty_jenkins_tray::desktop::builds::BuildError>,
 }
 impl rusty_jenkins_tray::desktop::builds::BuildSource for GatedBuild {
+    fn abort(
+        &self,
+        key: &JobKey,
+        _: u64,
+    ) -> Result<(), rusty_jenkins_tray::desktop::builds::BuildError> {
+        self.trigger(key)
+    }
     fn trigger(
         &self,
         key: &rusty_jenkins_tray::polling::JobKey,
@@ -2622,4 +2629,299 @@ fn closed_options_errors_remain_visible_and_panicked_options_worker_is_joined() 
         h.state().builds.as_ref().unwrap().options.error,
         Some(OptionsError::Worker)
     );
+}
+
+fn running_update(number: u64) -> WorkerUpdate {
+    let mut report = update(0);
+    let build = report
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap();
+    build.building = Some(true);
+    build.number = number;
+    report
+}
+#[test]
+fn abort_confirmation_captures_number_and_revalidates_changed_or_stale_reports() {
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    monitor.borrow_mut().updates = vec![running_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.run();
+    h.get_by_label("Abort build").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert!(h.query_by_label("Abort build #42?").is_some());
+    assert!(started.try_recv().is_err());
+    monitor.borrow_mut().updates = vec![running_update(43)];
+    h.state_mut().tick(&egui::Context::default(), 125);
+    h.run();
+    assert!(
+        h.get_by_label("Confirm abort")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(h.query_by_label("Abort build #42?").is_some());
+    assert_eq!(
+        h.state_mut().confirm_abort(),
+        Err(rusty_jenkins_tray::desktop::builds::BuildError::NotRunning)
+    );
+    assert!(started.try_recv().is_err());
+    h.run();
+    h.get_by_label("Abort build").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Abort build #43?").is_some());
+    h.get_by_label("Cancel abort").click();
+    h.run();
+    assert!(started.try_recv().is_err());
+    h.get_by_label("Abort build").click_accesskit();
+    h.run();
+    h.get_by_label("Confirm abort").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+    assert_eq!(
+        h.state().builds.as_ref().unwrap().pending_operation(),
+        Some(rusty_jenkins_tray::desktop::builds::BuildOperation::Abort(
+            43
+        ))
+    );
+    assert!(
+        h.query_by_label("Requesting abort for build #43…")
+            .is_some()
+    );
+    assert!(h.get_by_label("Run build").accesskit_node().is_disabled());
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 250);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(
+        h.query_by_label("Abort request accepted for build #43. Check Jenkins for completion.")
+            .is_some()
+    );
+    assert!(h.query_by_label("Build queued.").is_none());
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(
+        h.state()
+            .report
+            .as_ref()
+            .unwrap()
+            .jobs
+            .values()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .last_build
+            .as_ref()
+            .unwrap()
+            .building,
+        Some(true)
+    );
+}
+
+#[test]
+fn abort_admission_and_dismissal_never_dispatch_unobserved_stale_or_hidden_work() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let (mut desktop, _, _) = setup(config());
+    assert_eq!(desktop.begin_abort(&key), Err(BuildError::Stopped));
+    assert_eq!(desktop.confirm_abort(), Err(BuildError::NotRunning));
+    let (mut h, monitor, started, _release) = build_harness(Ok(()));
+    assert_eq!(h.state_mut().begin_abort(&key), Err(BuildError::NotRunning));
+    h.run();
+    assert!(h.get_by_label("Abort build").accesskit_node().is_disabled());
+    for mode in 0..3 {
+        let mut report = running_update(42);
+        match mode {
+            0 => report.report.cancelled = true,
+            1 => {
+                report.report.jobs.values_mut().next().unwrap().error =
+                    Some(rusty_jenkins_tray::polling::PollError::Read(
+                        rusty_jenkins_tray::jenkins::ReadError::Transport,
+                    ))
+            }
+            _ => {
+                report
+                    .report
+                    .jobs
+                    .values_mut()
+                    .next()
+                    .unwrap()
+                    .snapshot
+                    .as_mut()
+                    .unwrap()
+                    .last_build
+                    .as_mut()
+                    .unwrap()
+                    .building = None
+            }
+        }
+        monitor.borrow_mut().updates = vec![report];
+        h.state_mut().tick(&egui::Context::default(), 125);
+        h.run();
+        assert!(h.get_by_label("Abort build").accesskit_node().is_disabled());
+        assert_eq!(h.state_mut().begin_abort(&key), Err(BuildError::NotRunning));
+    }
+    monitor.borrow_mut().updates = vec![running_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 250);
+    h.state_mut().begin_abort(&key).unwrap();
+    h.run();
+    h.get_by_label("Close window").click();
+    h.run();
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
+    h.state_mut().begin_abort(&key).unwrap();
+    h.state_mut()
+        .action(Action::Hide, &egui::Context::default());
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
+    h.state_mut().begin_abort(&key).unwrap();
+    h.state_mut().settings_open = true;
+    h.run();
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
+    h.state_mut().settings_open = false;
+    h.state_mut().begin_abort(&key).unwrap();
+    h.state_mut()
+        .configuration
+        .clear_selected(&key.controller)
+        .unwrap();
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    assert_eq!(h.state_mut().begin_abort(&key), Err(BuildError::Stopped));
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::Stopped));
+    assert!(started.try_recv().is_err());
+}
+
+#[test]
+fn dispatched_abort_survives_report_changes_and_quit_without_queued_build_feedback() {
+    use rusty_jenkins_tray::{
+        desktop::builds::{BuildError, BuildOperation},
+        jenkins::TriggerError,
+    };
+    for result in [Ok(()), Err(BuildError::Trigger(TriggerError::Uncertain))] {
+        let (mut h, monitor, started, release) = build_harness(result);
+        let key = update(0).report.jobs.pop_first().unwrap().0;
+        monitor.borrow_mut().updates = vec![running_update(42)];
+        h.state_mut().tick(&egui::Context::default(), 0);
+        h.state_mut().begin_abort(&key).unwrap();
+        h.state_mut().confirm_abort().unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(h.state_mut().begin_abort(&key), Err(BuildError::Busy));
+        monitor.borrow_mut().updates = vec![running_update(43)];
+        h.state_mut().tick(&egui::Context::default(), 125);
+        h.run();
+        assert!(
+            h.query_by_label("Requesting abort for build #42…")
+                .is_some()
+        );
+        if result.is_ok() {
+            monitor.borrow_mut().finished = true;
+            h.state_mut()
+                .action(Action::Quit, &egui::Context::default());
+            h.state_mut().tick(&egui::Context::default(), 250);
+            assert!(!h.state().closed);
+        }
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            h.state_mut().tick(&egui::Context::default(), 375);
+            std::thread::yield_now();
+        }
+        h.run();
+        assert_eq!(
+            h.state().builds.as_ref().unwrap().last_operation,
+            Some(BuildOperation::Abort(42))
+        );
+        assert!(h.query_by_label("Build queued.").is_none());
+        if result.is_ok() {
+            assert!(h.state().closed);
+            assert_eq!(monitor.borrow().refreshes, 0);
+        } else {
+            assert!(
+                h.query_by_label_contains("Abort request for build #42:")
+                    .is_some()
+            );
+            assert_eq!(monitor.borrow().refreshes, 0);
+        }
+    }
+}
+
+#[test]
+fn abort_confirmation_cancels_on_durable_removal_and_disables_while_another_action_runs() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    monitor.borrow_mut().updates = vec![running_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.state_mut().begin_abort(&key).unwrap();
+    h.state_mut().request_build(key.clone()).unwrap();
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    h.run();
+    assert!(
+        h.get_by_label("Confirm abort")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        h.query_by_label("Build actions are unavailable or busy.")
+            .is_some()
+    );
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 125);
+        std::thread::yield_now();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    h.state_mut()
+        .stop_monitoring(&key, &egui::Context::default())
+        .unwrap();
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
+    h.run();
+    assert!(h.query_by_label("Confirm abort").is_none());
 }

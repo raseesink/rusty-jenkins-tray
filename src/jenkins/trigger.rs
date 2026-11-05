@@ -28,13 +28,7 @@ impl JenkinsClient {
         resource: &str,
         options: Option<&crate::credentials::BuildOptions>,
     ) -> Result<(), TriggerError> {
-        let mut url = self
-            .resource_url(resource)
-            .map_err(TriggerError::Preparation)?;
-        // resource_url already proves the normalized base-path prefix.
-        if !super::valid_job_reference(&url.path()[self.base.path().len()..]) {
-            return Err(TriggerError::Preparation(ReadError::InvalidUrl));
-        }
+        let mut url = self.action_job_url(resource)?;
         url.set_path(&format!("{}build", url.path()));
         url.set_query(Some("delay=0sec"));
         let mut request = self.http.post(url);
@@ -45,17 +39,62 @@ impl JenkinsClient {
                 .collect();
             request = request.form(&fields);
         }
+        let response = self.send_action(request)?;
+        match response.status().as_u16() {
+            201 | 202 => Ok(()),
+            code => Err(TriggerError::Http(code)),
+        }
+    }
+    pub fn abort_build(&self, resource: &str, number: u64) -> Result<(), TriggerError> {
+        if number == 0 {
+            return Err(TriggerError::Preparation(ReadError::InvalidUrl));
+        }
+        let job = self.action_job_url(resource)?;
+        let mut build = job.clone();
+        build.set_path(&format!("{}{number}/", job.path()));
+        let mut stop = build.clone();
+        stop.set_path(&format!("{}stop", build.path()));
+        let response = self.send_action(self.http.post(stop.clone()))?;
+        match response.status().as_u16() {
+            200 | 202 | 204 => Ok(()),
+            code @ (302 | 303) => {
+                let destination = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| stop.join(value).ok());
+                if destination
+                    .as_ref()
+                    .is_some_and(|url| url == &job || url == &build)
+                {
+                    Ok(())
+                } else {
+                    Err(TriggerError::Http(code))
+                }
+            }
+            code => Err(TriggerError::Http(code)),
+        }
+    }
+    fn action_job_url(&self, resource: &str) -> Result<reqwest::Url, TriggerError> {
+        let url = self
+            .resource_url(resource)
+            .map_err(TriggerError::Preparation)?;
+        if !super::valid_job_reference(&url.path()[self.base.path().len()..]) {
+            return Err(TriggerError::Preparation(ReadError::InvalidUrl));
+        }
+        Ok(url)
+    }
+    fn send_action(
+        &self,
+        mut request: reqwest::blocking::RequestBuilder,
+    ) -> Result<reqwest::blocking::Response, TriggerError> {
         if let Some((username, token)) = &self.credentials {
             // Saved credentials are API tokens, which Jenkins exempts from CSRF.
             request = request.basic_auth(username.as_str(), Some(token.as_str()));
         } else if let Some((name, value)) = self.crumb()? {
             request = request.header(name, value);
         }
-        let response = request.send().map_err(|_| TriggerError::Uncertain)?;
-        match response.status().as_u16() {
-            201 | 202 => Ok(()),
-            code => Err(TriggerError::Http(code)),
-        }
+        request.send().map_err(|_| TriggerError::Uncertain)
     }
     fn crumb(&self) -> Result<Option<(HeaderName, HeaderValue)>, TriggerError> {
         let mut url = self.base.clone();

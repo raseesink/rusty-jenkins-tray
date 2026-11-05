@@ -17,6 +17,7 @@ pub enum BuildError {
     NotSelected,
     Stopped,
     InvalidJob,
+    NotRunning,
     Client(ClientError),
     Trigger(TriggerError),
     Worker,
@@ -27,6 +28,7 @@ impl std::fmt::Display for BuildError {
             Self::Busy=>"A build request is already in progress.",
             Self::NotSelected | Self::InvalidJob=>"This job is no longer available for submission.",
             Self::Stopped=>"Build submission has stopped.",
+            Self::NotRunning=>"The observed running build changed or is unavailable. Choose a current build.",
             Self::Client(_)=>"Unable to authenticate or prepare the build request. Check Jenkins before trying again.",
             Self::Worker | Self::Trigger(TriggerError::Uncertain)=>"Build request outcome is unknown. Check Jenkins before trying again.",
             Self::Trigger(_)=>"Build request failed or was rejected. Check Jenkins before trying again.",
@@ -36,6 +38,42 @@ impl std::fmt::Display for BuildError {
 impl std::error::Error for BuildError {}
 pub trait BuildSource: Send + Sync {
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError>;
+    fn abort(&self, key: &JobKey, number: u64) -> Result<(), BuildError>;
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BuildOperation {
+    Run,
+    Abort(u64),
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AbortTarget {
+    key: JobKey,
+    number: u64,
+}
+impl AbortTarget {
+    pub fn observed(report: &crate::polling::PollReport, key: &JobKey) -> Option<Self> {
+        if report.cancelled {
+            return None;
+        }
+        let view = report.jobs.get(key)?;
+        if view.error.is_some() {
+            return None;
+        }
+        let build = view.snapshot.as_ref()?.last_build.as_ref()?;
+        if build.building != Some(true) || build.number == 0 {
+            return None;
+        }
+        Some(Self {
+            key: key.clone(),
+            number: build.number,
+        })
+    }
+    pub fn key(&self) -> &JobKey {
+        &self.key
+    }
+    pub fn number(&self) -> u64 {
+        self.number
+    }
 }
 pub struct JenkinsBuildSource {
     vault: CredentialVault,
@@ -46,6 +84,14 @@ impl JenkinsBuildSource {
     }
 }
 impl BuildSource for JenkinsBuildSource {
+    fn abort(&self, key: &JobKey, number: u64) -> Result<(), BuildError> {
+        let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
+        self.vault
+            .client(&key.controller, Duration::from_secs(10))
+            .map_err(BuildError::Client)?
+            .abort_build(&url, number)
+            .map_err(BuildError::Trigger)
+    }
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError> {
         let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
         // The vault canonicalizes this pair. Navigation has already validated
@@ -63,12 +109,13 @@ impl BuildSource for JenkinsBuildSource {
             .map_err(BuildError::Trigger)
     }
 }
-type Pending = (JobKey, JoinHandle<Result<(), BuildError>>);
+type Pending = (JobKey, BuildOperation, JoinHandle<Result<(), BuildError>>);
 pub struct BuildActions {
     pub options: super::build_options::BuildOptionsEditor,
     source: Arc<dyn BuildSource>,
     pending: Option<Pending>,
     pub last: Option<(JobKey, Result<(), BuildError>)>,
+    pub last_operation: Option<BuildOperation>,
     stopped: bool,
 }
 impl BuildActions {
@@ -78,6 +125,7 @@ impl BuildActions {
             source,
             pending: None,
             last: None,
+            last_operation: None,
             stopped: false,
         }
     }
@@ -85,11 +133,33 @@ impl BuildActions {
         !self.stopped && self.pending.is_none() && !self.options.busy()
     }
     pub fn pending_key(&self) -> Option<&JobKey> {
-        self.pending.as_ref().map(|(key, _)| key)
+        self.pending.as_ref().map(|(key, _, _)| key)
+    }
+    pub fn pending_operation(&self) -> Option<BuildOperation> {
+        self.pending.as_ref().map(|(_, operation, _)| *operation)
     }
     pub fn request(
         &mut self,
         key: JobKey,
+        configuration: &Configuration,
+    ) -> Result<(), BuildError> {
+        self.request_action(key, BuildOperation::Run, configuration)
+    }
+    pub fn request_abort(
+        &mut self,
+        target: AbortTarget,
+        configuration: &Configuration,
+    ) -> Result<(), BuildError> {
+        self.request_action(
+            target.key,
+            BuildOperation::Abort(target.number),
+            configuration,
+        )
+    }
+    fn request_action(
+        &mut self,
+        key: JobKey,
+        operation: BuildOperation,
         configuration: &Configuration,
     ) -> Result<(), BuildError> {
         if self.stopped {
@@ -107,13 +177,25 @@ impl BuildActions {
         }
         let source = self.source.clone();
         let target = key.clone();
-        self.pending = Some((key, thread::spawn(move || source.trigger(&target))));
+        self.pending = Some((
+            key,
+            operation,
+            thread::spawn(move || match operation {
+                BuildOperation::Run => source.trigger(&target),
+                BuildOperation::Abort(number) => source.abort(&target, number),
+            }),
+        ));
         self.last = None;
+        self.last_operation = None;
         Ok(())
     }
     pub fn poll(&mut self) -> bool {
         self.options.poll();
-        if self.pending.as_ref().is_some_and(|(_, h)| h.is_finished()) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(_, _, h)| h.is_finished())
+        {
             self.finish()
         } else {
             false
@@ -124,15 +206,19 @@ impl BuildActions {
         self.options.stop();
     }
     pub fn is_finished(&self) -> bool {
-        self.pending.as_ref().is_none_or(|(_, h)| h.is_finished()) && self.options.is_finished()
+        self.pending
+            .as_ref()
+            .is_none_or(|(_, _, h)| h.is_finished())
+            && self.options.is_finished()
     }
     fn finish(&mut self) -> bool {
-        let Some((key, handle)) = self.pending.take() else {
+        let Some((key, operation, handle)) = self.pending.take() else {
             return false;
         };
         let result = handle.join().unwrap_or(Err(BuildError::Worker));
         let accepted = result.is_ok();
         self.last = Some((key, result));
+        self.last_operation = Some(operation);
         accepted
     }
     pub fn join(&mut self) {

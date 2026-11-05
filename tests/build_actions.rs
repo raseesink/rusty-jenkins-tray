@@ -41,6 +41,9 @@ struct Gated {
     result: Result<(), BuildError>,
 }
 impl BuildSource for Gated {
+    fn abort(&self, key: &JobKey, _: u64) -> Result<(), BuildError> {
+        self.trigger(key)
+    }
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError> {
         self.entered.send(key.clone()).unwrap();
         self.release.lock().unwrap().recv().unwrap();
@@ -119,6 +122,9 @@ fn failure_shutdown_and_drop_finish_accepted_work() {
 }
 struct Panics;
 impl BuildSource for Panics {
+    fn abort(&self, key: &JobKey, _: u64) -> Result<(), BuildError> {
+        self.trigger(key)
+    }
     fn trigger(&self, _: &JobKey) -> Result<(), BuildError> {
         panic!("secret backend payload")
     }

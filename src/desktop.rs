@@ -98,6 +98,7 @@ pub struct Desktop {
     worker_failed: bool,
     tray_available: bool,
     last_frame: Option<(BuildStatus, u64)>,
+    abort_confirmation: Option<builds::AbortTarget>,
 }
 impl Desktop {
     pub fn new(
@@ -106,6 +107,7 @@ impl Desktop {
         tray: Box<dyn Tray>,
     ) -> Self {
         Self {
+            abort_confirmation: None,
             configuration,
             monitor,
             tray,
@@ -157,6 +159,7 @@ impl Desktop {
             }
             Action::Hide => {
                 if self.tray_available {
+                    self.abort_confirmation = None;
                     if let Some(builds) = &mut self.builds {
                         builds.options.close();
                     }
@@ -173,6 +176,7 @@ impl Desktop {
             },
             Action::Cancel => self.monitor.cancel(),
             Action::Quit => {
+                self.abort_confirmation = None;
                 self.quitting = true;
                 self.monitor.stop();
                 if let Some(alerts) = &mut self.alerts {
@@ -196,6 +200,78 @@ impl Desktop {
             .as_mut()
             .ok_or(builds::BuildError::Stopped)?
             .request(key, &self.configuration)
+    }
+    fn abort_target(&self, key: &crate::polling::JobKey) -> Option<builds::AbortTarget> {
+        if !self
+            .configuration
+            .servers()
+            .get(&key.controller)
+            .is_some_and(|s| s.selected.contains_key(&key.relative_url))
+        {
+            return None;
+        }
+        builds::AbortTarget::observed(self.report.as_ref()?, key)
+    }
+    pub fn begin_abort(&mut self, key: &crate::polling::JobKey) -> Result<(), builds::BuildError> {
+        if self.quitting {
+            return Err(builds::BuildError::Stopped);
+        }
+        let builds = self.builds.as_ref().ok_or(builds::BuildError::Stopped)?;
+        if !builds.can_submit() {
+            return Err(builds::BuildError::Busy);
+        }
+        self.abort_confirmation = Some(
+            self.abort_target(key)
+                .ok_or(builds::BuildError::NotRunning)?,
+        );
+        Ok(())
+    }
+    pub fn confirm_abort(&mut self) -> Result<(), builds::BuildError> {
+        if self.quitting {
+            return Err(builds::BuildError::Stopped);
+        }
+        let target = self
+            .abort_confirmation
+            .take()
+            .ok_or(builds::BuildError::NotRunning)?;
+        if self.abort_target(target.key()).as_ref() != Some(&target) {
+            return Err(builds::BuildError::NotRunning);
+        }
+        self.builds
+            .as_mut()
+            .ok_or(builds::BuildError::Stopped)?
+            .request_abort(target, &self.configuration)
+    }
+    fn show_abort_confirmation(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.abort_confirmation.clone() else {
+            return;
+        };
+        let eligible = self.abort_target(target.key()).as_ref() == Some(&target);
+        let ready = !self.quitting
+            && self
+                .builds
+                .as_ref()
+                .is_some_and(builds::BuildActions::can_submit);
+        let mut open = true;
+        let mut confirm = false;
+        let mut cancel = false;
+        egui::Window::new("Confirm build abort").open(&mut open).collapsible(false).resizable(false)
+            .default_width(500.0).default_height(160.0).max_height((ctx.content_rect().height()-48.0).max(200.0)).vscroll(true)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(ctx, |ui| {
+                ui.heading(format!("Abort build #{}?", target.number()));
+                ui.label(format!("{}{}", target.key().controller, target.key().relative_url));
+                ui.label("This requests Jenkins to stop this numbered build. It may take time to finish.");
+                if !eligible { ui.label("The observed running build changed or is unavailable. Cancel and choose a current build."); }
+                if !ready { ui.label("Build actions are unavailable or busy."); }
+                confirm = ui.add_enabled(eligible && ready, egui::Button::new("Confirm abort")).clicked();
+                cancel = ui.button("Cancel abort").clicked();
+            });
+        if confirm {
+            let _ = self.confirm_abort();
+        }
+        if cancel || !open {
+            self.abort_confirmation = None;
+        }
     }
     pub fn tick(&mut self, ctx: &egui::Context, elapsed_ms: u64) {
         for action in self.tray.actions() {
@@ -362,6 +438,15 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        if self.abort_confirmation.as_ref().is_some_and(|target| {
+            !self
+                .configuration
+                .servers()
+                .get(&target.key().controller)
+                .is_some_and(|s| s.selected.contains_key(&target.key().relative_url))
+        }) {
+            self.abort_confirmation = None;
+        }
         if let Some(builds) = &mut self.builds
             && builds.options.target().is_some_and(|key| {
                 !self
@@ -428,6 +513,7 @@ impl Desktop {
         });
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
         if self.settings_open {
+            self.abort_confirmation = None;
             if let Some(builds) = &mut self.builds {
                 builds.options.close();
             }
@@ -462,6 +548,7 @@ impl Desktop {
         }
         let mut actions = Vec::new();
         let mut build_requests = Vec::new();
+        let mut abort_requests = Vec::new();
         let mut options_requests = Vec::new();
         let mut stop_requests = Vec::new();
         egui::CentralPanel::default()
@@ -567,19 +654,23 @@ impl Desktop {
                                                 }
                                             });
                                             if let Some(builds) = &self.builds {
+                                                ui.horizontal_wrapped(|ui| {
                                                 if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
                                                 if ui.add_enabled(builds.can_submit() && !self.quitting, egui::Button::new("Run build")).clicked() {
                                                     build_requests.push(key.clone());
                                                 }
+                                                if ui.add_enabled(builds.can_submit() && !self.quitting && self.abort_target(key).is_some(), egui::Button::new("Abort build"))
+                                                    .on_hover_text("Requires a current observed running build. You will confirm its exact build number.").clicked() { abort_requests.push(key.clone()); }
+                                                });
                                                 if builds.pending_key() == Some(key) {
-                                                    ui.label("Submitting build…");
+                                                    match builds.pending_operation() { Some(builds::BuildOperation::Abort(number)) => { ui.label(format!("Requesting abort for build #{number}…")); }, _=>{ui.label("Submitting build…");} }
                                                 }
                                                 if let Some((target, result)) = &builds.last
                                                     && target == key
                                                 {
                                                     match result {
-                                                        Ok(()) => { ui.label("Build queued."); }
-                                                        Err(error) => { ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string()); }
+                                                        Ok(()) => { if let Some(builds::BuildOperation::Abort(number)) = builds.last_operation {ui.label(format!("Abort request accepted for build #{number}. Check Jenkins for completion."));}else{ui.label("Build queued.");} }
+                                                        Err(error) => { let text = if let Some(builds::BuildOperation::Abort(number)) = builds.last_operation { format!("Abort request for build #{number}: {error}") } else { error.to_string() };ui.colored_label(Color32::from_rgb(220, 60, 60), text); }
                                                     }
                                                 }
                                             }
@@ -714,6 +805,10 @@ impl Desktop {
         for key in build_requests {
             let _ = self.request_build(key);
         }
+        for key in abort_requests {
+            let _ = self.begin_abort(&key);
+        }
+        self.show_abort_confirmation(&ctx);
         for action in actions {
             self.action(action, &ctx);
         }
