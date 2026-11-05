@@ -1,5 +1,12 @@
 # Validation record
 
+## Windows portable development package
+
+- TDD red: the first PE packaging test failed for the missing module/API. Focused builder/CLI tests pass after implementation. Review red: altered README entry casing was accepted by PowerShell's default comparison; the new contract regression passes after enforcing case-sensitive names.
+- Final clean Rust suite: 227 default tests and three explicit macOS native smoke executions pass. Formatting, strict Clippy and strict OpenSpec change validation pass. Measured macOS production coverage: 5993/5993 regions, 439/439 functions and 4057/4057 lines (100% each), with no project-source exclusions. Branch coverage is not measured.
+- PE bounds/entry checks, exact deterministic ZIP contents/hash/bytes, CLI behavior, private-data isolation, failure cleanup and publication races are covered. An actual fixture ZIP made by the CLI also passes independent Python ZIP/CRC/digest and system unzip checks. Both PowerShell files parse and all eleven verifier contract cases pass with a simulated process; workflow YAML parses. See `docs/reviews/windows-portable-package.md`.
+- Windows release build and extracted native runtime are configured as gates before artifact upload, but have not run here. No Windows host or Git remote is connected; the GNU cross-check stops at missing MinGW GCC. These checks do not establish actual Windows support or positive native notifications.
+
 ## Configurable refresh interval
 
 - TDD red: new tests failed to compile for missing interval accessors, validation error, Settings editor and configurable scheduling helper. Focused tests pass after implementation.

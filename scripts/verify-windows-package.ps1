@@ -18,7 +18,7 @@ try {
     try {
         $expected = @('RustyJenkinsTray/README.txt', 'RustyJenkinsTray/manifest.json', 'RustyJenkinsTray/rusty-jenkins-tray.exe')
         $actual = @($zip.Entries | ForEach-Object { $_.FullName } | Sort-Object)
-        if ($actual.Count -ne 3 -or @(Compare-Object $expected $actual).Count -ne 0) {
+        if ($actual.Count -ne 3 -or @(Compare-Object $expected $actual -CaseSensitive).Count -ne 0) {
             throw 'Unexpected archive contents.'
         }
     } finally { $zip.Dispose() }

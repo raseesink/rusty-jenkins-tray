@@ -104,6 +104,7 @@ fn writer_errors_and_invalid_sections_are_explicit() {
         (0xd4, 4096_u32.to_le_bytes().to_vec()),
         (0x194, u32::MAX.to_le_bytes().to_vec()),
         (0x19c, 1_u32.to_le_bytes().to_vec()),
+        (0x188, b"//!!!!\0\0".to_vec()),
     ] {
         let mut bytes = pe::executable();
         bytes[offset..offset + data.len()].copy_from_slice(&data);
@@ -147,4 +148,102 @@ fn archive_writer_redacts_all_io_payloads_even_for_dependency_drop_diagnostics()
     good.write_all(b"fixture").unwrap();
     good.flush().unwrap();
     assert_eq!(good.seek(io::SeekFrom::Start(2)).unwrap(), 2);
+}
+
+#[test]
+fn compressed_data_and_central_directory_write_failures_never_succeed() {
+    struct Fault {
+        cursor: io::Cursor<Vec<u8>>,
+        mode: u8,
+    }
+    impl Write for Fault {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if (self.mode == 2 && bytes.starts_with(b"PK\x01\x02"))
+                || (self.mode == 1 && bytes.len() > 4096)
+                || self.mode == 0
+            {
+                return Err(io::Error::other("private writer failure"));
+            }
+            self.cursor.write(bytes)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.cursor.flush()
+        }
+    }
+    impl Seek for Fault {
+        fn seek(&mut self, position: io::SeekFrom) -> io::Result<u64> {
+            self.cursor.seek(position)
+        }
+    }
+    let mut random = 1_u32;
+    let bytes = (0..200_000)
+        .map(|_| {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            random as u8
+        })
+        .collect::<Vec<_>>();
+    for mode in 0..4 {
+        assert_eq!(
+            archive(
+                Fault {
+                    cursor: io::Cursor::new(Vec::new()),
+                    mode
+                },
+                &bytes
+            ),
+            if mode == 3 {
+                Ok(())
+            } else {
+                Err(PackageError::Storage)
+            }
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("not-a-folder");
+    fs::write(&file, b"existing file").unwrap();
+    assert!(NativeFiles.stage(&file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"existing file");
+}
+
+#[test]
+fn gui_images_invalid_subsystems_and_non_executable_sections_have_distinct_outcomes() {
+    let mut gui = pe::executable();
+    gui[0xdc..0xde].copy_from_slice(&2_u16.to_le_bytes());
+    assert!(executable(&gui).is_some());
+    gui[0xdc..0xde].copy_from_slice(&1_u16.to_le_bytes());
+    assert!(executable(&gui).is_none());
+    let mut no_entry = pe::executable();
+    no_entry[0x1ac..0x1b0].copy_from_slice(&0x40000020_u32.to_le_bytes());
+    assert!(executable(&no_entry).is_none());
+}
+
+#[test]
+fn preflight_validation_and_real_publication_keep_the_same_error_contract_as_staging() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("input.exe");
+    let output = dir.path().join("output.zip");
+    assert_eq!(
+        package(&source, &dir.path().join("invalid")),
+        Err(PackageError::Destination)
+    );
+    assert_eq!(package(&source, &output), Err(PackageError::Input));
+    fs::write(&source, b"invalid image").unwrap();
+    assert_eq!(package(&source, &output), Err(PackageError::Input));
+    fs::write(&source, pe::executable()).unwrap();
+    package(&source, &output).unwrap();
+    assert_eq!(package(&source, &output), Err(PackageError::Exists));
+    assert_eq!(
+        package(&source, &source.join("out.zip")),
+        Err(PackageError::Storage)
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::remove_file(&output).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(package(&source, &output), Err(PackageError::Input));
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o644)).unwrap();
+    }
 }

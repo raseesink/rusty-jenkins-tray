@@ -37,6 +37,10 @@ jobs:
         with:
           name: RustyJenkinsTray-macos-dev
           path: target/bundle/RustyJenkinsTray-macos-dev.zip
+      - name: Test Windows package verifier contracts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-windows-package-verifier.ps1
       - name: Build Windows release with static CRT
         if: runner.os == 'Windows'
         env:

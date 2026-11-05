@@ -64,8 +64,8 @@ fn executable(bytes: &[u8]) -> Option<()> {
         return None;
     }
     let mut offset =
-        (h.dos_header.pe_pointer as usize).checked_add(24 + c.size_of_optional_header as usize)?;
-    let end = offset.checked_add(c.number_of_sections as usize * 40)?;
+        (h.dos_header.pe_pointer as usize).saturating_add(24 + c.size_of_optional_header as usize);
+    let end = offset.saturating_add(c.number_of_sections as usize * 40);
     if end > bytes.len()
         || end > o.windows_fields.size_of_headers as usize
         || o.windows_fields.size_of_headers as usize > bytes.len()
