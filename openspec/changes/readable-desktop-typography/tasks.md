@@ -6,7 +6,7 @@
 ## 2. Desktop validation
 
 - [x] 2.1 Apply heading weight to explicit titles and expose the notice in About; verify keyboard/search and minimum-window access in both themes, then inspect/retain actual native light/dark screenshots.
-- [ ] 2.2 Run formatting, strict clippy and the full 100% production line/function/region/native smoke gate; document typography and native-platform limits.
+- [x] 2.2 Run formatting, strict clippy and the full 100% production line/function/region/native smoke gate; document typography and native-platform limits.
 
 ## 3. Review and finalization
 
