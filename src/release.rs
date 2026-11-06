@@ -5,6 +5,8 @@ use semver::Version;
 use serde::Deserialize;
 use std::{collections::HashSet, fmt};
 
+pub mod artifact;
+
 pub const SIGNING_PREFIX: &[u8] = b"RustyJenkinsTray release manifest v1\n";
 pub const MAX_MANIFEST_BYTES: usize = 65536;
 
@@ -97,6 +99,7 @@ pub struct VerifiedRelease {
     url: Url,
     size: u64,
     sha256: [u8; 32],
+    published_at: u64,
     expires_at: u64,
 }
 impl VerifiedRelease {
@@ -180,6 +183,7 @@ pub fn verify_release(
                 url,
                 size: artifact.size,
                 sha256,
+                published_at: document.published_unix_seconds,
                 expires_at: document.expires_unix_seconds,
             });
         }

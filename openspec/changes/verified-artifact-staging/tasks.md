@@ -1,7 +1,7 @@
 ## 1. Stream and publication contract
 
-- [ ] 1.1 Add failing signed-fixture tests for exact/chunked/interrupted streams, truncation/overflow/digest/read failure, controls and destination protection; demonstrate failure before implementation.
-- [ ] 1.2 Implement bounded staging/publication and fault-injection regressions for write/sync/publish failures and final-check races; verify temporary cleanup and preservation of competing files.
+- [x] 1.1 Add failing signed-fixture tests for exact/chunked/interrupted streams, truncation/overflow/digest/read failure, controls and destination protection; demonstrate failure before implementation.
+- [x] 1.2 Implement bounded staging/publication and fault-injection regressions for write/sync/publish failures and final-check races; verify temporary cleanup and preservation of competing files.
 
 ## 2. Verification and review
 
