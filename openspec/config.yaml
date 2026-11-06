@@ -1,4 +1,10 @@
 schema: spec-driven
+context: |
+  Product scope decision (2026-11-06): Jenkins Claim plugin integration is
+  excluded from this Rust reimplementation. Do not plan claim/unclaim requests,
+  claim ownership/reason UI or the integrateWithClaimPlugin preference as parity
+  requirements. Missing Claim plugin support does not block completion.
+  Standard build causes/culprits and local failure acknowledgement remain in scope.
 
 # Project context (optional)
 # This is shown to AI when creating artifacts.
