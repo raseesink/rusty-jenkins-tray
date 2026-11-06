@@ -656,6 +656,58 @@ fn compact_header_retains_theme_and_keyboard_controls_at_narrow_width() {
 }
 
 #[test]
+fn readable_typography_keeps_settings_and_font_notice_reachable_at_minimum_size() {
+    use rusty_jenkins_tray::desktop::settings::ControllerSettings;
+    for dark in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (mut desktop, _, _) = setup(config());
+        desktop.dark = dark;
+        desktop.settings =
+            Some(ControllerSettings::open(&root.path().join("settings.json")).unwrap());
+        let mut h = Harness::builder()
+            .with_size([640.0, 420.0])
+            .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+        h.get_by_label("Settings").focus();
+        h.run();
+        h.key_press(egui::Key::Enter);
+        h.run();
+        h.get_by_label("Automatically check for updates")
+            .scroll_to_me();
+        h.run();
+        let rect = h.get_by_label("Automatically check for updates").rect();
+        assert!(rect.top() >= 0.0 && rect.bottom() <= 420.0);
+        h.get_by_label("Automatically check for updates").focus();
+        h.run();
+        h.key_press(egui::Key::Space);
+        h.run();
+        assert!(!h.state().configuration.automatic_update_checks());
+        h.get_by_label("About").click();
+        h.run();
+        h.get_by_label("Font license (Source Sans 3)")
+            .scroll_to_me();
+        h.run();
+        let rect = h.get_by_label("Font license (Source Sans 3)").rect();
+        assert!(rect.top() >= 0.0 && rect.bottom() <= 420.0);
+        h.get_by_label("Font license (Source Sans 3)").click();
+        h.run();
+        assert!(
+            h.query_by_label_contains("Copyright 2010-2024 Adobe")
+                .is_some()
+        );
+        assert!(
+            h.query_by_label_contains("SIL OPEN FONT LICENSE Version 1.1")
+                .is_some()
+        );
+        h.get_by_label("Back").click();
+        h.run();
+        h.get_by_label("Back to monitor").click();
+        h.run();
+        assert!(h.query_by_label("Search jobs").is_some());
+        assert_eq!(h.state().dark, dark);
+    }
+}
+
+#[test]
 fn real_widgets_search_switch_theme_refresh_and_acknowledge() {
     let (mut desktop, monitor, _) = setup(config());
     monitor.borrow_mut().updates = vec![update(0)];
@@ -1104,6 +1156,8 @@ fn project_checkbox_and_clear_publish_monitoring_revisions_after_persistence() {
     let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
     harness.get_by_label("Settings").click();
     harness.run();
+    harness.get_by_label("Platform / API").scroll_to_me();
+    harness.run();
     harness.get_by_label("Platform / API").click();
     harness.run();
     assert_eq!(monitor.borrow().refreshes, 1);
@@ -1116,6 +1170,8 @@ fn project_checkbox_and_clear_publish_monitoring_revisions_after_persistence() {
     monitor.borrow_mut().updates = vec![update(1)];
     harness.state_mut().tick(&ctx, 0);
     assert_eq!(harness.state().status().result, BuildResult::Failed);
+    harness.get_by_label("Clear all choices").scroll_to_me();
+    harness.run();
     harness.get_by_label("Clear all choices").click();
     harness.run();
     assert_eq!(monitor.borrow().refreshes, 2);

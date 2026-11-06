@@ -25,6 +25,7 @@ mod presentation;
 pub mod projects;
 mod queue;
 pub mod settings;
+mod typography;
 mod updates;
 pub use native::{LaunchOptions, WorkerMonitor, run};
 
@@ -661,7 +662,7 @@ impl Desktop {
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Jenkins").size(24.0).strong());
+                    ui.label(typography::heading(ui, "Jenkins", 25.0));
                     ui.label(
                         RichText::new("TRAY MONITOR")
                             .small()
@@ -745,9 +746,7 @@ impl Desktop {
                                             ui.set_min_width((ui.available_width() - 8.0).max(0.0));
                                             let destinations = navigation::Destinations::for_job(key, view);
                                             let title = ui.add(egui::Label::new(
-                                                RichText::new(view.path.join(" / "))
-                                                    .size(18.0)
-                                                    .strong(),
+                                                typography::heading(ui, &view.path.join(" / "), 20.0),
                                             ).sense(egui::Sense::click()))
                                                 .on_hover_text("Double-click to open the project or a failed/running build console");
                                             if title.double_clicked()
@@ -867,7 +866,7 @@ impl Desktop {
                                 .inner_margin(16)
                                 .corner_radius(10)
                                 .show(ui, |ui| {
-                                    ui.label(RichText::new(&settings.display_name).size(18.0).strong());
+                                    ui.label(typography::heading(ui, &settings.display_name, 20.0));
                                     ui.label(RichText::new(controller).small().weak());
                                     ui.label("Saved server · no projects selected");
                                     ui.label("Choose projects in Settings to start monitoring.");

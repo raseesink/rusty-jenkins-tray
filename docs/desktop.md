@@ -1,5 +1,12 @@
 # Desktop shell
 
+The interface embeds Source Sans 3 Regular and Semibold, with 16-point body text,
+14-point secondary text and heavier buttons/headings. No OS font installation or
+runtime download is needed. Existing symbol and monospace fallbacks are retained;
+this does not promise coverage of every writing system. About includes the bundled
+font copyright and SIL Open Font License notice. Font provenance and digests are
+recorded in `assets/fonts/source-sans-3/README.md`.
+
 Run from this repository with the pinned Rust toolchain:
 
 ```sh

@@ -3,8 +3,24 @@ use eframe::egui::{self, Color32, RichText, Stroke};
 
 pub(super) fn apply(ui: &mut egui::Ui, dark: bool) {
     let ctx = ui.ctx();
+    let semibold = super::typography::prepare(ctx);
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         ctx.style_mut_of(theme, |style| {
+            for (role, font) in [
+                (egui::TextStyle::Body, egui::FontId::proportional(16.0)),
+                (egui::TextStyle::Small, egui::FontId::proportional(14.0)),
+                (
+                    egui::TextStyle::Button,
+                    egui::FontId::new(15.5, semibold.clone()),
+                ),
+                (
+                    egui::TextStyle::Heading,
+                    egui::FontId::new(21.0, semibold.clone()),
+                ),
+                (egui::TextStyle::Monospace, egui::FontId::monospace(14.5)),
+            ] {
+                style.text_styles.insert(role, font);
+            }
             let (page, surface, field, text, muted, border, hover, accent) = match theme {
                 egui::Theme::Light => (
                     [231, 229, 222],
@@ -116,6 +132,90 @@ mod tests {
             ratio >= 4.5,
             "contrast {ratio:.2}: {foreground:?} on {background:?}"
         );
+    }
+
+    #[test]
+    fn typography_uses_readable_sizes_and_a_distinct_weight_in_both_themes() {
+        let ctx = egui::Context::default();
+        for dark in [false, true, false] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                apply(ui, dark);
+                let style = ui.style();
+                let body = &style.text_styles[&egui::TextStyle::Body];
+                let small = &style.text_styles[&egui::TextStyle::Small];
+                let heading = &style.text_styles[&egui::TextStyle::Heading];
+                let button = &style.text_styles[&egui::TextStyle::Button];
+                assert!(body.size >= 16.0, "body text is too small: {}", body.size);
+                assert!(small.size >= 14.0);
+                assert!(button.size >= 15.0);
+                assert!(heading.size > body.size);
+                assert_ne!(
+                    heading.family, body.family,
+                    "headings need an actual heavier face"
+                );
+                assert_eq!(button.family, heading.family);
+                ui.label("München / проект / δοκιμή → #42");
+                ui.heading("Production CI");
+                ui.button("Refresh").clicked();
+            });
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn embedded_fonts_keep_fallbacks_and_deferred_host_initialization_safe() {
+        let ctx = egui::Context::default();
+        let fallback = egui::FontDefinitions::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.label("Text drawn by the host before the desktop");
+            apply(ui, false);
+            assert_eq!(
+                ui.style().text_styles[&egui::TextStyle::Heading].family,
+                egui::FontFamily::Proportional
+            );
+            ui.heading("Safe first pass");
+        });
+        output.textures_delta.clear();
+        let mut previous = None;
+        for dark in [false, true, false] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                apply(ui, dark);
+                let heading = ui.style().text_styles[&egui::TextStyle::Heading]
+                    .family
+                    .clone();
+                assert_ne!(heading, egui::FontFamily::Proportional);
+                ctx.fonts_mut(|fonts| {
+                    let definitions = fonts.definitions();
+                    let body_chain = &definitions.families[&egui::FontFamily::Proportional];
+                    assert!(
+                        body_chain.ends_with(&fallback.families[&egui::FontFamily::Proportional])
+                    );
+                    assert_eq!(
+                        definitions.families[&egui::FontFamily::Monospace],
+                        fallback.families[&egui::FontFamily::Monospace]
+                    );
+                    let regular = definitions.font_data[&body_chain[0]].clone();
+                    let heavier = &definitions.font_data[&definitions.families[&heading][0]];
+                    assert_ne!(regular.bytes(), heavier.bytes());
+                    if let Some(previous) = &previous {
+                        assert!(std::sync::Arc::ptr_eq(previous, &regular));
+                    }
+                    previous = Some(regular);
+                    for glyph in "München проект δοκιμή → #42".chars() {
+                        assert!(
+                            fonts.has_glyph(&egui::FontId::proportional(16.0), glyph),
+                            "missing body glyph {glyph}"
+                        );
+                        assert!(
+                            fonts.has_glyph(&egui::FontId::new(21.0, heading.clone()), glyph),
+                            "missing heading glyph {glyph}"
+                        );
+                    }
+                });
+                ui.label("Stable next pass");
+            });
+            output.textures_delta.clear();
+        }
     }
 
     #[test]

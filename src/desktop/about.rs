@@ -46,7 +46,7 @@ impl Desktop {
                     self.about_open = false;
                 }
                 egui::ScrollArea::vertical().id_salt("about_page").show(ui, |ui| {
-                    ui.label(RichText::new("Rusty Jenkins Tray").size(30.0).strong());
+                    ui.label(typography::heading(ui, "Rusty Jenkins Tray", 26.0));
                     for line in crate::diagnostics::metadata().lines().skip(1) {
                         ui.label(line);
                     }
@@ -62,6 +62,9 @@ impl Desktop {
                         ui.label("Copy requested.");
                     }
                     self.show_updates(ui);
+                    ui.collapsing("Font license (Source Sans 3)", |ui| {
+                        ui.label(typography::LICENSE);
+                    });
                 });
             });
     }
