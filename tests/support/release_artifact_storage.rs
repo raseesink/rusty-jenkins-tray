@@ -1,16 +1,12 @@
 use super::*;
+use rusty_jenkins_tray::release::artifact::{
+    ArtifactError, ArtifactStorage as Files, NativeArtifactStorage as NativeFiles,
+};
 use std::{cell::Cell, path::PathBuf};
+use tempfile::NamedTempFile;
 
 fn release() -> VerifiedRelease {
-    VerifiedRelease {
-        version: semver::Version::parse("1.0.0").unwrap(),
-        target: crate::release::Target::WindowsX64,
-        url: reqwest::Url::parse("https://fixture.example/archive.zip").unwrap(),
-        size: 7,
-        sha256: Sha256::digest(b"archive").into(),
-        published_at: 1000,
-        expires_at: 2000,
-    }
+    verified(b"archive")
 }
 
 #[derive(Clone, Copy)]
@@ -80,8 +76,7 @@ fn storage_and_final_control_faults_discard_staging_and_preserve_the_competitor(
             publications: 0,
         };
         assert_eq!(
-            publish_with(
-                &release(),
+            release().publish_artifact_with_storage(
                 &mut b"archive".as_slice(),
                 &output,
                 &mut || now.get(),
@@ -99,4 +94,38 @@ fn storage_and_final_control_faults_discard_staging_and_preserve_the_competitor(
             assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
         }
     }
+}
+
+#[test]
+fn cancellation_observed_at_eof_prevents_synchronization() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("release.zip");
+    let cancelled = AtomicBool::new(false);
+    let now = Cell::new(1500);
+    let mut source = b"archive".as_slice();
+    let mut reader = Reader(|buffer: &mut [u8]| {
+        if source.is_empty() {
+            cancelled.store(true, Ordering::Release);
+        }
+        source.read(buffer)
+    });
+    let mut files = Faults {
+        mode: Mode::SyncFail,
+        now: &now,
+        cancelled: &cancelled,
+        output: output.clone(),
+        publications: 0,
+    };
+    assert_eq!(
+        release().publish_artifact_with_storage(
+            &mut reader,
+            &output,
+            &mut || now.get(),
+            &cancelled,
+            &mut files
+        ),
+        Err(ArtifactError::Cancelled)
+    );
+    assert_eq!(files.publications, 0);
+    empty(root.path());
 }

@@ -36,13 +36,17 @@ impl std::fmt::Display for ArtifactError {
 }
 impl std::error::Error for ArtifactError {}
 
-trait Files {
+/// Trusted storage adapter. Implementations must stage privately beside the destination,
+/// synchronize content and publish without replacement; never accept an adapter from metadata.
+/// The shared engine enforces byte integrity and control checks before invoking publication.
+pub trait ArtifactStorage {
     fn stage(&mut self, parent: &Path) -> io::Result<NamedTempFile>;
     fn sync(&mut self, file: &NamedTempFile) -> io::Result<()>;
     fn publish(&mut self, file: NamedTempFile, output: &Path) -> Result<(), ArtifactError>;
 }
-struct NativeFiles;
-impl Files for NativeFiles {
+/// Native private temporary files with synchronized, non-replacing publication.
+pub struct NativeArtifactStorage;
+impl ArtifactStorage for NativeArtifactStorage {
     fn stage(&mut self, parent: &Path) -> io::Result<NamedTempFile> {
         tempfile::Builder::new()
             .prefix(".rusty-artifact-")
@@ -73,7 +77,26 @@ impl VerifiedRelease {
         now: &mut dyn FnMut() -> u64,
         cancelled: &AtomicBool,
     ) -> Result<(), ArtifactError> {
-        publish_with(self, input, output, now, cancelled, &mut NativeFiles)
+        self.publish_artifact_with_storage(
+            input,
+            output,
+            now,
+            cancelled,
+            &mut NativeArtifactStorage,
+        )
+    }
+
+    /// Use a trusted custom storage adapter, subject to the ArtifactStorage contract.
+    /// Ordinary callers should use `publish_artifact` and its native storage implementation.
+    pub fn publish_artifact_with_storage(
+        &self,
+        input: &mut dyn Read,
+        output: &Path,
+        now: &mut dyn FnMut() -> u64,
+        cancelled: &AtomicBool,
+        storage: &mut dyn ArtifactStorage,
+    ) -> Result<(), ArtifactError> {
+        publish_with(self, input, output, now, cancelled, storage)
     }
 }
 
@@ -98,7 +121,7 @@ fn publish_with(
     output: &Path,
     now: &mut dyn FnMut() -> u64,
     cancelled: &AtomicBool,
-    files: &mut dyn Files,
+    files: &mut dyn ArtifactStorage,
 ) -> Result<(), ArtifactError> {
     control(release, now, cancelled)?;
     if output.extension().and_then(|extension| extension.to_str()) != Some("zip")
@@ -148,7 +171,3 @@ fn publish_with(
     control(release, now, cancelled)?;
     files.publish(file, output)
 }
-
-#[cfg(test)]
-#[path = "../../tests/support/release_artifact_storage.rs"]
-mod tests;

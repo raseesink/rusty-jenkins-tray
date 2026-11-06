@@ -1,5 +1,7 @@
 #[path = "support/release_artifact_fixture.rs"]
 mod fixture;
+#[path = "support/release_artifact_storage.rs"]
+mod storage;
 
 use fixture::release as verified;
 use rusty_jenkins_tray::release::{VerifiedRelease, artifact::ArtifactError as E};
@@ -309,4 +311,58 @@ fn relative_destination_uses_the_callers_existing_directory() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn publication_time_bounds_are_inclusive_then_exclusive() {
+    for now in [1000, 1999] {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("release.zip");
+        verified(b"archive")
+            .publish_artifact(
+                &mut b"archive".as_slice(),
+                &output,
+                &mut || now,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        assert_eq!(fs::read(output).unwrap(), b"archive");
+    }
+}
+
+#[test]
+fn late_directory_or_symlink_destinations_are_preserved() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("release.zip");
+    let mut source = b"archive".as_slice();
+    let mut created = false;
+    let mut reader = Reader(|buffer: &mut [u8]| {
+        if !created {
+            fs::create_dir(&output).unwrap();
+            created = true;
+        }
+        source.read(buffer)
+    });
+    assert!(publish(&verified(b"archive"), &mut reader, &output).is_err());
+    assert!(output.is_dir());
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&output).unwrap();
+        let target = root.path().join("absent-target");
+        let mut source = b"archive".as_slice();
+        let mut created = false;
+        let mut reader = Reader(|buffer: &mut [u8]| {
+            if !created {
+                std::os::unix::fs::symlink(&target, &output).unwrap();
+                created = true;
+            }
+            source.read(buffer)
+        });
+        assert!(publish(&verified(b"archive"), &mut reader, &output).is_err());
+        assert_eq!(fs::read_link(&output).unwrap(), target);
+        assert!(!target.exists());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
 }

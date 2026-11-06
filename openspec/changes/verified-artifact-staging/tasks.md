@@ -5,5 +5,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Document the API, read bound, control checks and delivery limits; run fmt, strict clippy and the full 100% production line/function/region/native smoke gate.
-- [ ] 2.2 Review/fix boundary findings with regressions and commit review evidence, then sync/archive specs and assess the next update-transport cycle.
+- [x] 2.1 Document the API, read bound, control checks and delivery limits; run fmt, strict clippy and the full 100% production line/function/region/native smoke gate.
+- [x] 2.2 Review/fix boundary findings with regressions and commit review evidence, then sync/archive specs and assess the next update-transport cycle.
