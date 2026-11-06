@@ -22,4 +22,4 @@ None. Pure verification/staging contracts remain unchanged.
 
 ## Impact
 
-Release transport module, local TLS test fixtures and documentation; test-only rustls dependency. No production feed/key is provisioned, and no desktop scheduling, startup request, update UI, extraction or installation is enabled. This reusable synchronous client will be called by a later background service.
+Release transport module, local TLS test fixtures and documentation; test-only rustls/rcgen dependencies. No production feed/key is provisioned, and no desktop scheduling, startup request, update UI, extraction or installation is enabled. This reusable synchronous client will be called by a later background service.

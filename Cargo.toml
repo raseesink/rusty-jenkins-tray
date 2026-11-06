@@ -41,6 +41,8 @@ windows = { version = "0.62.2", features = ["UI_Notifications", "Data_Xml_Dom"] 
 winreg = "0.56"
 
 [dev-dependencies]
+rcgen = "0.14.10"
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 egui-winit = { version = "0.37.0", default-features = false }
 egui_kittest = { version = "0.37.0", features = ["eframe"] }
 

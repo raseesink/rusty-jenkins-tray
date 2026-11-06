@@ -1,7 +1,7 @@
 ## 1. HTTPS reproduction and implementation
 
-- [ ] 1.1 Add a portable local TLS fixture and failing tests for signed metadata/artifact success, credentials isolation, unsafe/approved redirects, body/status/encoding bounds, TLS failures, cancellation and timeouts; verify red-before-code evidence.
-- [ ] 1.2 Implement dedicated strict client, bounded metadata reads/shared budget and streaming verified artifact transfer; verify the real HTTPS regressions pass without public network requests.
+- [x] 1.1 Add a portable local TLS fixture and failing tests for signed metadata/artifact success, credentials isolation, unsafe/approved redirects, body/status/encoding bounds, TLS failures, cancellation and timeouts; verify red-before-code evidence.
+- [x] 1.2 Implement dedicated strict client, bounded metadata reads/shared budget and streaming verified artifact transfer; verify the real HTTPS regressions pass without public network requests.
 
 ## 2. Validation and review
 
