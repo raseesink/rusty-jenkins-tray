@@ -10,4 +10,4 @@
 
 ## 3. Review and finalization
 
-- [ ] 3.1 Review persistence-before-publication, startup timing and pending-worker policy; fix findings with regressions, commit evidence, sync/archive and reassess remaining parity.
+- [x] 3.1 Review persistence-before-publication, startup timing and pending-worker policy; fix findings with regressions, commit evidence, sync/archive and reassess remaining parity.
