@@ -10,4 +10,4 @@
 
 ## 3. Review and finalization
 
-- [ ] 3.1 Review admission, thread lifecycle, trust boundaries and stale outcomes; fix issues with regressions and commit evidence, sync/archive specs and reassess remaining update delivery work.
+- [x] 3.1 Review admission, thread lifecycle, trust boundaries and stale outcomes; fix issues with regressions and commit evidence, sync/archive specs and reassess remaining update delivery work.
