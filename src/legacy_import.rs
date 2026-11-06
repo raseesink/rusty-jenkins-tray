@@ -25,6 +25,7 @@ pub enum ImportError {
 pub enum ImportNotice {
     CertificateValidationRequired(String),
     CustomSounds,
+    SoundRequiresDesktopAlerts,
     UnstablePolicy,
     WindowIcon,
     ProjectDisplayNames,
@@ -87,6 +88,11 @@ pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
         });
     for (enabled, notice) in [
         (
+            document.notifications.sound_notifications
+                && !document.notifications.balloon_notifications,
+            ImportNotice::SoundRequiresDesktopAlerts,
+        ),
+        (
             document.general.update_main_window_icon,
             ImportNotice::WindowIcon,
         ),
@@ -147,13 +153,13 @@ pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
             );
         }
         let mut seen = BTreeSet::new();
+        let mut jobs = Vec::new();
         for project in server.projects {
             let url = checked_directory(&project.url)?;
             let url = crate::jenkins::validated_resource(&base, url.as_str())
                 .map_err(|_| ImportError::InvalidSettings)?;
             let relative = url.path()[base.path().len()..].to_owned();
-            if relative.is_empty()
-                || project.name.trim().is_empty()
+            if !crate::jenkins::valid_job_reference(&relative)
                 || project.name.chars().any(char::is_control)
             {
                 return Err(ImportError::InvalidSettings);
@@ -161,22 +167,20 @@ pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
             if !seen.insert(relative.clone()) {
                 return Err(ImportError::DuplicateIdentity);
             }
-            candidate
-                .configuration
-                .set_selected(
-                    &controller,
-                    &[crate::jenkins::DiscoveredJob {
-                        path: vec![project.name],
-                        job: crate::jenkins::JobEntry {
-                            name: String::new(),
-                            url: url.to_string(),
-                            class: None,
-                            color: None,
-                        },
-                    }],
-                    true,
-                )
-                .map_err(settings_error)?;
+            jobs.push(crate::jenkins::DiscoveredJob {
+                // Let the shared selection validator reject missing/blank legacy labels.
+                path: if project.name.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    vec![project.name]
+                },
+                job: crate::jenkins::JobEntry {
+                    name: String::new(),
+                    url: url.to_string(),
+                    class: None,
+                    color: None,
+                },
+            });
             if project.acknowledged {
                 candidate.notices.insert(ImportNotice::Acknowledgements);
             }
@@ -194,6 +198,10 @@ pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
                 );
             }
         }
+        candidate
+            .configuration
+            .set_selected(&controller, &jobs, true)
+            .map_err(settings_error)?;
     }
     Ok(candidate)
 }
@@ -204,11 +212,8 @@ fn settings_error(_: crate::config::ConfigError) -> ImportError {
 
 fn checked_directory(raw: &str) -> Result<reqwest::Url, ImportError> {
     // Do not silently repair control characters, backslashes or dot traversal.
-    let path = raw
-        .split_once("://")
-        .and_then(|(_, tail)| tail.split_once('/'))
-        .map(|(_, path)| path)
-        .unwrap_or("");
+    let (_, tail) = raw.split_once("://").ok_or(ImportError::InvalidSettings)?;
+    let path = tail.split_once('/').map(|(_, path)| path).unwrap_or("");
     if raw.trim() != raw
         || raw.chars().any(char::is_control)
         || raw.contains('\\')

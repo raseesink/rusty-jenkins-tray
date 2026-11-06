@@ -307,3 +307,57 @@ fn input_and_collection_limits_reject_overflow_and_accept_the_exact_boundaries()
     source["servers"].as_array_mut().unwrap().push(json!({"url":"https://other.example/", "projects":[{"name":"x","url":"https://other.example/job/x/"}]}));
     assert_eq!(parse(&source).unwrap_err(), ImportError::TooLarge);
 }
+
+#[test]
+fn import_rejects_repaired_endpoints_and_relative_references_that_cannot_restart() {
+    for url in [
+        "https:ci.example",
+        "https:/ci.example",
+        "https://ci.example/jenkins//job/x/",
+    ] {
+        let source = if url.contains("//job/") {
+            json!({"servers":[{"url":"https://ci.example/jenkins/", "projects":[{"name":"x","url":url}]}]})
+        } else {
+            json!({"servers":[{"url":url}]})
+        };
+        assert_eq!(parse(&source).unwrap_err(), ImportError::InvalidSettings);
+    }
+    let candidate = parse(&fixture()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|config| {
+            *config = candidate.configuration.clone();
+            Ok(())
+        })
+        .unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    for secret in [
+        "migration-user",
+        "migration-secret",
+        "build-secret",
+        "requested",
+        "sound.wav",
+    ] {
+        assert!(!saved.contains(secret));
+    }
+    assert_eq!(
+        rusty_jenkins_tray::config::ConfigStore::open(&path)
+            .unwrap()
+            .config(),
+        &candidate.configuration
+    );
+}
+
+#[test]
+fn sound_only_legacy_delivery_has_an_explicit_compatibility_notice() {
+    let candidate = parse(&json!({"servers":[],"notificationSettings":{"soundNotifications":true,"balloonNotifications":false}})).unwrap();
+    assert!(candidate.configuration.delivery().sound);
+    assert!(!candidate.configuration.delivery().enabled);
+    assert_eq!(
+        candidate.notices.len(),
+        1,
+        "legacy independent sounds need an explicit delivery compatibility notice"
+    );
+}

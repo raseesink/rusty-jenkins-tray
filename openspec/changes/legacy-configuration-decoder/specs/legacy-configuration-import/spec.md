@@ -12,7 +12,7 @@ The import API SHALL decode original Jenkins Tray JSON, including an optional UT
 - **THEN** the candidate retains controller/project identity, keeps each known project name as one component and supplies original defaults
 
 ### Requirement: Preserve protected migration secrets
-The candidate SHALL retain original Base64 controller credentials and per-project token/cause as validated protected secret values separate from non-secret configuration. Decoder-owned transient secrets SHALL be cleared on drop. Candidate Debug and returned errors SHALL omit input values. Malformed or unsupported secrets SHALL reject the whole candidate rather than implying anonymous access or silently dropping options.
+The candidate SHALL retain original Base64 controller credentials and per-project token/cause as validated protected secret values separate from non-secret configuration. Decoder-owned secret fields and explicit decoded buffers SHALL be cleared on drop. Candidate Debug and returned errors SHALL omit input values. Malformed or unsupported secrets SHALL reject the whole candidate rather than implying anonymous access or silently dropping options.
 
 #### Scenario: Credentials and build options
 - **WHEN** valid original credentials and project build token/cause are supplied
@@ -34,7 +34,7 @@ The decoder SHALL reject inputs over 4 MiB, more than 128 controllers or more th
 - **THEN** decoding fails explicitly without returning a truncated candidate
 
 ### Requirement: Report compatibility differences
-The candidate SHALL expose fixed notices for certificate-bypass settings identifying affected controllers, nonempty custom sound paths, enabled unstable-notification policy, window-icon/display-name preferences and persisted acknowledgements. It SHALL retain normal certificate validation and SHALL NOT import file paths, Claim state or acknowledgements into active runtime policy.
+The candidate SHALL expose fixed notices for certificate-bypass settings identifying affected controllers, nonempty custom sound paths, enabled unstable-notification policy, window-icon/display-name preferences, sound-only delivery and persisted acknowledgements. Sound-only legacy settings SHALL retain both stored switches and report that Rust sounds require enabled desktop alerts, without silently enabling alerts. It SHALL retain normal certificate validation and SHALL NOT import file paths, Claim state or acknowledgements into active runtime policy.
 
 #### Scenario: Original unsupported settings
 - **WHEN** the source enables certificate bypass and custom sounds and contains acknowledged projects
