@@ -15,6 +15,7 @@ pub mod authentication;
 pub mod build_options;
 pub mod builds;
 pub mod details;
+pub mod instance;
 mod native;
 pub mod navigation;
 pub mod projects;
@@ -30,6 +31,8 @@ pub enum DesktopError {
     Window,
     Bundle,
     Arguments,
+    AlreadyRunning,
+    Instance,
 }
 impl std::fmt::Display for DesktopError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -41,7 +44,9 @@ impl std::fmt::Display for DesktopError {
             Self::Tray => "The tray icon is unavailable. Keep this window open or quit.",
             Self::Bundle=>"Run from the signed Rusty Jenkins Tray.app bundle.",
             Self::Window => "Unable to start the desktop window.",
-            Self::Arguments => "Usage: rusty-jenkins-tray [--config PATH] [--smoke [--smoke-output DIR]] [--require-bundle]",
+            Self::Arguments => "Usage: rusty-jenkins-tray [--config PATH] [--background] [--smoke [--smoke-output DIR]] [--require-bundle]",
+            Self::AlreadyRunning => "Rusty Jenkins Tray is already running for these settings. Open it from the existing tray icon.",
+            Self::Instance => "Unable to secure exclusive settings ownership. Check the settings folder and try again.",
         })
     }
 }

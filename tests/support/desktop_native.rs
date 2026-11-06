@@ -66,9 +66,9 @@ fn command_line_and_native_event_decoding() {
             }
         );
     }
-    assert_eq!(smoke_result(true, 0), Err(DesktopError::Window));
-    assert_eq!(smoke_result(false, 0), Ok(()));
-    assert_eq!(smoke_result(true, 0xff3f), Ok(()));
+    assert_eq!(smoke_result(true, false, 0), Err(DesktopError::Window));
+    assert_eq!(smoke_result(false, false, 0), Ok(()));
+    assert_eq!(smoke_result(true, false, 0xff3f), Ok(()));
     assert_eq!(
         screenshot_result(Err(image::ImageError::IoError(std::io::Error::other(
             "secret path"
@@ -159,6 +159,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     monitor.stop();
     monitor.join().unwrap();
     let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+        background: false,
         desktop: Desktop::new(configuration, Box::new(monitor), Box::new(TestTray)),
         epoch: Instant::now(),
         smoke: false,
@@ -220,43 +221,51 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
 }
 #[test]
 fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
-    let (configuration, mut monitor, _, _, _) = prepare(&LaunchOptions {
-        smoke: true,
-        configuration: None,
-        ..Default::default()
-    })
-    .unwrap();
-    let until = Instant::now() + Duration::from_secs(3);
-    let initial = loop {
-        if let Some(update) = monitor.updates().unwrap().pop() {
-            break update;
+    for background in [false, true] {
+        let (configuration, mut monitor, _, _, _) = prepare(&LaunchOptions {
+            smoke: true,
+            configuration: None,
+            ..Default::default()
+        })
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        let initial = loop {
+            if let Some(update) = monitor.updates().unwrap().pop() {
+                break update;
+            }
+            assert!(Instant::now() < until);
+            std::thread::yield_now();
+        };
+        let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(TestTray));
+        desktop.policy.observe(
+            &initial.report,
+            &crate::notifications::NotificationSettings::default(),
+        );
+        desktop.report = Some(initial.report);
+        desktop.visible = !background;
+        let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+            background,
+            desktop,
+            epoch: Instant::now(),
+            smoke: true,
+            smoke_output: PathBuf::from("target"),
+            phase: 0,
+            smoke_flags: Arc::new(AtomicU32::new(0)),
+        });
+        harness.step();
+        if background {
+            assert_eq!(harness.state().smoke_flags.load(Ordering::Relaxed) & 64, 64);
         }
-        assert!(Instant::now() < until);
-        std::thread::yield_now();
-    };
-    let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(TestTray));
-    desktop.policy.observe(
-        &initial.report,
-        &crate::notifications::NotificationSettings::default(),
-    );
-    desktop.report = Some(initial.report);
-    let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
-        desktop,
-        epoch: Instant::now(),
-        smoke: true,
-        smoke_output: PathBuf::from("target"),
-        phase: 0,
-        smoke_flags: Arc::new(AtomicU32::new(0)),
-    });
-    for phase in 1..=4 {
-        harness.state_mut().epoch = Instant::now() - Duration::from_secs(phase);
-        harness.step();
+        for phase in 1..=4 {
+            harness.state_mut().epoch = Instant::now() - Duration::from_secs(phase);
+            harness.step();
+        }
+        while !harness.state().desktop.closed {
+            assert!(Instant::now() < until);
+            harness.step();
+        }
+        assert_eq!(harness.state().desktop.error, None);
     }
-    while !harness.state().desktop.closed {
-        assert!(Instant::now() < until);
-        harness.step();
-    }
-    assert_eq!(harness.state().desktop.error, None);
 }
 #[test]
 fn final_queued_update_is_delivered_before_closed_error() {
@@ -376,4 +385,107 @@ fn required_identity_is_checked_before_fixture_preparation() {
     monitor.stop();
     monitor.join().unwrap();
     assert!(options.smoke_output.is_dir());
+}
+
+#[test]
+fn instance_admission_precedes_settings_and_keeps_ownership_across_launch() {
+    use super::super::instance::InstanceGuard;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let held = InstanceGuard::acquire(&path).unwrap().unwrap();
+    std::fs::write(
+        &path,
+        b"private invalid settings; must not be parsed by duplicate",
+    )
+    .unwrap();
+    for background in [false, true] {
+        let options = LaunchOptions {
+            configuration: Some(path.clone()),
+            background,
+            ..Default::default()
+        };
+        let result = run_with(options, &mut |_, _| panic!("duplicate launched services"));
+        assert_eq!(
+            result,
+            if background {
+                Ok(())
+            } else {
+                Err(DesktopError::AlreadyRunning)
+            }
+        );
+    }
+    assert!(DesktopError::AlreadyRunning.to_string().contains("tray"));
+    drop(held);
+    std::fs::remove_file(&path).unwrap();
+    for background in [false, true] {
+        let options = LaunchOptions {
+            configuration: Some(path.clone()),
+            background,
+            ..Default::default()
+        };
+        assert_eq!(
+            run_with(options, &mut |options, _| {
+                assert_eq!(options.viewport.visible, Some(!background));
+                assert!(InstanceGuard::acquire(&path).unwrap().is_none());
+                Err(eframe::Error::AppCreation(Box::new(std::io::Error::other(
+                    "fixture graphics failure",
+                ))))
+            }),
+            Err(DesktopError::Window)
+        );
+        assert!(InstanceGuard::acquire(&path).unwrap().is_some());
+    }
+    assert!(
+        LaunchOptions::parse(vec!["--background".into()])
+            .unwrap()
+            .background
+    );
+}
+
+#[test]
+fn ownership_failures_are_explicit_and_smoke_ignores_real_instance_ownership() {
+    assert_eq!(
+        run_with_directory(LaunchOptions::default(), None, &mut |_, _| panic!(
+            "missing OS settings location reached services"
+        )),
+        Err(DesktopError::Configuration)
+    );
+    use super::super::instance::InstanceGuard;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let artifact = path.with_file_name("settings.json.instance.lock");
+    std::fs::create_dir(&artifact).unwrap();
+    assert_eq!(
+        run_with(
+            LaunchOptions {
+                configuration: Some(path.clone()),
+                ..Default::default()
+            },
+            &mut |_, _| panic!("lock failure reached services")
+        ),
+        Err(DesktopError::Instance)
+    );
+    assert!(DesktopError::Instance.to_string().contains("ownership"));
+    std::fs::remove_dir(&artifact).unwrap();
+    let _owner = InstanceGuard::acquire(&path).unwrap().unwrap();
+    let reached = std::cell::Cell::new(false);
+    let result = run_with(
+        LaunchOptions {
+            configuration: Some(path.clone()),
+            smoke: true,
+            background: true,
+            smoke_output: directory.path().join("captures"),
+            ..Default::default()
+        },
+        &mut |options, _| {
+            assert_eq!(options.viewport.visible, Some(false));
+            reached.set(true);
+            Ok(())
+        },
+    );
+    assert!(reached.get());
+    assert_eq!(result, Err(DesktopError::Window)); // The fake framework did not execute smoke frames.
+    assert!(!path.exists());
+    assert_eq!(smoke_result(true, true, 0xff3f), Err(DesktopError::Window));
+    assert_eq!(smoke_result(true, true, 0xff7f), Ok(()));
 }

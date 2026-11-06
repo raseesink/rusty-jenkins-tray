@@ -253,6 +253,42 @@ fn executable_native_window_and_tray_smoke() {
 }
 
 #[test]
+#[ignore = "requires a native desktop; verifies fixture-only initial hidden startup and tray reopen"]
+fn executable_background_native_window_and_tray_smoke() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .args(["--smoke", "--background", "--smoke-output"])
+        .arg(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for name in ["desktop-smoke-light.png", "desktop-smoke-dark.png"] {
+        assert!(directory.path().join(name).is_file());
+    }
+}
+
+#[test]
+fn background_session_reopens_and_tray_failure_reveals_a_hidden_window() {
+    for failed in [false, true] {
+        let (mut desktop, _, tray) = setup(Configuration::default());
+        desktop.visible = false;
+        let ctx = egui::Context::default();
+        if failed {
+            tray.borrow_mut().fail = true;
+            desktop.tick(&ctx, 0);
+            assert_eq!(desktop.error, Some(DesktopError::Tray));
+        } else {
+            desktop.action(Action::Open, &ctx);
+        }
+        assert!(desktop.visible);
+    }
+}
+
+#[test]
 fn real_widgets_search_switch_theme_refresh_and_acknowledge() {
     let (mut desktop, monitor, _) = setup(config());
     monitor.borrow_mut().updates = vec![update(0)];

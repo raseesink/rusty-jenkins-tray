@@ -29,6 +29,7 @@ use tray_icon::{
 pub struct LaunchOptions {
     pub configuration: Option<PathBuf>,
     pub smoke: bool,
+    pub background: bool,
     pub require_bundle: bool,
     pub smoke_output: PathBuf,
 }
@@ -37,6 +38,7 @@ impl Default for LaunchOptions {
         Self {
             configuration: None,
             smoke: false,
+            background: false,
             require_bundle: false,
             smoke_output: PathBuf::from("target"),
         }
@@ -50,6 +52,7 @@ impl LaunchOptions {
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--smoke") => options.smoke = true,
+                Some("--background") => options.background = true,
                 Some("--require-bundle") => options.require_bundle = true,
                 Some("--smoke-output") => {
                     options.smoke_output = args.next().ok_or(DesktopError::Arguments)?.into();
@@ -196,6 +199,7 @@ struct NativeApp {
     desktop: Desktop,
     epoch: Instant,
     smoke: bool,
+    background: bool,
     smoke_output: PathBuf,
     phase: u64,
     smoke_flags: Arc<AtomicU32>,
@@ -204,8 +208,14 @@ impl eframe::App for NativeApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let ms = self.epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
         let phase = ms / 1000;
+        if self.smoke && self.background && phase == 0 && !self.desktop.visible {
+            self.smoke_flags.fetch_or(64, Ordering::Relaxed);
+        }
         if self.smoke && phase > self.phase {
             self.phase = phase;
+            if self.background && phase == 1 {
+                self.desktop.action(Action::Open, ctx);
+            }
             if let Some(action) = smoke_action(phase) {
                 self.desktop.action(action, ctx);
             }
@@ -329,8 +339,9 @@ fn capture(ctx: &egui::Context, path: PathBuf, flag: u32, flags: Arc<AtomicU32>)
         }
     });
 }
-fn smoke_result(enabled: bool, flags: u32) -> Result<(), DesktopError> {
-    if enabled && flags & 0xff3f != 0xff3f {
+fn smoke_result(enabled: bool, background: bool, flags: u32) -> Result<(), DesktopError> {
+    let required = if background { 0xff7f } else { 0xff3f };
+    if enabled && flags & required != required {
         Err(DesktopError::Window)
     } else {
         Ok(())
@@ -434,12 +445,39 @@ fn run_with(
     options: LaunchOptions,
     launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
 ) -> Result<(), DesktopError> {
+    run_with_directory(options, dirs::config_dir(), launch)
+}
+fn run_with_directory(
+    mut options: LaunchOptions,
+    directory: Option<PathBuf>,
+    launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
+) -> Result<(), DesktopError> {
+    let _instance = if options.smoke {
+        None
+    } else {
+        let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
+            .map_err(configuration_error)?;
+        match super::instance::InstanceGuard::acquire(&path).map_err(|_| DesktopError::Instance)? {
+            Some(guard) => {
+                options.configuration = Some(guard.configuration_path().to_owned());
+                Some(guard)
+            }
+            None => {
+                return if options.background {
+                    Ok(())
+                } else {
+                    Err(DesktopError::AlreadyRunning)
+                };
+            }
+        }
+    };
     let (configuration, monitor, settings, builds, alerts) = prepare(&options)?;
     let flags = Arc::new(AtomicU32::new(0));
     let app_flags = flags.clone();
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([960.0, 680.0])
+            .with_visible(!options.background)
             .with_min_inner_size([640.0, 420.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
@@ -449,6 +487,7 @@ fn run_with(
         Box::new(move |_| {
             NativeTray::create().map(|tray| {
                 let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(tray));
+                desktop.visible = !options.background;
                 desktop.settings = settings;
                 desktop.builds = builds;
                 desktop.alerts = alerts;
@@ -456,6 +495,7 @@ fn run_with(
                     desktop,
                     epoch: Instant::now(),
                     smoke: options.smoke,
+                    background: options.background,
                     smoke_output: options.smoke_output,
                     phase: 0,
                     smoke_flags: app_flags,
@@ -464,7 +504,11 @@ fn run_with(
         }),
     );
     window_result(result)?;
-    smoke_result(options.smoke, flags.load(Ordering::Relaxed))
+    smoke_result(
+        options.smoke,
+        options.background,
+        flags.load(Ordering::Relaxed),
+    )
 }
 
 #[cfg(test)]

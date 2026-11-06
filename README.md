@@ -9,6 +9,7 @@ A signed [macOS development app bundle and unsigned Windows x64 portable ZIP](do
 ```sh
 cargo run --locked
 cargo run --locked -- --config /path/to/settings.json
+cargo run --locked -- --background
 cargo run --locked -- --smoke
 ```
 

@@ -5,6 +5,7 @@ Run from this repository with the pinned Rust toolchain:
 ```sh
 cargo run --locked
 cargo run --locked -- --config /path/to/settings.json
+cargo run --locked -- --background
 ```
 
 Ordinary startup opens `RustyJenkinsTray/settings.json` beneath the OS configuration directory: `~/Library/Application Support` on macOS and roaming app data on Windows. `--config PATH` chooses a different file for both loading and saving. A missing file starts empty without writing until the first accepted settings edit. Malformed or unsupported files fail without replacement.
@@ -21,6 +22,12 @@ The window groups jobs by controller, searches hierarchical names without case s
 
 Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows/focuses it; the menu also offers Hide window, Refresh and Quit. The tray uses the shared health icon and tooltip, updating all eight building frames every 125ms. eframe's logic callback continues while the window is hidden. A tray update failure brings the window back and disables hiding. Closing without a healthy tray quits.
 
+`--background` starts with the window hidden and the native tray operating. Open Jenkins shows/focuses the same monitoring session. A tray creation failure terminates startup; a later tray failure brings the hidden window forward. Configuration and optional bundle-identity requirements still apply. This flag does not register the application to start at login.
+
+Ordinary launches acquire exclusive ownership of their resolved settings target before reading settings, accessing the vault or starting services. A duplicate interactive launch reports that the application is already running and directs you to its tray. A duplicate `--background` launch exits successfully and leaves the original session alone. Distinct `--config` targets can run independently. This cycle does not add cross-process window-focus IPC.
+
+The OS file lock lives in `<settings filename>.instance.lock` beside the resolved file. Its empty or existing contents are not a PID or running-state marker. The artifact remains after exit; do not remove it to bypass a running owner. The OS releases ownership on normal or abrupt process exit. Relative paths and existing symlink aliases resolve once to the same settings target; settings I/O uses that resolved path for the session. Lock/storage failures remain explicit and never permit an unlocked start. Lock artifacts that are symlinks or nonregular files are rejected without modifying their targets. Arbitrary external writers, hostile path replacement, hard-link aliases and filesystems without working locking semantics are outside the cooperating-process guarantee.
+
 Quit requests worker stop and keeps the event loop running until the current operation finishes, then joins and closes. The configured HTTP deadline is ten seconds; native credential authorization follows OS behavior. A signed [macOS development bundle](packaging.md) is available. Native notifications/sounds and release packaging remain roadmap work.
 
 ## Native smoke and coverage
@@ -30,6 +37,8 @@ cargo run --locked -- --smoke
 ```
 
 Smoke mode uses in-memory fixture jobs and never reads user settings or credentials. It creates a real window/tray, refreshes, captures the app's own light/dark window, hides/reopens and quits. It requires all eight animation frames, an accepted report, both captures, hidden/reopened states and clean worker shutdown. Missing evidence fails the command. Images default to `target/desktop-smoke-light.png` and `target/desktop-smoke-dark.png`. Use `--smoke-output DIR` with `--smoke` to choose another directory; the app creates it before opening the window. `--require-bundle` additionally requires the expected macOS runtime app identity.
+
+`--smoke --background` additionally proves the fixture session starts hidden, then opens for the first capture and completes the same tray lifecycle. Smoke skips real instance ownership as well as user configuration/credential access. The coverage gate explicitly runs both foreground and background native smoke tests; their output files are isolated for the background test.
 
 Combine native and headless execution for the full project coverage gate:
 

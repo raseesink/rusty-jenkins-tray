@@ -1,5 +1,14 @@
 # Validation record
 
+## Background startup and instance ownership
+
+- TDD red: tests failed for the missing ownership module, launch option and duplicate outcome before implementation.
+- Real file/child-process tests verify nonblocking contention, stable artifacts, unchanged settings, independent targets, relative/dot/symlink aliases, dangling targets, unsupported artifacts, read-only files, invalid/root/overlong paths and reacquisition after abruptly killing an owner. Actual executable duplicates exit before parsing deliberately invalid settings; background returns success and interactive returns a redacted tray-directed error.
+- Verification exposed an immediate-reacquisition failure while process-spawning tests ran in parallel. Normal guard drop now explicitly unlocks before closing; five repeated instrumented process-test runs passed after the correction. OS cleanup still releases ownership on abrupt termination.
+- Headless native/launcher tests verify admission before preparation, ownership across the injected event loop and release after errors, missing OS settings location, fixture isolation, both initial visibility modes, same-session Open and tray-failure reveal. Actual native background smoke passes alongside foreground/signed-bundle and notification smoke.
+- Clean full gate passes with 7389/7389 production regions, 529/529 functions and 4891/4891 lines (100% each), without source exclusions. Formatting, strict all-target/all-feature Clippy and strict change validation pass. Branch coverage is not measured. The exact ownership module compiles for x86_64-pc-windows-gnu; this does not establish full-app or Windows runtime verification.
+- No user login/startup registration was changed. Persistent registration controls remain the next cycle.
+
 ## Desktop queue cancellation
 
 - TDD red: tests failed for missing queue target/worker/source and desktop confirmation APIs before production implementation.
