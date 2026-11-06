@@ -1,7 +1,7 @@
 ## 1. Reproduction and correction
 
-- [ ] 1.1 Add normal-dependency-graph and server-field paste regressions plus an opt-in macOS OS-adapter-to-field reproduction; demonstrate failure before feature correction.
-- [ ] 1.2 Enable native clipboard in eframe, regenerate the lockfile and verify targeted regressions including the macOS reproduction now pass.
+- [x] 1.1 Add normal-dependency-graph and server-field paste regressions plus an opt-in macOS OS-adapter-to-field reproduction; demonstrate failure before feature correction.
+- [x] 1.2 Enable native clipboard in eframe, regenerate the lockfile and verify targeted regressions including the macOS reproduction now pass.
 
 ## 2. Verification and closeout
 
