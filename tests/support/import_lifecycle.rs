@@ -55,6 +55,16 @@ fn one_read_is_owned_discarded_after_cancel_and_panics_do_not_publish() {
 fn committing_unknown_outcomes_suspend_writes_until_restart() {
     let (_, mut s) = settings();
     let path = s.store.suspend();
+    assert_eq!(
+        s.set_project_acknowledged(
+            &crate::polling::JobKey {
+                controller: "https://ci.example/".into(),
+                relative_url: "job/a/".into()
+            },
+            true
+        ),
+        Err(ConfigError::Busy)
+    );
     assert_eq!(s.set_automatic_update_checks(false), Err(ConfigError::Busy));
     s.name = "Suspended".into();
     s.url = "https://suspended.example/".into();

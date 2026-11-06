@@ -6,7 +6,7 @@ use crate::notifications::NotificationSettings;
 use atomicwrites::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
@@ -30,6 +30,7 @@ pub struct ServerSettings {
     pub display_name: String,
     /// Normalized relative job directory -> hierarchical name components.
     pub selected: BTreeMap<String, Vec<String>>,
+    acknowledged: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -63,6 +64,47 @@ impl Default for Configuration {
 }
 
 impl Configuration {
+    pub fn is_project_acknowledged(&self, key: &crate::polling::JobKey) -> bool {
+        self.servers
+            .get(&key.controller)
+            .is_some_and(|server| server.acknowledged.contains(&key.relative_url))
+    }
+
+    pub fn project_acknowledgements(&self) -> BTreeSet<crate::polling::JobKey> {
+        self.servers
+            .iter()
+            .flat_map(|(controller, server)| {
+                server
+                    .acknowledged
+                    .iter()
+                    .map(move |relative_url| crate::polling::JobKey {
+                        controller: controller.clone(),
+                        relative_url: relative_url.clone(),
+                    })
+            })
+            .collect()
+    }
+
+    pub fn set_project_acknowledged(
+        &mut self,
+        key: &crate::polling::JobKey,
+        acknowledged: bool,
+    ) -> Result<(), ConfigError> {
+        let server = self
+            .servers
+            .get_mut(&key.controller)
+            .ok_or(ConfigError::UnknownServer)?;
+        if !server.selected.contains_key(&key.relative_url) {
+            return Err(ConfigError::InvalidSelection);
+        }
+        if acknowledged {
+            server.acknowledged.insert(key.relative_url.clone());
+        } else {
+            server.acknowledged.remove(&key.relative_url);
+        }
+        Ok(())
+    }
+
     pub fn show_project_display_names(&self) -> bool {
         self.show_project_display_names
     }
@@ -138,6 +180,7 @@ impl Configuration {
             ServerSettings {
                 display_name: display_name.into(),
                 selected: BTreeMap::new(),
+                acknowledged: BTreeSet::new(),
             },
         );
         Ok(key)
@@ -199,17 +242,19 @@ impl Configuration {
                 staged.remove(relative);
             }
         }
+        settings.acknowledged.retain(|key| staged.contains_key(key));
         settings.selected = staged;
         Ok(())
     }
 
     pub fn clear_selected(&mut self, server: &str) -> Result<(), ConfigError> {
         let base = controller(server)?;
-        self.servers
+        let settings = self
+            .servers
             .get_mut(base.as_str())
-            .ok_or(ConfigError::UnknownServer)?
-            .selected
-            .clear();
+            .ok_or(ConfigError::UnknownServer)?;
+        settings.selected.clear();
+        settings.acknowledged.clear();
         Ok(())
     }
 }
@@ -323,6 +368,8 @@ struct ServerDocument {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SelectionDocument {
+    #[serde(default)]
+    acknowledged: bool,
     relative_url: String,
     path: Vec<String>,
 }
@@ -346,6 +393,7 @@ fn encode(config: &Configuration) -> Vec<u8> {
                     .iter()
                     .map(|(relative_url, path)| SelectionDocument {
                         relative_url: relative_url.clone(),
+                        acknowledged: settings.acknowledged.contains(relative_url),
                         path: path.clone(),
                     })
                     .collect(),
@@ -406,9 +454,13 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     for server in servers {
         let key = config.add_server(&server.url, &server.display_name)?;
         let mut jobs = Vec::new();
+        let mut acknowledged = Vec::new();
         for selection in server.selected {
             if selection.relative_url.starts_with('/') || selection.relative_url.contains("://") {
                 return Err(ConfigError::InvalidSelection);
+            }
+            if selection.acknowledged {
+                acknowledged.push(selection.relative_url.clone());
             }
             jobs.push(DiscoveredJob {
                 path: selection.path,
@@ -421,6 +473,15 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
             });
         }
         config.set_selected(&key, &jobs, true)?;
+        for relative_url in acknowledged {
+            config.set_project_acknowledged(
+                &crate::polling::JobKey {
+                    controller: key.clone(),
+                    relative_url,
+                },
+                true,
+            )?;
+        }
     }
     Ok(config)
 }

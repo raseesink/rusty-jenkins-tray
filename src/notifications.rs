@@ -159,6 +159,10 @@ pub struct NotificationState {
     cancelled: bool,
 }
 impl NotificationState {
+    /// Replace saved project policy without resetting history or build acknowledgements.
+    pub fn restore_project_acknowledgements(&mut self, keys: BTreeSet<JobKey>) {
+        self.project_acknowledgements = keys;
+    }
     pub fn observe(
         &mut self,
         report: &PollReport,

@@ -27,7 +27,7 @@ Settings now persists the master/per-kind event filters using the version-two co
 
 The desktop records only events from accepted report revisions, caps session activity at 100 by removing oldest entries, and exposes Recent activity with job/controller/build/event identity. Clear activity removes displayed entries without resetting deduplication history. See the actual [preference controls](screenshots/notification-preferences.png) and [activity view](screenshots/activity.png) rendered with fixture data.
 
-Acknowledgements are session-only; they are not written to settings or the credential vault. Native delivery is described below.
+Project acknowledgements persist in normal desktop settings before suppression changes. The card shows “Project acknowledgement saved”, including while stale, and offers Clear acknowledgement. Failed saves retain prior policy and show a redacted error. Project acknowledgements survive builds, restart and controller edits; deselection/removal discards them. Build acknowledgements and hosts without settings storage remain session-only. Imports discard legacy acknowledgement flags; acknowledge imported projects explicitly. No acknowledgement is stored in the credential vault. Native delivery is described below.
 
 ## Native desktop alerts
 

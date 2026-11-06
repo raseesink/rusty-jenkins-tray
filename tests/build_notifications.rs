@@ -438,3 +438,29 @@ fn polling_reports_feed_the_same_policy_without_changing_raw_snapshots() {
         assert_eq!(report.tray.result, BuildResult::Failed);
     }
 }
+
+#[test]
+fn restored_project_policy_preserves_history_build_acknowledgement_and_stale_visibility() {
+    let mut state = NotificationState::default();
+    let k = key("https://ci.example/");
+    state.restore_project_acknowledgements([k.clone()].into());
+    assert!(feed(&mut state, job(1, "FAILURE", false)).is_empty());
+    assert_eq!(state.tray().result, BuildResult::Successful);
+    assert!(feed(&mut state, job(2, "FAILURE", false)).is_empty());
+    let mut stale = job(2, "FAILURE", false);
+    stale.error = Some(PollError::Read(ReadError::Transport));
+    state.observe(&one(stale), &NotificationSettings::default());
+    assert_ne!(state.tray().result, BuildResult::Successful);
+    let mut cancelled = one(job(2, "FAILURE", false));
+    cancelled.cancelled = true;
+    state.observe(&cancelled, &NotificationSettings::default());
+    assert!(!state.is_acknowledged(&k));
+    feed(&mut state, job(2, "FAILURE", false));
+    assert!(state.acknowledge_build(&k));
+    state.restore_project_acknowledgements(Default::default());
+    assert!(state.is_acknowledged(&k));
+    assert_eq!(
+        feed(&mut state, job(3, "FAILURE", false)),
+        [Kind::StillFailing]
+    );
+}

@@ -2804,7 +2804,6 @@ fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
     desktop.tick(&egui::Context::default(), 125);
     assert_eq!(desktop.activity.len(), 1);
     let activity = desktop.activity.clone();
-    let old = desktop.configuration.clone();
     let saved_path = path.clone();
     monitor.borrow_mut().verify_refresh = Some(Box::new(move |configuration| {
         assert_eq!(configuration.refresh_interval_seconds(), 31);
@@ -2820,6 +2819,7 @@ fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
     h.get_by_label("Acknowledge project").click();
     h.run();
+    let old = h.state().configuration.clone();
     h.get_by_label("Settings").click();
     h.run();
     h.state_mut().settings.as_mut().unwrap().refresh_interval = "0".into();
@@ -4581,4 +4581,107 @@ fn about_keeps_already_accepted_builds_running_and_refreshes_after_completion() 
     h.run();
     assert!(h.query_by_label("Copy support report").is_some());
     assert!(h.state().support_report().contains("refresh requested"));
+}
+
+#[test]
+fn project_acknowledgement_is_durable_and_save_failure_keeps_policy() {
+    use rusty_jenkins_tray::{config::ConfigStore, desktop::settings::ControllerSettings};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let config = config();
+    let mut store = ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config.clone();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(config);
+    desktop.settings = Some(ControllerSettings::open(&path).unwrap());
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    let key = desktop
+        .report
+        .as_ref()
+        .unwrap()
+        .jobs
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    desktop.acknowledge_project(&key, true).unwrap();
+    assert_eq!(desktop.status().result, BuildResult::Successful);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    let loaded = ConfigStore::open(&path).unwrap().config().clone();
+    assert!(loaded.is_project_acknowledged(&key));
+    let (mut restarted, next, _) = setup(loaded);
+    restarted.settings = Some(ControllerSettings::open(&path).unwrap());
+    next.borrow_mut().updates = vec![update(0)];
+    restarted.tick(&egui::Context::default(), 0);
+    assert_eq!(restarted.status().result, BuildResult::Successful);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(restarted.acknowledge_project(&key, false).is_err());
+    assert_eq!(restarted.status().result, BuildResult::Successful);
+    assert!(restarted.configuration.is_project_acknowledged(&key));
+    assert_eq!(next.borrow().refreshes, 0);
+    std::fs::remove_dir(&path).unwrap();
+    restarted.acknowledge_project(&key, false).unwrap();
+    assert_eq!(restarted.status().result, BuildResult::Failed);
+    assert!(
+        !ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .is_project_acknowledged(&key)
+    );
+}
+
+#[test]
+fn saved_acknowledgement_can_be_cleared_while_stale_and_errors_are_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut desktop, monitor, _) = removal_desktop(&path);
+    let key = desktop
+        .report
+        .as_ref()
+        .unwrap()
+        .jobs
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    desktop.acknowledge_project(&key, true).unwrap();
+    let mut stale = update(0);
+    stale.report.jobs.get_mut(&key).unwrap().error =
+        Some(rusty_jenkins_tray::polling::PollError::Read(
+            rusty_jenkins_tray::jenkins::ReadError::Transport,
+        ));
+    monitor.borrow_mut().updates = vec![stale];
+    desktop.tick(&egui::Context::default(), 1);
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    assert!(h.query_by_label("Project acknowledgement saved").is_some());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    h.get_by_label("Clear acknowledgement").click();
+    h.run();
+    assert!(
+        h.query_by_label_contains("Unable to save acknowledgement.")
+            .is_some()
+    );
+    assert!(h.state().configuration.is_project_acknowledged(&key));
+    std::fs::remove_dir(&path).unwrap();
+    h.get_by_label("Clear acknowledgement").click();
+    h.run();
+    assert!(!h.state().configuration.is_project_acknowledged(&key));
+    assert!(h.query_by_label("Project acknowledgement saved").is_none());
+    assert!(
+        h.query_by_label_contains("Unable to save acknowledgement.")
+            .is_none()
+    );
+    assert_eq!(monitor.borrow().refreshes, 0);
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    assert!(!h.state_mut().acknowledge_project(&key, true).unwrap());
+    let (mut controlled, _, _) = setup(config());
+    assert!(!controlled.acknowledge_project(&key, true).unwrap());
 }

@@ -393,3 +393,142 @@ fn paths_without_a_destination_filename_are_rejected_at_open() {
         assert_eq!(ConfigStore::open(path).err(), Some(ConfigError::Storage));
     }
 }
+
+#[test]
+fn saved_project_acknowledgement_follows_selection_and_atomic_lifecycle() {
+    use rusty_jenkins_tray::polling::JobKey;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut store = ConfigStore::open(&path).unwrap();
+    let base = "https://ci.example/";
+    let other = "https://other.example/";
+    let key = JobKey {
+        controller: base.into(),
+        relative_url: "job/api/".into(),
+    };
+    let second = JobKey {
+        controller: other.into(),
+        ..key.clone()
+    };
+    let job = job(base, "job/api/", &["API"]);
+    store
+        .update(|c| {
+            c.add_server(base, "CI")?;
+            c.add_server(other, "Other")?;
+            c.set_selected(base, std::slice::from_ref(&job), true)?;
+            c.set_selected(other, &[crate::job(other, "job/api/", &["API"])], true)?;
+            c.set_project_acknowledged(&key, true)
+        })
+        .unwrap();
+    assert!(
+        ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .is_project_acknowledged(&key)
+    );
+    assert!(!store.config().is_project_acknowledged(&second));
+    let before = store.config().clone();
+    let bytes = fs::read(&path).unwrap();
+    let invalid = JobKey {
+        relative_url: "job/missing/".into(),
+        ..key.clone()
+    };
+    assert_eq!(
+        store.update(|c| c.set_project_acknowledged(&invalid, true)),
+        Err(ConfigError::InvalidSelection)
+    );
+    let unknown = JobKey {
+        controller: "https://missing.example/".into(),
+        ..key.clone()
+    };
+    assert_eq!(
+        store.update(|c| c.set_project_acknowledged(&unknown, true)),
+        Err(ConfigError::UnknownServer)
+    );
+    assert!(!store.config().is_project_acknowledged(&unknown));
+    assert_eq!(store.config(), &before);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let mut c = before.clone();
+    assert!(
+        c.set_selected(
+            base,
+            &[job.clone(), crate::job(other, "job/wrong/", &["Wrong"])],
+            false
+        )
+        .is_err()
+    );
+    assert_eq!(c, before);
+    c.set_selected(base, &[crate::job(base, "job/api/", &["Renamed"])], true)
+        .unwrap();
+    assert!(c.is_project_acknowledged(&key));
+    let moved = c
+        .edit_server(base, "https://moved.example/context/", "Moved")
+        .unwrap();
+    let moved_key = JobKey {
+        controller: moved.clone(),
+        ..key.clone()
+    };
+    assert!(c.is_project_acknowledged(&moved_key));
+    c.edit_server(&moved, &moved, "Label").unwrap();
+    assert!(c.is_project_acknowledged(&moved_key));
+    c.set_selected(&moved, &[crate::job(&moved, "job/api/", &["API"])], false)
+        .unwrap();
+    c.set_selected(&moved, &[crate::job(&moved, "job/api/", &["API"])], true)
+        .unwrap();
+    assert!(!c.is_project_acknowledged(&moved_key));
+    c.set_project_acknowledged(&moved_key, true).unwrap();
+    c.clear_selected(&moved).unwrap();
+    assert!(c.project_acknowledgements().is_empty());
+    c.set_project_acknowledged(&second, true).unwrap();
+    c.remove_server(other).unwrap();
+    assert!(c.project_acknowledgements().is_empty());
+    store
+        .update(|c| c.set_project_acknowledged(&key, false))
+        .unwrap();
+    assert!(
+        !ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .is_project_acknowledged(&key)
+    );
+}
+
+#[test]
+fn acknowledgement_schema_defaults_validates_and_preserves_bytes_on_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let key = rusty_jenkins_tray::polling::JobKey {
+        controller: "https://ci.example/".into(),
+        relative_url: "job/api/".into(),
+    };
+    let mut document = json!({"version":1,"servers":[{"url":key.controller,"display_name":"CI","selected":[{"relative_url":"job/api/","path":["API"]}]}]});
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    let mut store = ConfigStore::open(&path).unwrap();
+    assert!(!store.config().is_project_acknowledged(&key));
+    store
+        .update(|c| c.set_project_acknowledged(&key, true))
+        .unwrap();
+    document = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(document["servers"][0]["selected"][0]["acknowledged"], true);
+    document["servers"][0]["selected"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("acknowledged");
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert!(
+        !ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .is_project_acknowledged(&key)
+    );
+    for bad in [json!("true"), json!(null), json!(1)] {
+        document["servers"][0]["selected"][0]["acknowledged"] = bad;
+        let bytes = serde_json::to_vec(&document).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(matches!(
+            ConfigStore::open(&path),
+            Err(ConfigError::InvalidDocument)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}

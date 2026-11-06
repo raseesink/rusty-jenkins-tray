@@ -283,7 +283,7 @@ fn notice_text(notice: &ImportNotice) -> String {
         ImportNotice::WindowIcon=>"The legacy main-window icon preference is not imported.".into(),
         ImportNotice::LegacyPropertyOverrides(count)=>format!("Repeated legacy properties: {count}. Last definitions are used."),
         ImportNotice::IgnoredLegacyProperties(count)=>format!("Unrecognized legacy properties: {count}. These values are not imported."),
-        ImportNotice::Acknowledgements=>"Saved acknowledgements are not imported. New observations use session acknowledgement policy.".into(),
+        ImportNotice::Acknowledgements=>"Saved acknowledgements are not imported. Acknowledge projects explicitly after import to save suppression.".into(),
     }
 }
 impl ControllerSettings {

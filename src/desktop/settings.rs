@@ -103,6 +103,14 @@ impl ControllerSettings {
             })
             .map_err(SettingsError::Configuration)
     }
+    pub fn set_project_acknowledged(
+        &mut self,
+        key: &crate::polling::JobKey,
+        acknowledged: bool,
+    ) -> Result<(), ConfigError> {
+        self.store
+            .update(|c| c.set_project_acknowledged(key, acknowledged))
+    }
     pub fn configuration(&self) -> &Configuration {
         self.store.config()
     }

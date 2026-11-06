@@ -101,6 +101,7 @@ pub struct Desktop {
     pub settings: Option<settings::ControllerSettings>,
     pub settings_open: bool,
     pub removal_error: Option<settings::SettingsError>,
+    pub acknowledgement_error: Option<crate::config::ConfigError>,
     pub builds: Option<builds::BuildActions>,
     pub alerts: Option<crate::alerts::AlertService>,
     pub login: Option<login_controls::Panel>,
@@ -144,6 +145,7 @@ impl Desktop {
             settings: None,
             settings_open: false,
             removal_error: None,
+            acknowledgement_error: None,
             builds: None,
             alerts: None,
             login: None,
@@ -432,6 +434,11 @@ impl Desktop {
                                     .count(),
                                 cancelled: update.report.cancelled,
                             });
+                            if self.settings.is_some() {
+                                self.policy.restore_project_acknowledgements(
+                                    self.configuration.project_acknowledgements(),
+                                );
+                            }
                             let events = self
                                 .policy
                                 .observe(&update.report, self.configuration.notifications());
@@ -483,6 +490,35 @@ impl Desktop {
         }
         ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
     }
+    /// Save before changing policy; failures leave effective state and alerts intact.
+    pub fn acknowledge_project(
+        &mut self,
+        key: &crate::polling::JobKey,
+        acknowledged: bool,
+    ) -> Result<bool, crate::config::ConfigError> {
+        if self.quitting {
+            return Ok(false);
+        }
+        if let Some(settings) = &mut self.settings {
+            if let Err(error) = settings.set_project_acknowledged(key, acknowledged) {
+                self.acknowledgement_error = Some(error);
+                return Err(error);
+            }
+            self.configuration = settings.configuration().clone();
+            self.policy
+                .restore_project_acknowledgements(self.configuration.project_acknowledgements());
+        } else if !self.policy.set_project_acknowledged(key, acknowledged) {
+            return Ok(false);
+        }
+        if !acknowledged {
+            self.policy.clear_build_acknowledgement(key);
+        }
+        self.acknowledgement_error = None;
+        if let Some(alerts) = &mut self.alerts {
+            alerts.invalidate();
+        }
+        Ok(true)
+    }
     pub fn stop_monitoring(
         &mut self,
         key: &crate::polling::JobKey,
@@ -530,6 +566,8 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        self.policy
+            .restore_project_acknowledgements(self.configuration.project_acknowledgements());
         self.updates
             .set_automatic(self.configuration.automatic_update_checks());
         if self.queue_confirmation.as_ref().is_some_and(|target| {
@@ -582,6 +620,12 @@ impl Desktop {
             && let Some(error) = options.error
         {
             ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+        }
+        if self.acknowledgement_error.is_some() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "Unable to save acknowledgement. Check the settings file and try again.",
+            );
         }
         if let Some(error) = self.removal_error {
             ui.colored_label(
@@ -849,7 +893,8 @@ impl Desktop {
                                                 .id_salt("build_details")
                                                 .show(ui, |ui| { for line in &detail.lines { ui.label(line); } });
                                             ui.horizontal_wrapped(|ui| {
-                                                if self.policy.is_acknowledged(key) {
+                                                if self.configuration.is_project_acknowledged(key) || self.policy.is_acknowledged(key) {
+                                                    if self.configuration.is_project_acknowledged(key) { ui.label("Project acknowledgement saved"); }
                                                     if ui.button("Clear acknowledgement").clicked()
                                                     {
                                                         ack_actions.push((key.clone(), 0));
@@ -939,18 +984,12 @@ impl Desktop {
                     }
                 });
                 for (key, action) in ack_actions {
-                    if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }
                     match action {
-                        0 => {
-                            self.policy.clear_build_acknowledgement(&key);
-                            self.policy.set_project_acknowledged(&key, false);
-                        }
                         1 => {
                             self.policy.acknowledge_build(&key);
+                            if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }
                         }
-                        _ => {
-                            self.policy.set_project_acknowledged(&key, true);
-                        }
+                        _ => { let _ = self.acknowledge_project(&key, action != 0); }
                     }
                 }
             });
