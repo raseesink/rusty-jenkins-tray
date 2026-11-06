@@ -147,6 +147,8 @@ fn settings_navigation_wins_over_same_frame_new_monitor_actions() {
         "Abort build",
         "Cancel queued build",
         "Build options",
+        "Refresh",
+        "Cancel refresh",
     ] {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("settings.json");
@@ -162,8 +164,7 @@ fn settings_navigation_wins_over_same_frame_new_monitor_actions() {
         h.state_mut().tick(&egui::Context::default(), 0);
         h.run();
         let bytes = std::fs::read(&path).unwrap();
-        h.get_by_label("Settings").click_accesskit();
-        h.get_by_label(label).click_accesskit();
+        click_together(&mut h, &["Settings", label]);
         h.input_mut().events.push(egui::Event::Key {
             key: egui::Key::F5,
             physical_key: None,
@@ -175,6 +176,7 @@ fn settings_navigation_wins_over_same_frame_new_monitor_actions() {
         assert!(h.state().settings_open);
         assert!(started.try_recv().is_err(), "{label}");
         assert_eq!(monitor.borrow().refreshes, 0, "{label}");
+        assert_eq!(monitor.borrow().cancels, 0, "{label}");
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert!(
             h.state()
@@ -191,4 +193,125 @@ fn settings_navigation_wins_over_same_frame_new_monitor_actions() {
         assert!(h.query_by_label("Confirm cancellation").is_none());
         let _ = release.send(());
     }
+}
+
+#[test]
+fn page_navigation_discards_same_frame_acknowledgement_changes() {
+    for page in ["Settings", "About"] {
+        for label in [
+            "Acknowledge project",
+            "Acknowledge build",
+            "Clear acknowledgement",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("settings.json");
+            let (mut desktop, monitor, _) = removal_desktop(&path);
+            if label == "Clear acknowledgement" {
+                let key = desktop
+                    .report
+                    .as_ref()
+                    .unwrap()
+                    .jobs
+                    .keys()
+                    .next()
+                    .unwrap()
+                    .clone();
+                desktop.acknowledge_project(&key, true).unwrap();
+            }
+            let config = desktop.configuration.clone();
+            let status = desktop.status();
+            let bytes = std::fs::read(&path).unwrap();
+            let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+            click_together(&mut h, &[page, label]);
+            h.run();
+            assert_eq!(h.state().configuration, config, "{page} {label}");
+            assert_eq!(h.state().status(), status, "{page} {label}");
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+            assert_eq!(monitor.borrow().refreshes, 0);
+        }
+    }
+}
+
+#[test]
+fn same_frame_quit_or_hide_is_not_lost_to_page_navigation() {
+    for page in ["Settings", "About"] {
+        for terminal in ["Quit", "Hide to tray"] {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("settings.json");
+            let (desktop, monitor, _) = removal_desktop(&path);
+            let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+            click_together(&mut h, &[page, terminal]);
+            h.run();
+            if terminal == "Quit" {
+                assert_eq!(monitor.borrow().stops, 1, "{page}");
+            } else {
+                assert!(!h.state().visible, "{page}");
+            }
+            assert_eq!(monitor.borrow().refreshes, 0);
+        }
+    }
+}
+
+fn click_together(h: &mut Harness<Desktop>, labels: &[&str]) {
+    // Node click_accesskit queues separate steps. Raw events are required to
+    // exercise more than one activation within a single application frame.
+    let events: Vec<_> = labels
+        .iter()
+        .map(|label| {
+            let (target_node, target_tree) = h.get_by_label(label).accesskit_node().locate();
+            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_node,
+                target_tree,
+                data: None,
+            })
+        })
+        .collect();
+    h.input_mut().events.extend(events);
+}
+
+#[test]
+fn tray_navigation_keeps_a_public_import_commit_visible_until_it_publishes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let source = root.path().join("legacy.json");
+    let original = br#"{"servers":[{"url":"https://imported.example/"}]}"#;
+    std::fs::write(&source, original).unwrap();
+    let (mut desktop, monitor, _) = removal_desktop(&path);
+    let settings = desktop.settings.as_mut().unwrap();
+    settings.import.path = source.to_string_lossy().into_owned();
+    assert!(settings.inspect_import());
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while settings.import.busy() {
+        assert!(std::time::Instant::now() < deadline);
+        settings.poll_import();
+        std::thread::yield_now();
+    }
+    assert!(settings.start_import());
+    let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    // The accepted worker may finish, but its result has not been published;
+    // page routing must continue to expose the captured commit state.
+    for destination in [Action::About, Action::Settings] {
+        h.state_mut().action(destination, &egui::Context::default());
+        h.run();
+        assert!(h.state().visible && h.state().settings_open);
+        assert!(h.state().settings.as_ref().unwrap().import.committing());
+        assert!(h.query_by_label("Session diagnostics").is_none());
+    }
+    assert_eq!(monitor.borrow().refreshes, 0);
+    while h.state().settings.as_ref().unwrap().import.busy() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 0);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(h.query_by_label("Import completed.").is_some());
+    assert!(
+        h.state()
+            .configuration
+            .servers()
+            .contains_key("https://imported.example/")
+    );
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(std::fs::read(&source).unwrap(), original);
 }

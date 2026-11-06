@@ -994,6 +994,7 @@ impl Desktop {
                             });
                     }
                 });
+                if !self.settings_open && !self.about_open {
                 for (key, action) in ack_actions {
                     match action {
                         0 if self.settings.is_some() && !self.configuration.is_project_acknowledged(&key) => {
@@ -1007,8 +1008,16 @@ impl Desktop {
                         _ => { let _ = self.acknowledge_project(&key, action != 0); }
                     }
                 }
+                }
             });
         if self.about_open || self.settings_open {
+            // Navigation discards monitor work, but never an explicit shutdown
+            // or hide request accepted in this same frame.
+            for action in actions {
+                if matches!(action, Action::Quit | Action::Hide) {
+                    self.action(action, &ctx);
+                }
+            }
             return;
         }
         for key in stop_requests {

@@ -27,3 +27,7 @@ Tray and button page navigation SHALL share admission and cleanup behavior. Ordi
 #### Scenario: Quit already accepted
 - **WHEN** a tray page event arrives after Quit
 - **THEN** it neither reopens the window nor changes the shutdown sequence
+
+#### Scenario: Explicit terminal action shares a frame with navigation
+- **WHEN** Quit or Hide is activated in the same frame as Settings or About
+- **THEN** the terminal request is honored while newly collected monitor actions are discarded

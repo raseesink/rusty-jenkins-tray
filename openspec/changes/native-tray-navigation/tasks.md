@@ -5,5 +5,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Document tray navigation, run formatting, strict Clippy, full tests, native smoke and 100% production line/function/region coverage; inspect and retain actual native light/dark Settings/About fixture captures.
-- [ ] 2.2 Review navigation admission, cleanup and native menu mapping, fix findings and repeat affected checks; record the review before syncing and archiving the spec.
+- [x] 2.1 Document tray navigation, run formatting, strict Clippy, full tests, native smoke and 100% production line/function/region coverage; inspect and retain actual native light/dark Settings/About fixture captures.
+- [x] 2.2 Review navigation admission, cleanup and native menu mapping, fix findings and repeat affected checks; record the review before syncing and archiving the spec.
