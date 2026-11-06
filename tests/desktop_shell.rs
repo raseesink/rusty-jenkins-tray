@@ -292,6 +292,176 @@ fn background_session_reopens_and_tray_failure_reveals_a_hidden_window() {
 }
 
 #[test]
+fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_monitoring() {
+    use rusty_jenkins_tray::{
+        alerts::{AlertBackend, AlertError, AlertMessage, AlertService, Permission},
+        config::ConfigStore,
+        desktop::settings::ControllerSettings,
+        release::{
+            VerifiedRelease,
+            service::{CheckSource, Error, State, UpdateService},
+        },
+    };
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
+    };
+    struct Source(Arc<AtomicUsize>);
+    impl CheckSource for Source {
+        fn check(&self, _: &AtomicBool) -> Result<Option<VerifiedRelease>, Error> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(None)
+        }
+    }
+    struct AlertGate(
+        mpsc::Sender<()>,
+        Mutex<mpsc::Receiver<()>>,
+        mpsc::Sender<()>,
+    );
+    impl AlertBackend for AlertGate {
+        fn permission(&mut self, _: bool) -> Result<Permission, AlertError> {
+            self.0.send(()).unwrap();
+            self.1.lock().unwrap().recv().unwrap();
+            Ok(Permission::Granted)
+        }
+        fn send(&mut self, _: &AlertMessage) -> Result<(), AlertError> {
+            self.2.send(()).unwrap();
+            Ok(())
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let mut store = ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            c.set_automatic_update_checks(false);
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings = Some(ControllerSettings::open(&path).unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    desktop.updates = UpdateService::new(Arc::new(Source(calls.clone())));
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&egui::Context::default(), 0);
+    assert!(!desktop.updates.automatic());
+    assert_eq!(desktop.updates.state(), State::Idle);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let mut h = Harness::builder()
+        .with_size([1000.0, 1800.0])
+        .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    h.get_by_label("Acknowledge build").click_accesskit();
+    h.run();
+    // Hold an accepted alert while changing only the automatic-update policy.
+    let (started, waiting) = mpsc::channel();
+    let (release, held) = mpsc::channel();
+    let (sent, delivered_after) = mpsc::channel();
+    h.state_mut().alerts = Some(AlertService::spawn(Box::new(AlertGate(
+        started,
+        Mutex::new(held),
+        sent,
+    ))));
+    h.state_mut()
+        .alerts
+        .as_mut()
+        .unwrap()
+        .submit(AlertMessage::test(false))
+        .unwrap();
+    waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+    let activity = h.state().activity.len();
+    h.get_by_label("Settings").click_accesskit();
+    h.run();
+    h.state_mut().settings.as_mut().unwrap().name = "Retained draft".into();
+    h.get_by_label("Automatically check for updates")
+        .click_accesskit();
+    h.run();
+    assert!(h.state().configuration.automatic_update_checks());
+    assert!(h.state().updates.automatic());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(h.state().activity.len(), activity);
+    assert_eq!(h.state().status().result, BuildResult::Successful);
+    assert_eq!(h.state().settings.as_ref().unwrap().name, "Retained draft");
+    release.send(()).unwrap();
+    delivered_after
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap();
+    let saved_bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    h.get_by_label("Automatically check for updates")
+        .click_accesskit();
+    h.run();
+    assert!(h.state().configuration.automatic_update_checks());
+    assert!(h.state().updates.automatic());
+    assert!(
+        h.query_by_label_contains("Unable to save settings.")
+            .is_some()
+    );
+    assert_eq!(monitor.borrow().refreshes, 0);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, saved_bytes).unwrap();
+    // Combined notification and update edits still avoid a Jenkins refresh.
+    let settings = h.state_mut().settings.as_mut().unwrap();
+    settings.set_automatic_update_checks(false).unwrap();
+    let mut notifications = settings.configuration().notifications().clone();
+    notifications.enabled = false;
+    settings.set_notifications(notifications).unwrap();
+    h.state_mut().settings_changed(&egui::Context::default());
+    assert!(!h.state().updates.automatic());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    h.get_by_label("About").click_accesskit();
+    h.run();
+    assert!(
+        h.query_by_label("Automatic update checks are disabled. You can still check manually.")
+            .is_some()
+    );
+    h.get_by_label("Check for updates").click_accesskit();
+    h.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().updates.state() == State::Checking {
+        h.state_mut().tick(&egui::Context::default(), 1);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(!h.state().updates.automatic());
+}
+
+#[test]
+fn about_navigation_discards_same_frame_automatic_preference_save() {
+    use rusty_jenkins_tray::{config::ConfigStore, desktop::settings::ControllerSettings};
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    ConfigStore::open(&path)
+        .unwrap()
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let (mut desktop, monitor, _) = setup(config());
+    desktop.settings = Some(ControllerSettings::open(&path).unwrap());
+    desktop.settings_open = true;
+    let mut h = Harness::builder()
+        .with_size([1000.0, 1800.0])
+        .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    h.get_by_label("About").click_accesskit();
+    h.get_by_label("Automatically check for updates")
+        .click_accesskit();
+    h.run();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(h.state().configuration.automatic_update_checks());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(
+        h.query_by_label("Automatic update checks are enabled for configured builds.")
+            .is_some()
+    );
+}
+
+#[test]
 fn update_controls_are_explicit_and_quit_waits_responsively_for_pending_checks() {
     use rusty_jenkins_tray::release::service::{CheckSource, Error, State, UpdateService};
     use rusty_jenkins_tray::release::{VerifiedRelease, transport::TransportError};

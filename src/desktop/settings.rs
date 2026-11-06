@@ -10,6 +10,7 @@ use std::{
 mod notification_preferences;
 mod picker;
 mod refresh_preferences;
+mod update_preferences;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsError {
@@ -64,6 +65,7 @@ pub struct ControllerSettings {
     pub notification_error: Option<ConfigError>,
     pub refresh_interval: String,
     pub refresh_error: Option<ConfigError>,
+    pub update_error: Option<ConfigError>,
     discovery: Option<(DiscoveryWorker, Receiver<DiscoveryUpdate>)>,
     expected_discovery: Option<(u64, String)>,
     jobs: Vec<DiscoveredJob>,
@@ -77,6 +79,7 @@ impl ControllerSettings {
             .map(|store| Self {
                 refresh_interval: store.config().refresh_interval_seconds().to_string(),
                 refresh_error: None,
+                update_error: None,
                 authentication: Default::default(),
                 store,
                 original: None,
@@ -272,6 +275,7 @@ impl ControllerSettings {
         self.authentication.show(ui);
         changed |= self.project_panel(ui);
         changed |= self.refresh_preferences(ui);
+        changed |= self.update_preferences(ui);
         changed |= self.notification_preferences(ui);
         changed
     }

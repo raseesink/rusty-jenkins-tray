@@ -114,6 +114,7 @@ fn unix_seconds(time: SystemTime) -> u64 {
 }
 
 pub struct UpdateService {
+    automatic: bool,
     spawn: CheckSpawner,
     source: Option<Arc<dyn CheckSource>>,
     state: State,
@@ -126,6 +127,7 @@ pub struct UpdateService {
 impl Default for UpdateService {
     fn default() -> Self {
         Self {
+            automatic: true,
             spawn: spawn_check,
             source: None,
             state: State::Unconfigured,
@@ -214,13 +216,33 @@ impl UpdateService {
     pub fn state(&self) -> State {
         self.state
     }
+    pub fn automatic(&self) -> bool {
+        self.automatic
+    }
+    pub fn set_automatic(&mut self, enabled: bool) {
+        if self.automatic == enabled {
+            return;
+        }
+        self.automatic = enabled;
+        self.next = if enabled && self.can_check() {
+            Some(self.elapsed)
+        } else {
+            None
+        };
+    }
     pub fn message(&self) -> String {
         match self.state {
             State::Unconfigured => "Update checks are not configured for this build.".into(),
             State::ConfigurationError => {
                 "Update publisher configuration is invalid or unsupported.".into()
             }
-            State::Idle => "An update check is scheduled for this session.".into(),
+            State::Idle => {
+                if self.automatic {
+                    "An update check is scheduled for this session.".into()
+                } else {
+                    "No update check has run in this session. You can check manually.".into()
+                }
+            }
             State::Checking => "Checking for updates…".into(),
             State::Current => "Last check: no newer compatible release found.".into(),
             State::Available => format!(
@@ -265,7 +287,7 @@ impl UpdateService {
         if self.state == State::Stopped {
             return;
         }
-        self.next = Some(self.elapsed.saturating_add(HOUR));
+        self.next = self.automatic.then(|| self.elapsed.saturating_add(HOUR));
         match result {
             Ok(Some(release)) => {
                 self.state = State::Available;

@@ -23,6 +23,11 @@ impl Desktop {
         {
             self.updates.request();
         }
-        ui.label("Configured builds check at startup and hourly. Checks do not download or install updates.");
+        ui.label(if self.configuration.automatic_update_checks() {
+            "Automatic update checks are enabled for configured builds."
+        } else {
+            "Automatic update checks are disabled. You can still check manually."
+        });
+        ui.label("Accepted checks finish normally. Checks do not download or install updates.");
     }
 }

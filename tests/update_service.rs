@@ -64,6 +64,41 @@ fn release() -> VerifiedRelease {
 }
 
 #[test]
+fn automatic_policy_preserves_manual_admission_and_pending_completion() {
+    let (mut service, calls, tx) = setup();
+    service.set_automatic(false);
+    service.set_automatic(false);
+    assert!(!service.automatic());
+    assert!(!service.message().contains("scheduled"));
+    service.tick(Duration::from_secs(10000), 1500);
+    assert_eq!(service.state(), State::Idle);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(service.request());
+    tx.send(Ok(None)).unwrap();
+    finish(&mut service, 10001, 1500);
+    service.tick(Duration::from_secs(20000), 1500);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    service.set_automatic(true);
+    service.tick(Duration::from_secs(20000), 1500);
+    assert_eq!(service.state(), State::Checking);
+    service.set_automatic(false);
+    service.set_automatic(true);
+    assert!(!service.request());
+    tx.send(Ok(None)).unwrap();
+    finish(&mut service, 20001, 1500);
+    service.tick(Duration::from_secs(23600), 1500);
+    assert_eq!(service.state(), State::Current);
+    service.set_automatic(false);
+    service.tick(Duration::from_secs(23601), 1500);
+    assert_eq!(service.state(), State::Current);
+    service.stop();
+    service.set_automatic(true);
+    service.tick(Duration::from_secs(50000), 1500);
+    assert_eq!(service.state(), State::Stopped);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
 fn startup_hourly_and_manual_checks_share_one_completion_relative_slot() {
     let (mut service, calls, tx) = setup();
     assert_eq!(service.state(), State::Idle);

@@ -328,6 +328,8 @@ impl Desktop {
         if let Some(alerts) = &mut self.alerts {
             alerts.poll();
         }
+        self.updates
+            .set_automatic(self.configuration.automatic_update_checks());
         self.updates.tick(
             Duration::from_millis(elapsed_ms),
             crate::release::service::unix_now(),
@@ -497,6 +499,14 @@ impl Desktop {
         let Some(settings) = &self.settings else {
             return;
         };
+        let mut update_only = self.configuration.clone();
+        update_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
+        if update_only != self.configuration && &update_only == settings.configuration() {
+            self.configuration = update_only;
+            self.updates
+                .set_automatic(self.configuration.automatic_update_checks());
+            return;
+        }
         let preferences_only = self.configuration.servers() == settings.configuration().servers()
             && self.configuration.refresh_interval_seconds()
                 == settings.configuration().refresh_interval_seconds()
@@ -506,6 +516,8 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        self.updates
+            .set_automatic(self.configuration.automatic_update_checks());
         if self.queue_confirmation.as_ref().is_some_and(|target| {
             !self
                 .configuration

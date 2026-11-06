@@ -33,6 +33,7 @@ pub struct ServerSettings {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Configuration {
+    automatic_update_checks: bool,
     refresh_interval_seconds: u64,
     notifications: NotificationSettings,
     delivery: DeliverySettings,
@@ -42,10 +43,14 @@ pub struct Configuration {
 fn default_refresh_interval() -> u64 {
     15
 }
+fn default_automatic_update_checks() -> bool {
+    true
+}
 
 impl Default for Configuration {
     fn default() -> Self {
         Self {
+            automatic_update_checks: default_automatic_update_checks(),
             refresh_interval_seconds: default_refresh_interval(),
             notifications: NotificationSettings::default(),
             delivery: DeliverySettings::default(),
@@ -55,6 +60,12 @@ impl Default for Configuration {
 }
 
 impl Configuration {
+    pub fn automatic_update_checks(&self) -> bool {
+        self.automatic_update_checks
+    }
+    pub fn set_automatic_update_checks(&mut self, enabled: bool) {
+        self.automatic_update_checks = enabled;
+    }
     pub fn refresh_interval_seconds(&self) -> u64 {
         self.refresh_interval_seconds
     }
@@ -235,6 +246,8 @@ struct Document {
     delivery: DeliverySettings,
     #[serde(default = "default_refresh_interval")]
     refresh_interval_seconds: u64,
+    #[serde(default = "default_automatic_update_checks")]
+    automatic_update_checks: bool,
 }
 #[derive(Deserialize)]
 struct VersionHeader {
@@ -266,6 +279,7 @@ struct SelectionDocument {
 fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
+        automatic_update_checks: config.automatic_update_checks,
         refresh_interval_seconds: config.refresh_interval_seconds,
         notifications: config.notifications.clone(),
         delivery: config.delivery,
@@ -294,7 +308,8 @@ fn encode(config: &Configuration) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     let header: VersionHeader =
         serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-    let (servers, notifications, delivery, interval) = match header.version {
+    let (servers, notifications, delivery, interval, automatic_update_checks) = match header.version
+    {
         1 => {
             let document: LegacyDocument =
                 serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
@@ -303,6 +318,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 NotificationSettings::default(),
                 DeliverySettings::default(),
                 default_refresh_interval(),
+                default_automatic_update_checks(),
             )
         }
         2 => {
@@ -313,11 +329,13 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.notifications,
                 document.delivery,
                 document.refresh_interval_seconds,
+                document.automatic_update_checks,
             )
         }
         _ => return Err(ConfigError::UnsupportedVersion),
     };
     let mut config = Configuration {
+        automatic_update_checks,
         servers: BTreeMap::new(),
         notifications,
         delivery,
