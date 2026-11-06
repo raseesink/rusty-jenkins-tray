@@ -29,6 +29,17 @@ pub struct StartupJournal {
 
 impl StartupJournal {
     pub fn start(settings: &Path) -> io::Result<Self> {
+        Self::start_with(settings, &mut |path| {
+            File::open(path).map(|file| Box::new(file) as Box<dyn Read>)
+        })
+    }
+
+    /// Start with a supplied history reader, retaining the same validation and bounds.
+    /// Callers must hold exclusive settings ownership, as with `start`.
+    pub fn start_with(
+        settings: &Path,
+        open: &mut dyn FnMut(&Path) -> io::Result<Box<dyn Read>>,
+    ) -> io::Result<Self> {
         let mut name = settings
             .file_name()
             .ok_or_else(|| io::Error::other("invalid settings filename"))?
@@ -37,7 +48,11 @@ impl StartupJournal {
         let path = settings.with_file_name(name);
         let entries = if regular_or_missing(&path)? {
             let mut bytes = Vec::new();
-            File::open(&path)?.take(4097).read_to_end(&mut bytes)?;
+            let read = open(&path).and_then(|reader| reader.take(4097).read_to_end(&mut bytes));
+            match read {
+                Ok(_) => {}
+                Err(error) => return Err(error),
+            }
             parse(&bytes).unwrap_or_else(|| VecDeque::from(["history reset"]))
         } else {
             VecDeque::new()
@@ -98,7 +113,7 @@ fn parse(bytes: &[u8]) -> Option<VecDeque<&'static str>> {
         return None;
     }
     let mut entries = VecDeque::new();
-    for line in text.lines() {
+    for line in text.split_terminator('\n') {
         let token = TOKENS.iter().find(|token| **token == line)?;
         entries.push_back(*token);
         if entries.len() > 64 {

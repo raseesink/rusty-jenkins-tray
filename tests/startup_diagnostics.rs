@@ -41,6 +41,8 @@ fn corrupt_oversized_or_excessive_input_resets_without_copying_private_bytes() {
         vec![0xff],
         vec![b'x'; 4097],
         b"startup".to_vec(),
+        b"startup\r\n".to_vec(),
+        b"\n".to_vec(),
         b"startup\n".repeat(65),
     ] {
         fs::write(&file, invalid).unwrap();
@@ -48,6 +50,11 @@ fn corrupt_oversized_or_excessive_input_resets_without_copying_private_bytes() {
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "history reset\nstartup\n"
+        );
+        let _reopened = StartupJournal::start(&settings).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "history reset\nstartup\nprevious session incomplete\nstartup\n"
         );
     }
     fs::write(&file, "").unwrap();
@@ -91,4 +98,27 @@ fn symlink_destination_is_never_read_or_modified() {
     std::os::unix::fs::symlink(&target, dir.path().join("settings.startup-journal")).unwrap();
     assert!(StartupJournal::start(&dir.path().join("settings")).is_err());
     assert_eq!(fs::read_to_string(target).unwrap(), "private token");
+}
+
+#[test]
+fn failed_open_and_read_leave_existing_evidence_unchanged() {
+    use std::io::{self, Read};
+    struct FailedRead;
+    impl Read for FailedRead {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("private read error"))
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let settings = directory.path().join("settings");
+    let journal = directory.path().join("settings.startup-journal");
+    fs::write(&journal, "startup\nready\n").unwrap();
+    assert!(
+        StartupJournal::start_with(&settings, &mut |_| {
+            Err(io::Error::other("private open error"))
+        })
+        .is_err()
+    );
+    assert!(StartupJournal::start_with(&settings, &mut |_| Ok(Box::new(FailedRead))).is_err());
+    assert_eq!(fs::read_to_string(journal).unwrap(), "startup\nready\n");
 }

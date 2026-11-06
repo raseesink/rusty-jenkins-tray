@@ -278,3 +278,27 @@ fn bundle_requirement_is_checked_before_duplicate_exit_or_ownership_creation() {
         assert!(!path.exists());
     }
 }
+
+#[test]
+fn startup_journal_names_and_resolved_aliases_are_reserved_before_settings_access() {
+    let directory = tempfile::tempdir().unwrap();
+    for name in ["settings.json.startup-journal", "other.STARTUP-JOURNAL"] {
+        let artifact = directory.path().join(name);
+        fs::write(&artifact, "startup\nready\n").unwrap();
+        assert!(matches!(
+            InstanceGuard::acquire(&artifact),
+            Err(InstanceError)
+        ));
+        assert_eq!(fs::read_to_string(&artifact).unwrap(), "startup\nready\n");
+    }
+    #[cfg(unix)]
+    {
+        let alias = directory.path().join("alias.json");
+        std::os::unix::fs::symlink(
+            directory.path().join("settings.json.startup-journal"),
+            &alias,
+        )
+        .unwrap();
+        assert!(matches!(InstanceGuard::acquire(&alias), Err(InstanceError)));
+    }
+}

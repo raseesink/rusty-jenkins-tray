@@ -504,6 +504,12 @@ fn ownership_failures_are_explicit_and_smoke_ignores_real_instance_ownership() {
     assert!(reached.get());
     assert_eq!(result, Err(DesktopError::Window)); // The fake framework did not execute smoke frames.
     assert!(!path.exists());
+    assert!(
+        !directory
+            .path()
+            .join("settings.json.startup-journal")
+            .exists()
+    );
     assert_eq!(smoke_result(true, true, 0xff3f), Err(DesktopError::Window));
     assert_eq!(smoke_result(true, true, 0xff7f), Ok(()));
 }

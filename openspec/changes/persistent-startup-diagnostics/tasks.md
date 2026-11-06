@@ -10,5 +10,5 @@
 
 ## 3. Verification and review
 
-- [ ] 3.1 Run formatting, strict clippy and full tests/100% line-function-region coverage including native macOS smoke; record evidence and platform limitations.
-- [ ] 3.2 Review changes and fix findings with regressions; document review, then sync and archive the specification.
+- [x] 3.1 Run formatting, strict clippy and full tests/100% line-function-region coverage including native macOS smoke; record evidence and platform limitations.
+- [x] 3.2 Review changes and fix findings with regressions; document review, then sync and archive the specification.

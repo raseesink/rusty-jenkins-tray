@@ -38,11 +38,8 @@ impl InstanceGuard {
             .file_name()
             .ok_or(InstanceError)?
             .to_os_string();
-        if name
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .ends_with(".instance.lock")
-        {
+        let folded = name.to_string_lossy().to_ascii_lowercase();
+        if folded.ends_with(".instance.lock") || folded.ends_with(".startup-journal") {
             return Err(InstanceError);
         }
         name.push(".instance.lock");

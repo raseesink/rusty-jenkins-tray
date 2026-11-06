@@ -11,7 +11,7 @@ See proposal.md for motivation. `run_with_directory` obtains a canonical setting
 ## Decisions
 
 - New `diagnostics::startup` module, separate from session report. Fixed enum tokens serialized as newline-delimited ASCII; strict parsing rejects unknown content. Unlike arbitrary logger strings this makes privacy enforceable by construction.
-- Sidecar uses the canonical settings filename plus `.startup-journal`. The existing guard serializes cooperating sessions; duplicates return before touching history. Smoke runs remain isolated from real settings.
+- Sidecar uses the canonical settings filename plus `.startup-journal`. The existing guard serializes cooperating sessions; duplicates return before touching history. Smoke runs remain isolated from real settings. Reserve `.startup-journal` settings suffixes after resolution to prevent independent ownership namespaces from overlapping a journal writer.
 - Keep 64 entries, bounded 4097-byte read, 4096-byte maximum accepted input. Invalid history resets rather than echoing any bytes. Atomic replacement uses existing `atomicwrites`; symlinks/directories are rejected before reading or replacement.
 - Persist startup immediately, services ready after preparation, terminal event after window return. A last startup/ready token implies incomplete prior session. No Drop-based success event: unwinding or forced termination must leave incomplete evidence.
 - Storage returns I/O errors to a small nonfatal adapter that emits a fixed warning. Continue without persistence after initialization failure. Writes are limited to lifecycle transitions rather than the refresh loop.
