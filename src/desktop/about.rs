@@ -61,6 +61,7 @@ impl Desktop {
                     if self.copy_requested {
                         ui.label("Copy requested.");
                     }
+                    self.show_updates(ui);
                 });
             });
     }

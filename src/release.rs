@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::{collections::HashSet, fmt};
 
 pub mod artifact;
+pub mod service;
 pub mod transport;
 
 pub const SIGNING_PREFIX: &[u8] = b"RustyJenkinsTray release manifest v1\n";

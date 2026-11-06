@@ -517,6 +517,9 @@ fn run_with_directory(
                     desktop.builds = builds;
                     desktop.alerts = alerts;
                     desktop.login = login;
+                    if !options.smoke {
+                        desktop.updates = crate::release::service::UpdateService::packaged();
+                    }
                     Box::new(NativeApp {
                         desktop,
                         epoch: Instant::now(),

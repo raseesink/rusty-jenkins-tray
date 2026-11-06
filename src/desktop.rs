@@ -25,6 +25,7 @@ mod presentation;
 pub mod projects;
 mod queue;
 pub mod settings;
+mod updates;
 pub use native::{LaunchOptions, WorkerMonitor, run};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,6 +102,7 @@ pub struct Desktop {
     pub builds: Option<builds::BuildActions>,
     pub alerts: Option<crate::alerts::AlertService>,
     pub login: Option<login_controls::Panel>,
+    pub updates: crate::release::service::UpdateService,
     monitor: Box<dyn Monitoring>,
     tray: Box<dyn Tray>,
     policy: NotificationState,
@@ -143,6 +145,7 @@ impl Desktop {
             builds: None,
             alerts: None,
             login: None,
+            updates: crate::release::service::UpdateService::default(),
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
@@ -200,6 +203,7 @@ impl Desktop {
                 self.monitor.cancel();
             }
             Action::Quit => {
+                self.updates.stop();
                 self.about_open = false;
                 self.journal.record(Event::QuitRequested);
                 self.abort_confirmation = None;
@@ -324,6 +328,10 @@ impl Desktop {
         if let Some(alerts) = &mut self.alerts {
             alerts.poll();
         }
+        self.updates.tick(
+            Duration::from_millis(elapsed_ms),
+            crate::release::service::unix_now(),
+        );
         if let Some(service) = self.login.as_mut().and_then(|p| p.service.as_mut()) {
             service.poll();
         }
@@ -351,6 +359,7 @@ impl Desktop {
         if self.quitting {
             if !self.closed
                 && self.monitor.is_finished()
+                && self.updates.is_finished()
                 && self
                     .alerts
                     .as_ref()
@@ -391,6 +400,7 @@ impl Desktop {
                     service.join();
                 }
                 self.closed = true;
+                self.updates.join();
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         } else if !self.worker_failed {
@@ -629,6 +639,7 @@ impl Desktop {
             return;
         }
         let mut actions = Vec::new();
+        let mut update_requested = false;
         let mut build_requests = Vec::new();
         let mut abort_requests = Vec::new();
         let mut queue_requests = Vec::new();
@@ -675,6 +686,10 @@ impl Desktop {
                             actions.push(action);
                         }
                     }
+                    update_requested = ui.add_enabled(
+                        !self.quitting && self.updates.can_check(),
+                        egui::Button::new("Check for updates"),
+                    ).clicked();
                 });
                 self.show_monitoring_state(ui);
                 ui.separator();
@@ -922,6 +937,9 @@ impl Desktop {
         }
         for action in actions {
             self.action(action, &ctx);
+        }
+        if update_requested && !self.settings_open && self.visible && !self.quitting {
+            self.updates.request();
         }
         if self.settings_open || !self.visible || self.quitting {
             self.abort_confirmation = None;

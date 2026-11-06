@@ -78,6 +78,7 @@ impl Feed {
 }
 
 /// Trusted application configuration only; it cannot disable TLS or add credentials.
+#[derive(Clone)]
 pub struct NetworkOptions {
     pub timeout: Duration,
     pub roots: Vec<Certificate>,

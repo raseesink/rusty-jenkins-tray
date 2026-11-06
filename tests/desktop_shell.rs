@@ -292,6 +292,157 @@ fn background_session_reopens_and_tray_failure_reveals_a_hidden_window() {
 }
 
 #[test]
+fn update_controls_are_explicit_and_quit_waits_responsively_for_pending_checks() {
+    use rusty_jenkins_tray::release::service::{CheckSource, Error, State, UpdateService};
+    use rusty_jenkins_tray::release::{VerifiedRelease, transport::TransportError};
+    use std::sync::{Arc, Mutex, atomic::AtomicBool, mpsc};
+    struct Source(Mutex<mpsc::Receiver<()>>);
+    impl CheckSource for Source {
+        fn check(&self, _: &AtomicBool) -> Result<Option<VerifiedRelease>, Error> {
+            self.0.lock().unwrap().recv().unwrap();
+            Ok(None)
+        }
+    }
+    let (mut desktop, monitor, _) = setup(config());
+    let (tx, rx) = mpsc::channel();
+    desktop.updates = UpdateService::new(Arc::new(Source(Mutex::new(rx))));
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Check for updates").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().updates.state(), State::Checking);
+    h.get_by_label("About").click();
+    h.run();
+    assert!(h.query_by_label("Checking for updates…").is_some());
+    assert!(
+        h.get_by_label("Check for updates")
+            .accesskit_node()
+            .is_disabled()
+    );
+    let ctx = egui::Context::default();
+    h.state_mut().action(Action::Cancel, &ctx);
+    assert_eq!(monitor.borrow().cancels, 1);
+    assert_eq!(h.state().updates.state(), State::Checking);
+    h.state_mut().action(Action::Quit, &ctx);
+    monitor.borrow_mut().finished = true;
+    h.state_mut().tick(&ctx, 1);
+    assert!(!h.state().closed);
+    tx.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !h.state().closed {
+        h.state_mut().tick(&ctx, 2);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert_eq!(h.state().updates.state(), State::Stopped);
+    assert!(
+        !Error::Transport(TransportError::Network)
+            .to_string()
+            .is_empty()
+    );
+}
+
+#[test]
+fn update_about_reports_results_and_navigation_does_not_dispatch_a_departing_request() {
+    use ed25519_dalek::Signer;
+    use rusty_jenkins_tray::release::{
+        self,
+        service::{CheckSource, Error, State, UpdateService},
+        transport::TransportError,
+    };
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    let now = release::service::unix_now();
+    let mut document: serde_json::Value =
+        serde_json::from_str(include_str!("../docs/release-manifest.example.json")).unwrap();
+    document["published_unix_seconds"] = now.into();
+    document["expires_unix_seconds"] = (now + 3600).into();
+    let bytes = serde_json::to_vec(&document).unwrap();
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let signature = key
+        .sign(&[release::SIGNING_PREFIX, bytes.as_slice()].concat())
+        .to_bytes();
+    let offer = release::verify_release(
+        &bytes,
+        &signature,
+        &key.verifying_key().to_bytes(),
+        "0.1.0",
+        release::Target::WindowsX64,
+        now,
+    )
+    .unwrap()
+    .unwrap();
+    type Outcome = Result<Option<release::VerifiedRelease>, Error>;
+    struct Source(Arc<AtomicUsize>, Mutex<std::collections::VecDeque<Outcome>>);
+    impl CheckSource for Source {
+        fn check(&self, _: &AtomicBool) -> Outcome {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            self.1.lock().unwrap().pop_front().unwrap()
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (mut desktop, _, _) = setup(config());
+    desktop.updates = UpdateService::new(Arc::new(Source(
+        calls.clone(),
+        Mutex::new(
+            [
+                Ok(None),
+                Err(Error::Transport(TransportError::Network)),
+                Ok(Some(offer)),
+            ]
+            .into(),
+        ),
+    )));
+    let mut h = Harness::builder()
+        .with_size([960.0, 1000.0])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("About").click_accesskit();
+    h.get_by_label("Check for updates").click_accesskit();
+    h.run();
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(h.state().updates.state(), State::Idle);
+    for expected in [
+        State::Current,
+        State::Failed(Error::Transport(TransportError::Network)),
+        State::Available,
+    ] {
+        h.get_by_label("Check for updates").click_accesskit();
+        h.run();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while h.state().updates.state() == State::Checking {
+            h.state_mut().tick(&egui::Context::default(), 1);
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        h.run();
+        assert_eq!(h.state().updates.state(), expected);
+        assert!(h.query_by_label(&h.state().updates.message()).is_some());
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    for updates in [
+        UpdateService::default(),
+        UpdateService::from_build_inputs(Some("invalid"), None, None, "macos", "aarch64"),
+    ] {
+        let (mut desktop, _, _) = setup(config());
+        desktop.updates = updates;
+        let mut h = Harness::builder()
+            .with_size([960.0, 1000.0])
+            .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        h.get_by_label("About").click_accesskit();
+        h.run();
+        assert!(h.query_by_label(&h.state().updates.message()).is_some());
+        assert!(
+            h.get_by_label("Check for updates")
+                .accesskit_node()
+                .is_disabled()
+        );
+    }
+}
+
+#[test]
 fn compact_header_retains_theme_and_keyboard_controls_at_narrow_width() {
     for width in [640.0, 960.0] {
         let (desktop, monitor, _) = setup(config());
