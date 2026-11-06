@@ -100,7 +100,7 @@ impl BuildSource for Backend {
             .recv_timeout(Duration::from_secs(3))
             .unwrap();
         if self.panic {
-            panic!("fixture abort failure")
+            panic!("fixture queue cancellation failure")
         };
         Ok(())
     }

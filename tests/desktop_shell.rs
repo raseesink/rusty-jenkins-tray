@@ -3460,7 +3460,7 @@ fn queue_cancellation_confirmation_cancels_on_durable_removal_and_disables_while
 }
 
 #[test]
-fn queue_cancellation_requires_a_report_and_keeps_long_confirmation_cancel_reachable() {
+fn queue_cancellation_requires_a_report_and_keeps_long_confirmation_dismissal_reachable() {
     use rusty_jenkins_tray::desktop::builds::BuildError;
     let (mut h, _, started, _) = build_harness(Ok(()));
     let key = update(0).report.jobs.pop_first().unwrap().0;
@@ -3563,7 +3563,7 @@ fn same_frame_navigation_hide_or_quit_takes_precedence_over_queue_cancellation_c
 }
 
 #[test]
-fn failed_monitoring_cannot_confirm_an_queue_cancellation_from_an_old_cached_running_snapshot() {
+fn failed_monitoring_cannot_confirm_queue_cancellation_from_an_old_cached_snapshot() {
     use rusty_jenkins_tray::desktop::builds::BuildError;
     let (mut h, monitor, _started, release) = build_harness(Ok(()));
     let key = update(0).report.jobs.pop_first().unwrap().0;
@@ -3584,4 +3584,76 @@ fn failed_monitoring_cannot_confirm_an_queue_cancellation_from_an_old_cached_run
         "failed monitoring must not enable queue_cancellation from a cached snapshot"
     );
     assert_eq!(confirmed, Err(BuildError::NotQueued));
+}
+
+#[test]
+fn dismissing_a_confirmation_wins_over_a_same_frame_confirm_event() {
+    for queue in [false, true] {
+        for close in [false, true] {
+            let (mut h, monitor, _started, release) = build_harness(Ok(()));
+            let key = update(0).report.jobs.pop_first().unwrap().0;
+            monitor.borrow_mut().updates = vec![queued_update(42)];
+            h.state_mut().tick(&egui::Context::default(), 0);
+            if queue {
+                h.state_mut().begin_cancel_queue(&key).unwrap();
+            } else {
+                h.state_mut().begin_abort(&key).unwrap();
+            }
+            h.run();
+            let dismiss = if close {
+                "Close window"
+            } else if queue {
+                "Keep queued"
+            } else {
+                "Cancel abort"
+            };
+            let confirm = if queue {
+                "Confirm cancellation"
+            } else {
+                "Confirm abort"
+            };
+            h.get_by_label(dismiss).click_accesskit();
+            h.get_by_label(confirm).click_accesskit();
+            h.run();
+            let dispatched = h.state().builds.as_ref().unwrap().pending_key().is_some();
+            let _ = release.send(());
+            assert!(
+                !dispatched,
+                "{dismiss} must take precedence over same-frame {confirm}"
+            );
+            assert!(h.query_by_label(confirm).is_none());
+        }
+    }
+}
+
+#[test]
+fn rejected_abort_does_not_discard_an_eligible_queue_confirmation() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, monitor, started, _) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let mut observation = queued_update(42);
+    observation
+        .report
+        .jobs
+        .get_mut(&key)
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap()
+        .building = Some(false);
+    monitor.borrow_mut().updates = vec![observation];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    assert_eq!(h.state_mut().begin_abort(&key), Err(BuildError::NotRunning));
+    h.run();
+    assert!(
+        h.query_by_label("Cancel queue item #42?").is_some(),
+        "a rejected action must preserve the existing valid prompt"
+    );
+    assert!(started.try_recv().is_err());
+    h.get_by_label("Keep queued").click();
+    h.run();
 }

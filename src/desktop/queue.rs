@@ -78,11 +78,10 @@ impl Desktop {
                 confirm = ui.add_enabled(eligible && ready, egui::Button::new("Confirm cancellation")).clicked();
                 cancel = ui.button("Keep queued").clicked();
             });
-        if confirm {
-            let _ = self.confirm_cancel_queue();
-        }
         if cancel || !open {
             self.queue_confirmation = None;
+        } else if confirm {
+            let _ = self.confirm_cancel_queue();
         }
     }
 }

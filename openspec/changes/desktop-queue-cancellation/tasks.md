@@ -8,4 +8,4 @@
 
 - [x] 2.1 Update desktop documentation and roadmap, render and inspect a native fixture confirmation, and retain a screenshot; verify instructions and image match implemented behavior without accessing user settings or credentials.
 - [x] 2.2 Run formatting, strict Clippy, full suite, native macOS smoke and clean 100% line/function/region coverage without source exclusions; record evidence and platform limits.
-- [ ] 2.3 Review the implementation against the spec, fix findings with regression tests and commit review evidence before syncing and archiving.
+- [x] 2.3 Review the implementation against the spec, fix findings with regression tests and commit review evidence before syncing and archiving.

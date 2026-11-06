@@ -228,11 +228,11 @@ impl Desktop {
         if !builds.can_submit() {
             return Err(builds::BuildError::Busy);
         }
-        self.queue_confirmation = None;
         self.abort_confirmation = Some(
             self.abort_target(key)
                 .ok_or(builds::BuildError::NotRunning)?,
         );
+        self.queue_confirmation = None;
         Ok(())
     }
     pub fn confirm_abort(&mut self) -> Result<(), builds::BuildError> {
@@ -275,12 +275,10 @@ impl Desktop {
                 confirm = ui.add_enabled(eligible && ready, egui::Button::new("Confirm abort")).clicked();
                 cancel = ui.button("Cancel abort").clicked();
             });
-        if confirm {
-            let _ = self.confirm_abort();
-        }
         if cancel || !open {
             self.abort_confirmation = None;
-            self.queue_confirmation = None;
+        } else if confirm {
+            let _ = self.confirm_abort();
         }
     }
     pub fn tick(&mut self, ctx: &egui::Context, elapsed_ms: u64) {
@@ -465,7 +463,6 @@ impl Desktop {
                 .is_some_and(|s| s.selected.contains_key(&target.key().relative_url))
         }) {
             self.abort_confirmation = None;
-            self.queue_confirmation = None;
         }
         if let Some(builds) = &mut self.builds
             && builds.options.target().is_some_and(|key| {

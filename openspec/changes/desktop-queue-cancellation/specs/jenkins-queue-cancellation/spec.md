@@ -11,6 +11,10 @@ The desktop SHALL offer a keyboard-accessible Cancel queued build action only fo
 - **WHEN** a healthy selected job has both an observed running build and a supported queue ID
 - **THEN** queue cancellation remains available independently and never becomes numbered build abort
 
+#### Scenario: Alternate action is rejected
+- **WHEN** queue confirmation is open and an abort attempt is rejected because no eligible running build exists
+- **THEN** the valid queue confirmation remains available without dispatching or retargeting
+
 #### Scenario: Confirmation is dismissed
 - **WHEN** an undispatched prompt is cancelled, closed or invalidated by navigation, hiding, deselection or Quit
 - **THEN** it cannot issue a cancellation POST, including through a same-frame Confirm event
