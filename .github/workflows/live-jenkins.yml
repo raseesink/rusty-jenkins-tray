@@ -1,0 +1,48 @@
+name: Disposable Jenkins acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-core:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - name: Fetch and verify pinned controller
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, urllib.request
+          pin = json.loads(pathlib.Path('tests/fixtures/jenkins-runtime.json').read_text())
+          destination = pathlib.Path('.toolchain/jenkins/jenkins.war').resolve()
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          with urllib.request.urlopen(pin['url'], timeout=120) as response:
+              with destination.open('wb') as output:
+                  while block := response.read(65536):
+                      output.write(block)
+          digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+          if digest != pin['sha256']:
+              raise SystemExit('Jenkins WAR digest differs from the pin')
+          java = pathlib.Path(os.environ['JAVA_HOME']) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write(f'RJT_LIVE_JAVA={java}\nRJT_LIVE_WAR={destination}\n')
+          print('Pinned Jenkins WAR verified')
+          PY
+      - name: Exercise owned real controller
+        shell: bash
+        run: cargo test --test live_jenkins --locked -- --ignored --nocapture
