@@ -1,0 +1,260 @@
+use super::*;
+use std::sync::mpsc;
+fn settings() -> (tempfile::TempDir, ControllerSettings) {
+    let root = tempfile::tempdir().unwrap();
+    let s = ControllerSettings::open(&root.path().join("settings.json")).unwrap();
+    (root, s)
+}
+fn finish(s: &mut ControllerSettings) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while s.import.busy() {
+        assert!(std::time::Instant::now() < deadline);
+        s.poll_import();
+        std::thread::yield_now();
+    }
+}
+fn blocked(s: &mut ControllerSettings, commit: bool) -> mpsc::Sender<()> {
+    let (send, wait) = mpsc::channel();
+    s.import.committing = commit;
+    s.import.opened = true;
+    s.import.task = Some(thread::spawn(move || {
+        wait.recv().unwrap();
+        Outcome::Read(
+            Ok(crate::legacy_import::decode(br#"{"servers":[]}"#).unwrap()),
+            Configuration::default(),
+        )
+    }));
+    send
+}
+#[test]
+fn one_read_is_owned_discarded_after_cancel_and_panics_do_not_publish() {
+    let (root, mut s) = settings();
+    assert!(!s.start_import());
+    let release = blocked(&mut s, false);
+    assert!(!s.inspect_import());
+    assert!(!s.start_import());
+    assert!(!s.import.is_finished());
+    assert!(!s.poll_import());
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        s.show(ui);
+    });
+    output.textures_delta.clear();
+    s.import.cancel();
+    s.import.opened = true;
+    release.send(()).unwrap();
+    finish(&mut s);
+    assert!(s.import.preview.is_none());
+    assert!(!root.path().join("settings.json").exists());
+    s.import.task = Some(thread::spawn(|| panic!("private source panic")));
+    finish(&mut s);
+    assert_eq!(s.import.error, Some(Error::Source));
+    assert!(!s.import.committing());
+}
+#[test]
+fn committing_unknown_outcomes_suspend_writes_until_restart() {
+    let (_, mut s) = settings();
+    let path = s.store.suspend();
+    assert_eq!(s.set_automatic_update_checks(false), Err(ConfigError::Busy));
+    s.import.committing = true;
+    s.import.opened = true;
+    let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+        s.show(ui);
+    });
+    output.textures_delta.clear();
+    s.import.task = Some(thread::spawn(|| panic!("private commit panic")));
+    finish(&mut s);
+    assert_eq!(s.import.error, Some(Error::Worker));
+    assert!(s.import.committing());
+    s.import.cancel();
+    assert!(s.import.opened);
+    assert!(!s.inspect_import());
+    assert!(!s.start_import());
+    s.name = "draft".into();
+    s.new_server();
+    assert_eq!(s.name, "draft");
+    let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+        s.show(ui);
+    });
+    output.textures_delta.clear();
+    assert!(!path.exists());
+}
+#[test]
+fn failures_recover_current_settings_or_lock_if_no_recovery_is_possible() {
+    let (root, mut s) = settings();
+    let source = root.path().join("source");
+    std::fs::write(&source, br#"{"servers":[]}"#).unwrap();
+    s.import.path = source.to_string_lossy().into_owned();
+    assert!(s.inspect_import());
+    finish(&mut s);
+    s.store
+        .update(|c| {
+            c.add_server("https://existing.example/", "Existing")?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(s.start_import());
+    finish(&mut s);
+    assert_eq!(s.import.error, Some(Error::Changed));
+    let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+        s.show(ui);
+    });
+    output.textures_delta.clear();
+    assert!(!s.import.committing());
+    assert_eq!(s.configuration().servers().len(), 1);
+    // Clear source notices/preview paths are reachable in ordinary empty previews.
+    assert!(s.inspect_import());
+    finish(&mut s);
+    let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+        s.show(ui);
+    });
+    output.textures_delta.clear();
+    std::fs::remove_file(root.path().join("settings.json")).unwrap();
+    std::fs::create_dir(root.path().join("settings.json")).unwrap();
+    assert!(s.start_import());
+    finish(&mut s);
+    assert_eq!(s.import.error, Some(Error::Worker));
+    assert!(s.import.committing());
+}
+#[test]
+fn background_drop_finishes_accepted_work_and_duplicate_start_is_refused() {
+    let (_, mut s) = settings();
+    let release = blocked(&mut s, true);
+    assert!(!s.start_import());
+    assert!(!s.inspect_import());
+    s.import.cancel();
+    assert!(s.import.opened);
+    let (done, wait) = mpsc::channel();
+    let dropper = thread::spawn(move || {
+        drop(s);
+        done.send(()).unwrap();
+    });
+    assert!(wait.try_recv().is_err());
+    release.send(()).unwrap();
+    wait.recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    dropper.join().unwrap();
+}
+
+struct FinishedMonitor;
+impl crate::desktop::Monitoring for FinishedMonitor {
+    fn updates(
+        &mut self,
+    ) -> Result<Vec<crate::polling::WorkerUpdate>, crate::polling::WorkerError> {
+        Ok(Vec::new())
+    }
+    fn refresh(&mut self, _: &Configuration) -> Result<u64, crate::polling::WorkerError> {
+        Ok(1)
+    }
+    fn cancel(&mut self) {}
+    fn stop(&mut self) {}
+    fn is_finished(&self) -> bool {
+        true
+    }
+    fn join(&mut self) -> Result<(), crate::polling::WorkerError> {
+        Ok(())
+    }
+}
+struct NoTray;
+impl crate::desktop::Tray for NoTray {
+    fn actions(&mut self) -> Vec<crate::desktop::Action> {
+        Vec::new()
+    }
+    fn update(
+        &mut self,
+        _: crate::BuildStatus,
+        _: u64,
+    ) -> Result<(), crate::desktop::DesktopError> {
+        Ok(())
+    }
+}
+#[test]
+fn hidden_success_publishes_and_quit_waits_for_accepted_commit() {
+    for quit in [false, true] {
+        let (root, mut s) = settings();
+        let path = s.store.suspend();
+        let candidate =
+            crate::legacy_import::decode(br#"{"servers":[{"url":"https://captured.example/"}]}"#)
+                .unwrap();
+        let (release, wait) = mpsc::channel();
+        s.import.committing = true;
+        s.import.opened = true;
+        s.import.task = Some(thread::spawn(move || {
+            wait.recv().unwrap();
+            Outcome::Commit(
+                migration::commit(
+                    &path,
+                    &Configuration::default(),
+                    candidate,
+                    Choices {
+                        secrets: false,
+                        preferences: false,
+                    },
+                    &mut None,
+                ),
+                None,
+            )
+        }));
+        let mut desktop = crate::desktop::Desktop::new(
+            Configuration::default(),
+            Box::new(FinishedMonitor),
+            Box::new(NoTray),
+        );
+        desktop.settings = Some(s);
+        desktop.settings_open = true;
+        let ctx = egui::Context::default();
+        desktop.action(crate::desktop::Action::Hide, &ctx);
+        desktop.tick(&ctx, 0);
+        assert!(!desktop.closed);
+        assert!(!desktop.visible);
+        assert!(desktop.settings.as_ref().unwrap().import.busy());
+        if quit {
+            desktop.action(crate::desktop::Action::Quit, &ctx);
+            desktop.tick(&ctx, 1);
+            assert!(!desktop.closed);
+        }
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while desktop.settings.as_ref().unwrap().import.busy() {
+            assert!(std::time::Instant::now() < deadline);
+            desktop.tick(&ctx, 2);
+            std::thread::yield_now();
+        }
+        desktop.tick(&ctx, 3);
+        assert_eq!(desktop.closed, quit);
+        assert_eq!(
+            ConfigStore::open(root.path().join("settings.json"))
+                .unwrap()
+                .config()
+                .servers()
+                .len(),
+            1
+        );
+        if !quit {
+            assert_eq!(desktop.configuration.servers().len(), 1);
+        }
+    }
+}
+#[test]
+fn captured_preview_is_used_after_source_changes_and_no_preview_cannot_commit() {
+    let (root, mut s) = settings();
+    let source = root.path().join("source");
+    std::fs::write(
+        &source,
+        br#"{"servers":[{"url":"https://captured.example/"}]}"#,
+    )
+    .unwrap();
+    s.import.path = source.to_string_lossy().into_owned();
+    assert!(s.inspect_import());
+    finish(&mut s);
+    std::fs::write(&source, b"externally replaced after preview").unwrap();
+    s.import.choices.secrets = false;
+    assert!(s.start_import());
+    finish(&mut s);
+    assert_eq!(s.configuration().servers().len(), 1);
+    assert_eq!(
+        std::fs::read(&source).unwrap(),
+        b"externally replaced after preview"
+    );
+    assert!(!s.import.start(root.path().join("unused")));
+}

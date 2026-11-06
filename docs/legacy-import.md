@@ -6,11 +6,47 @@ bytes. It accepts the original JSON `jenkins.configuration` file, normally at
 The repository's `Configuration.xml` is dependency wiring, not user settings.
 The still older `jenkins.properties` format is not accepted by this adapter.
 
-The API performs no I/O, requests, registration, settings replacement or vault
-writes. Normal startup continues to read only the Rust versioned settings format.
-There is no desktop import command yet. A subsequent cycle will add an explicit
-preview/confirmation and conflict-safe persistence workflow; a decoded candidate
-alone is not a completed migration.
+## Desktop workflow
+
+Open Settings → Import original settings, paste the source file path, then select
+Inspect file. Inspection runs in the background, reads only regular files (not
+symlinks/directories/pipes), and never changes settings or credentials. Review the
+server/project counts, protected-secret counts and compatibility notices. Secret
+values, usernames, build causes and sound file paths are not displayed.
+
+Confirm import adds new server addresses and their selected projects. Any address
+already in the destination rejects the entire import before vault writes; resolve
+the overlap separately. Existing unrelated servers, selections and activity filters
+stay intact. Refresh/update-check/native-alert preference replacement is off by
+default and has a separate checkbox. Secret import is on by default and can be
+declined; existing vault payloads are always kept. Native notification permission
+is not requested. The preview owns the decoded candidate, so changing the source
+file after inspection does not change what confirmation applies.
+
+New secrets are saved before settings are atomically published. Failure feedback
+reports confirmed new/kept counts. Prior saves remain in the vault for retry;
+a failed vault call itself may have taken effect. There is no destructive rollback
+and no cross-store atomicity claim. A panic or failed settings recovery requires
+restart before further settings writes, because the outcome may be uncertain.
+Successful background completion updates the monitor even when the window is
+hidden. Accepted writes finish during cooperative shutdown. Cancel, Back, About,
+hide or quit discards an unconfirmed preview; a commit already accepted continues.
+The source file is never edited.
+
+Cooperating native vault mutations share the fixed per-user
+`RustyJenkinsTray/vault-mutations.instance.lock` gate beneath the OS configuration
+folder, in addition to in-process serialization. Import existence checks and saves
+hold that gate together. Contention/storage errors fail explicitly. Gate artifacts
+remain after exit; do not delete them to bypass a live owner. Older binaries,
+external vault writers and hostile filesystem replacement are outside this
+coordination guarantee. Ordinary source I/O and native authorization may wait on
+OS behavior; background ownership preserves rendering, not a forced I/O deadline.
+
+## Portable decoder
+
+The decoder API itself performs no I/O, requests, registration, settings replacement
+or vault writes. Normal startup continues to read only the Rust versioned settings
+format; migration is always explicit.
 
 Candidates retain normalized endpoints, labels, selected job URLs and known leaf
 names, supported refresh/update-check settings and native alert preferences. The

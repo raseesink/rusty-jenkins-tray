@@ -224,6 +224,7 @@ impl Desktop {
                     builds.stop();
                 }
                 if let Some(settings) = &mut self.settings {
+                    settings.import.cancel();
                     settings.stop_discovery();
                     settings.authentication.stop();
                 }
@@ -342,6 +343,13 @@ impl Desktop {
         if build_accepted && !self.quitting {
             self.action(Action::Refresh, ctx);
         }
+        let imported = self
+            .settings
+            .as_mut()
+            .is_some_and(settings::ControllerSettings::poll_import);
+        if imported && !self.quitting {
+            self.settings_changed(ctx);
+        }
         let authentication_changed = if let Some(settings) = &mut self.settings {
             let changed = settings.authentication.poll();
             if changed && !self.quitting {
@@ -377,7 +385,9 @@ impl Desktop {
                     .and_then(|p| p.service.as_ref())
                     .is_none_or(crate::login::Service::is_finished)
                 && self.settings.as_ref().is_none_or(|settings| {
-                    settings.discovery_finished() && settings.authentication.is_finished()
+                    settings.discovery_finished()
+                        && settings.authentication.is_finished()
+                        && settings.import.is_finished()
                 })
             {
                 if self.monitor.join().is_err() {
@@ -614,12 +624,21 @@ impl Desktop {
             egui::CentralPanel::default()
                 .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
                 .show(ui, |ui| {
-                    if ui.button("Back to monitor").clicked() {
+                    if ui
+                        .add_enabled(
+                            self.settings
+                                .as_ref()
+                                .is_none_or(|s| !s.import.committing()),
+                            egui::Button::new("Back to monitor"),
+                        )
+                        .clicked()
+                    {
                         self.settings_open = false;
                         if let Some(login) = &mut self.login {
                             login.dismiss();
                         }
                         if let Some(settings) = &mut self.settings {
+                            settings.import.cancel();
                             settings.authentication.clear_draft();
                         }
                     }

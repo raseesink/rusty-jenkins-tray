@@ -1,0 +1,303 @@
+use super::*;
+use crate::{
+    credentials::CredentialVault,
+    legacy_import::{ImportCandidate, ImportNotice},
+    migration::{self, Choices, Error, Failure, Receipt},
+};
+use std::thread::{self, JoinHandle};
+
+pub struct Preview {
+    pub candidate: ImportCandidate,
+    expected: Configuration,
+}
+enum Outcome {
+    Read(Result<ImportCandidate, Error>, Configuration),
+    Commit(Result<migration::Committed, Failure>, Option<ConfigStore>),
+}
+#[derive(Default)]
+pub struct ImportUi {
+    pub path: String,
+    pub opened: bool,
+    pub preview: Option<Preview>,
+    pub choices: Choices,
+    pub error: Option<Error>,
+    pub receipt: Option<Receipt>,
+    vault: Option<CredentialVault>,
+    task: Option<JoinHandle<Outcome>>,
+    committing: bool,
+    discard: bool,
+    locked: bool,
+    succeeded: bool,
+}
+impl ImportUi {
+    pub fn attach(&mut self, vault: CredentialVault) {
+        self.vault = Some(vault);
+    }
+    pub fn busy(&self) -> bool {
+        self.task.is_some()
+    }
+    pub fn committing(&self) -> bool {
+        self.committing || self.locked
+    }
+    pub fn is_finished(&self) -> bool {
+        self.task.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+    pub fn cancel(&mut self) {
+        if self.committing() {
+            return;
+        }
+        self.preview = None;
+        self.opened = false;
+        self.discard = true;
+    }
+    pub fn inspect(&mut self, expected: Configuration) -> bool {
+        if self.busy() || self.locked {
+            return false;
+        }
+        let path = PathBuf::from(self.path.trim());
+        self.preview = None;
+        self.error = None;
+        self.receipt = None;
+        self.succeeded = false;
+        self.opened = true;
+        self.discard = false;
+        self.task = Some(thread::spawn(move || {
+            Outcome::Read(migration::read_source(&path), expected)
+        }));
+        true
+    }
+    fn start(&mut self, path: PathBuf) -> bool {
+        let Some(preview) = self.preview.take() else {
+            return false;
+        };
+        let choices = self.choices;
+        let mut vault = self.vault.clone();
+        self.committing = true;
+        self.error = None;
+        self.receipt = None;
+        self.task = Some(thread::spawn(move || {
+            let result = migration::commit(
+                &path,
+                &preview.expected,
+                preview.candidate,
+                choices,
+                &mut vault,
+            );
+            let recovery = if result.is_err() {
+                ConfigStore::open(&path).ok()
+            } else {
+                None
+            };
+            Outcome::Commit(result, recovery)
+        }));
+        true
+    }
+    // Only take/join a finished handle, never wait for I/O from an event callback.
+    fn poll(&mut self) -> Option<ConfigStore> {
+        if !self.is_finished() {
+            return None;
+        }
+        let task = self.task.take()?;
+        let was_committing = self.committing;
+        self.committing = false;
+        match task.join() {
+            Ok(Outcome::Read(result, expected)) => {
+                if !self.discard {
+                    match result {
+                        Ok(candidate) => {
+                            self.preview = Some(Preview {
+                                candidate,
+                                expected,
+                            })
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                None
+            }
+            Ok(Outcome::Commit(result, recovery)) => match result {
+                Ok(done) => {
+                    self.receipt = Some(done.receipt);
+                    self.succeeded = true;
+                    Some(done.store)
+                }
+                Err(failure) => {
+                    self.receipt = Some(failure.receipt);
+                    self.error = Some(failure.error);
+                    if recovery.is_none() {
+                        self.locked = true;
+                        self.error = Some(Error::Worker);
+                    }
+                    recovery
+                }
+            },
+            Err(_) => {
+                self.error = Some(if was_committing {
+                    self.locked = true;
+                    Error::Worker
+                } else {
+                    Error::Source
+                });
+                None
+            }
+        }
+    }
+    fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.heading("Import original Jenkins Tray settings");
+        ui.label("Select the original jenkins.configuration JSON file. Inspection does not change settings or credentials.");
+        if self.committing() {
+            ui.label(if self.locked {"Restart the application before editing settings."} else {"Import is saving in the background. Accepted writes will finish before the app quits."});
+        } else {
+            let label = ui.label("Source file path");
+            ui.add_enabled(!self.busy(), egui::TextEdit::singleline(&mut self.path))
+                .labelled_by(label.id);
+        }
+        let mut confirm = false;
+        if let Some(preview) = &self.preview {
+            let source = &preview.candidate;
+            ui.label(format!(
+                "{} servers · {} selected projects",
+                source.configuration.servers().len(),
+                source
+                    .configuration
+                    .servers()
+                    .values()
+                    .map(|s| s.selected.len())
+                    .sum::<usize>()
+            ));
+            ui.label(format!(
+                "{} controller credentials · {} project tokens/causes",
+                source.credentials.len(),
+                source.build_options.len()
+            ));
+            for (url, server) in source.configuration.servers() {
+                ui.group(|ui| {
+                    ui.label(&server.display_name);
+                    ui.label(url);
+                    ui.label(format!("{} selected projects", server.selected.len()));
+                });
+            }
+            ui.heading("Compatibility review");
+            if source.notices.is_empty() {
+                ui.label("No compatibility differences reported.");
+            }
+            for notice in &source.notices {
+                ui.label(notice_text(notice));
+            }
+            ui.checkbox(
+                &mut self.choices.secrets,
+                "Import credentials and project build tokens",
+            );
+            ui.checkbox(
+                &mut self.choices.preferences,
+                "Replace refresh, update-check and desktop alert preferences",
+            );
+            ui.label("Only new server addresses can be added. Existing credential entries are kept, never replaced. Build activity preferences stay unchanged.");
+            ui.label("If a later step fails, credentials already saved remain in the vault for retry. Settings and credentials cannot be committed atomically together. Source files are never changed.");
+            confirm = ui.button("Confirm import").clicked();
+        }
+        if self.busy() && !self.committing {
+            ui.label("Inspecting source in the background…");
+        }
+        if let Some(error) = self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+        }
+        if let Some(receipt) = self.receipt {
+            ui.label(if self.succeeded {
+                "Import completed."
+            } else {
+                "Import did not complete. Saved entries remain available for retry."
+            });
+            ui.label(format!(
+                "New secrets stored: {} · Existing entries kept: {}",
+                receipt.stored, receipt.kept
+            ));
+        }
+        confirm
+    }
+}
+fn notice_text(notice: &ImportNotice) -> String {
+    match notice {
+        ImportNotice::CertificateValidationRequired(url)=>format!("Certificate bypass is not imported. Normal TLS validation applies to {url}"),
+        ImportNotice::CustomSounds=>"Custom sound files are not imported; the OS default sound is used.".into(),
+        ImportNotice::SoundRequiresDesktopAlerts=>"Sound-only delivery differs: Rust sounds require desktop alerts enabled. Both saved switches are retained.".into(),
+        ImportNotice::UnstablePolicy=>"The legacy unstable-notification rule is not imported; use build activity filters.".into(),
+        ImportNotice::WindowIcon=>"The legacy main-window icon preference is not imported.".into(),
+        ImportNotice::ProjectDisplayNames=>"The legacy display-name preference is not imported; known project names are retained.".into(),
+        ImportNotice::Acknowledgements=>"Saved acknowledgements are not imported. New observations use session acknowledgement policy.".into(),
+    }
+}
+impl ControllerSettings {
+    pub fn start_import(&mut self) -> bool {
+        if self.authentication.busy()
+            || self.import.busy()
+            || self.import.committing()
+            || self.import.preview.is_none()
+        {
+            return false;
+        }
+        let path = self.store.suspend();
+        self.authentication.clear_draft();
+        self.cancel_remove();
+        self.reset_projects();
+        self.import.start(path)
+    }
+    pub fn poll_import(&mut self) -> bool {
+        if let Some(store) = self.import.poll() {
+            let changed = store.config() != self.store.config();
+            self.store = store;
+            self.refresh_interval = self.configuration().refresh_interval_seconds().to_string();
+            self.new_server();
+            return changed;
+        }
+        false
+    }
+    pub fn inspect_import(&mut self) -> bool {
+        self.import.inspect(self.configuration().clone())
+    }
+    pub(super) fn import_panel(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.import.opened || self.import.committing() {
+            let confirm = self.import.show(ui);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        !self.import.busy() && !self.import.committing(),
+                        egui::Button::new("Inspect file"),
+                    )
+                    .clicked()
+                {
+                    self.inspect_import();
+                }
+                if ui
+                    .add_enabled(
+                        !self.import.committing(),
+                        egui::Button::new("Cancel import"),
+                    )
+                    .clicked()
+                {
+                    self.import.cancel();
+                }
+            });
+            if confirm {
+                self.start_import();
+            }
+            true
+        } else {
+            if ui.button("Import original settings…").clicked() {
+                self.import.opened = true;
+            }
+            false
+        }
+    }
+}
+impl Drop for ImportUi {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/support/import_lifecycle.rs"]
+mod tests;

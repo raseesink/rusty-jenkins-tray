@@ -362,6 +362,7 @@ struct NativeServices {
     builds: super::builds::BuildActions,
     monitor: WorkerMonitor,
     discovery: (DiscoveryWorker, Receiver<super::projects::DiscoveryUpdate>),
+    import_vault: CredentialVault,
     authentication: (
         super::authentication::CredentialWorker,
         Receiver<super::authentication::CredentialUpdate>,
@@ -387,9 +388,10 @@ fn monitor_from_vault(
         builds,
         monitor: WorkerMonitor::spawn(
             configuration,
-            Box::new(JenkinsSource::new(vault, Duration::from_secs(10))),
+            Box::new(JenkinsSource::new(vault.clone(), Duration::from_secs(10))),
         ),
         discovery: (discovery, updates),
+        import_vault: vault.clone(),
         authentication,
     })
 }
@@ -424,6 +426,7 @@ fn prepare_with_identity(
         let mut settings = ControllerSettings::open(&path).map_err(configuration_error)?;
         let configuration = settings.configuration().clone();
         monitor_from_vault(configuration.clone(), CredentialVault::native()).map(|services| {
+            settings.import.attach(services.import_vault);
             settings.attach_discovery(services.discovery);
             settings.authentication.attach(services.authentication);
             (

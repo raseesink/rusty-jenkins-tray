@@ -22,6 +22,7 @@ pub enum ConfigError {
     UnsupportedVersion,
     Storage,
     InvalidRefreshInterval,
+    Busy,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,6 +61,31 @@ impl Default for Configuration {
 }
 
 impl Configuration {
+    /// Add a validated import without replacing endpoints or activity preferences.
+    pub fn merge_import(&mut self, source: &Self, preferences: bool) -> Result<(), ConfigError> {
+        if source
+            .servers
+            .keys()
+            .any(|key| self.servers.contains_key(key))
+        {
+            return Err(ConfigError::DuplicateServer);
+        }
+        if source.servers.values().any(|server| {
+            server
+                .selected
+                .keys()
+                .any(|key| !crate::jenkins::valid_job_reference(key))
+        }) {
+            return Err(ConfigError::InvalidSelection);
+        }
+        self.servers.extend(source.servers.clone());
+        if preferences {
+            self.refresh_interval_seconds = source.refresh_interval_seconds;
+            self.automatic_update_checks = source.automatic_update_checks;
+            self.delivery = source.delivery;
+        }
+        Ok(())
+    }
     pub fn automatic_update_checks(&self) -> bool {
         self.automatic_update_checks
     }
@@ -182,6 +208,7 @@ impl Configuration {
 pub struct ConfigStore {
     path: PathBuf,
     current: Configuration,
+    suspended: bool,
 }
 
 impl ConfigStore {
@@ -199,7 +226,16 @@ impl ConfigStore {
             Err(error) if error.kind() == ErrorKind::NotFound => Configuration::default(),
             Err(_) => return Err(ConfigError::Storage),
         };
-        Ok(Self { path, current })
+        Ok(Self {
+            path,
+            current,
+            suspended: false,
+        })
+    }
+
+    pub(crate) fn suspend(&mut self) -> PathBuf {
+        self.suspended = true;
+        self.path.clone()
     }
 
     pub fn config(&self) -> &Configuration {
@@ -210,6 +246,9 @@ impl ConfigStore {
         &mut self,
         change: impl FnOnce(&mut Configuration) -> Result<T, ConfigError>,
     ) -> Result<T, ConfigError> {
+        if self.suspended {
+            return Err(ConfigError::Busy);
+        }
         let mut candidate = self.current.clone();
         let output = change(&mut candidate)?;
         self.persist(candidate)?;

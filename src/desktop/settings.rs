@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::Receiver,
 };
+pub mod import_ui;
 mod notification_preferences;
 mod picker;
 mod refresh_preferences;
@@ -55,6 +56,7 @@ pub fn configuration_path(
 }
 
 pub struct ControllerSettings {
+    pub import: import_ui::ImportUi,
     pub authentication: super::authentication::Authentication,
     store: ConfigStore,
     original: Option<String>,
@@ -77,6 +79,7 @@ impl ControllerSettings {
     pub fn open(path: &Path) -> Result<Self, SettingsError> {
         ConfigStore::open(path)
             .map(|store| Self {
+                import: Default::default(),
                 refresh_interval: store.config().refresh_interval_seconds().to_string(),
                 refresh_error: None,
                 update_error: None,
@@ -101,7 +104,7 @@ impl ControllerSettings {
         self.store.config()
     }
     pub fn new_server(&mut self) {
-        if self.authentication.busy() {
+        if self.import.committing() || self.authentication.busy() {
             return;
         }
         self.authentication.bind(None);
@@ -178,6 +181,9 @@ impl ControllerSettings {
     }
     /// Returns true only when this frame durably changes settings.
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.import_panel(ui) {
+            return false;
+        }
         let mut changed = false;
         ui.heading("Servers");
         ui.label("Choose a server to edit its connection and display name.");

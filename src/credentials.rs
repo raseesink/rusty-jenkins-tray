@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::{fmt, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 mod build_options;
+mod mutation;
 pub use build_options::{BUILD_OPTIONS_SERVICE, BuildOptions, build_options_identity};
 
 #[cfg(target_os = "macos")]
@@ -65,6 +66,7 @@ impl Credentials {
 #[derive(Clone)]
 pub struct CredentialVault {
     store: Arc<CredentialStore>,
+    gate: Option<std::path::PathBuf>,
 }
 
 impl CredentialVault {
@@ -72,21 +74,31 @@ impl CredentialVault {
     /// actual operations can still fail if the OS store is locked/unavailable.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn native() -> Result<Self, CredentialError> {
-        let store = PlatformStore::new().map(|store| store as Arc<CredentialStore>);
-        store.map(Self::with_store).map_err(unavailable)
+        mutation::native_vault(
+            PlatformStore::new().map(|store| store as Arc<CredentialStore>),
+            dirs::config_dir(),
+        )
     }
 
     /// Explicit dependency injection for controlled hosts/tests, never a fallback.
     pub fn with_store(store: Arc<CredentialStore>) -> Self {
-        Self { store }
+        Self { store, gate: None }
     }
 
     pub fn save(&self, controller: &str, credentials: &Credentials) -> Result<(), CredentialError> {
         let entry = self.entry(controller)?;
         let encoded = encode(credentials);
-        entry.set_secret(&encoded).map_err(unavailable)
+        self.write_secret(entry, &encoded, false).map(|_| ())
     }
 
+    /// Keep existing opaque payloads unchanged, including unrecognized older values.
+    pub fn save_if_absent(
+        &self,
+        controller: &str,
+        credentials: &Credentials,
+    ) -> Result<bool, CredentialError> {
+        self.write_secret(self.entry(controller)?, &encode(credentials), true)
+    }
     pub fn load(&self, controller: &str) -> Result<Option<Credentials>, CredentialError> {
         let entry = self.entry(controller)?;
         let bytes = match entry.get_secret() {
@@ -98,6 +110,7 @@ impl CredentialVault {
     }
 
     pub fn delete(&self, controller: &str) -> Result<(), CredentialError> {
+        let _guard = self.mutation_guard()?;
         let entry = self.entry(controller)?;
         match entry.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),

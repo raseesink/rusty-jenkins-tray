@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod jenkins;
 pub mod legacy_import;
 pub mod login;
+pub mod migration;
 pub mod notifications;
 pub mod polling;
 pub mod release;

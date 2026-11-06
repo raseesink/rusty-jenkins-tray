@@ -19,6 +19,7 @@ impl Desktop {
             builds.options.close();
         }
         if let Some(settings) = &mut self.settings {
+            settings.import.cancel();
             settings.cancel_remove();
             settings.authentication.clear_draft();
         }

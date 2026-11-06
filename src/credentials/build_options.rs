@@ -76,7 +76,22 @@ impl CredentialVault {
         let bytes = Zeroizing::new(
             serde_json::to_vec(&payload).expect("build options schema is JSON serializable"),
         );
-        entry.set_secret(&bytes).map_err(unavailable)
+        self.write_secret(entry, &bytes, false).map(|_| ())
+    }
+    pub fn save_build_options_if_absent(
+        &self,
+        identity: &str,
+        options: &BuildOptions,
+    ) -> Result<bool, CredentialError> {
+        let payload = Payload {
+            version: 1,
+            token: options.token.clone(),
+            cause: options.cause.clone(),
+        };
+        let bytes = Zeroizing::new(
+            serde_json::to_vec(&payload).expect("build options schema is JSON serializable"),
+        );
+        self.write_secret(self.build_options_entry(identity)?, &bytes, true)
     }
     pub fn load_build_options(
         &self,
@@ -98,6 +113,7 @@ impl CredentialVault {
             .map_err(|_| CredentialError::Corrupt)
     }
     pub fn delete_build_options(&self, identity: &str) -> Result<(), CredentialError> {
+        let _guard = self.mutation_guard()?;
         match self.build_options_entry(identity)?.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(_) => Err(CredentialError::Unavailable),

@@ -12,6 +12,8 @@ use rusty_jenkins_tray::{
 };
 use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Duration};
 
+#[path = "support/legacy_import_desktop.rs"]
+mod legacy_import_desktop;
 #[path = "support/settings_restart.rs"]
 mod settings_restart;
 
