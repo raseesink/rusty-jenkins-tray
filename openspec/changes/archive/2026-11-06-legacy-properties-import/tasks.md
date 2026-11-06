@@ -11,4 +11,4 @@
 ## 3. Review and finalization
 
 - [x] 3.1 Review original semantics, secret ownership, unused/repeated data and format/lifecycle isolation; fix findings with regressions and commit review evidence.
-- [ ] 3.2 Update docs/roadmap and spec purposes, sync/validate main specs, archive and commit.
+- [x] 3.2 Update docs/roadmap and spec purposes, sync/validate main specs, archive and commit.
