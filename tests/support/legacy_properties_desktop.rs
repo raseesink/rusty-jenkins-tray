@@ -65,6 +65,16 @@ fn properties_format_is_explicit_preview_is_invalidated_and_confirmed_import_kee
         wait(&mut h);
         assert!(h.query_by_label("Legacy CI").is_some());
         assert!(
+            h.query_by_label("Refresh interval: 27 seconds").is_some(),
+            "source preference values are missing"
+        );
+        assert!(h.query_by_label("Automatic update checks: On").is_some());
+        assert!(h.query_by_label("Project display names: Off").is_some());
+        assert!(
+            h.query_by_label("Desktop alerts: Off · Sound: Off")
+                .is_some()
+        );
+        assert!(
             h.query_by_label_contains("Repeated legacy properties: 1")
                 .is_some()
         );

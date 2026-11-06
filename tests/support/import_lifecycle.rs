@@ -314,7 +314,10 @@ fn real_widget_actions_cover_inspection_failure_success_and_cancel() {
 #[test]
 fn format_choice_is_unavailable_during_owned_inspection_and_commit() {
     use crate::legacy_import::SourceFormat;
-    use egui_kittest::{Harness, kittest::Queryable};
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
     for commit in [false, true] {
         let (_root, mut s) = settings();
         let release = blocked(&mut s, commit);
@@ -345,4 +348,61 @@ fn format_choice_is_unavailable_during_owned_inspection_and_commit() {
         release.send(()).unwrap();
         finish(h.state_mut());
     }
+}
+
+#[test]
+fn changing_formats_discards_captured_candidates_and_properties_notices_are_reviewable() {
+    use crate::legacy_import::SourceFormat;
+    use egui_kittest::{Harness, kittest::Queryable};
+    let (root, mut s) = settings();
+    let source = root.path().join("jenkins.properties");
+    std::fs::write(&source,b"servers.count=1\nservers[0].url=https://legacy-widget.example/\nservers[0].displayName=Old\nservers[0].displayName=Legacy widget\ngeneral.RefreshTimeInSeconds=27\nunknown.secret=private-value\n").unwrap();
+    s.import.path = source.to_string_lossy().into_owned();
+    let mut h = Harness::new_ui_state(
+        |ui, s: &mut ControllerSettings| {
+            s.show(ui);
+        },
+        s,
+    );
+    h.get_by_label("Import original settings…").click();
+    h.run();
+    h.get_by_label("Legacy properties").click();
+    h.run();
+    assert_eq!(h.state().import.source_format, SourceFormat::Properties);
+    h.get_by_label("Inspect file").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    assert!(h.query_by_label("Legacy widget").is_some());
+    assert!(h.query_by_label("Refresh interval: 27 seconds").is_some());
+    assert!(
+        h.query_by_label_contains("Repeated legacy properties: 1")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label_contains("Unrecognized legacy properties: 1")
+            .is_some()
+    );
+    assert!(h.query_by_label_contains("unknown.secret").is_none());
+    assert!(h.query_by_label_contains("private-value").is_none());
+    h.get_by_label("Original JSON").click();
+    h.run();
+    assert!(h.state().import.preview.is_none());
+    assert!(h.query_by_label("Confirm import").is_none());
+    h.get_by_label("Inspect file").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    assert!(h.query_by_label_contains("The source is invalid").is_some());
+    h.get_by_label("Legacy properties").click();
+    h.run();
+    h.get_by_label("Inspect file").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    h.get_by_label("Confirm import").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    assert_eq!(h.state().configuration().servers().len(), 1);
 }

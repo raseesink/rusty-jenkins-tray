@@ -28,6 +28,8 @@ is not requested. The preview owns the decoded candidate, so changing the source
 file after inspection does not change what confirmation applies. Editing the path
 field or source format discards the old preview and requires a new inspection.
 Format/path controls are unavailable while inspection or commit is running.
+The preview shows the source refresh/update-check/display-name/alert/sound values
+before the optional preference replacement choice.
 
 New secrets are saved before settings are atomically published. Failure feedback
 reports confirmed new/kept counts. Prior saves remain in the vault for retry;

@@ -213,6 +213,25 @@ impl ImportUi {
                     ui.label(format!("{} selected projects", server.selected.len()));
                 });
             }
+            ui.heading("Source preferences");
+            ui.label(format!(
+                "Refresh interval: {} seconds",
+                source.configuration.refresh_interval_seconds()
+            ));
+            ui.label(format!(
+                "Automatic update checks: {}",
+                on_off(source.configuration.automatic_update_checks())
+            ));
+            ui.label(format!(
+                "Project display names: {}",
+                on_off(source.configuration.show_project_display_names())
+            ));
+            let delivery = source.configuration.delivery();
+            ui.label(format!(
+                "Desktop alerts: {} · Sound: {}",
+                on_off(delivery.enabled),
+                on_off(delivery.sound)
+            ));
             ui.heading("Compatibility review");
             if source.notices.is_empty() {
                 ui.label("No compatibility differences reported.");
@@ -251,6 +270,9 @@ impl ImportUi {
         }
         confirm
     }
+}
+fn on_off(enabled: bool) -> &'static str {
+    if enabled { "On" } else { "Off" }
 }
 fn notice_text(notice: &ImportNotice) -> String {
     match notice {
