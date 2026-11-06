@@ -4059,3 +4059,90 @@ fn about_returns_to_settings_and_discards_sensitive_drafts() {
     );
     assert!(h.query_by_label("Back to monitor").is_some());
 }
+
+#[test]
+fn about_navigation_discards_same_frame_new_build_requests_and_confirmations() {
+    for label in ["Run build", "Abort build", "Cancel queued build"] {
+        let (mut h, monitor, _started, release) = build_harness(Ok(()));
+        monitor.borrow_mut().updates = vec![queued_update(42)];
+        h.state_mut().tick(&egui::Context::default(), 0);
+        h.run();
+        let events: Vec<_> = ["About", label]
+            .into_iter()
+            .map(|name| {
+                let (target_node, target_tree) = h.get_by_label(name).accesskit_node().locate();
+                egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                    target_node,
+                    target_tree,
+                    action: egui::accesskit::Action::Click,
+                    data: None,
+                })
+            })
+            .collect();
+        h.input_mut().events.extend(events);
+        h.step();
+        h.run();
+        let pending = h.state().builds.as_ref().unwrap().pending_key().is_some();
+        let _ = release.send(());
+        assert!(!pending, "About must discard same-frame {label}");
+        h.get_by_label("Back").click_accesskit();
+        h.run();
+        assert!(h.query_by_label("Confirm abort").is_none(), "{label}");
+        assert!(
+            h.query_by_label("Confirm cancellation").is_none(),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn about_navigation_discards_same_frame_settings_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let (mut desktop, _, _) = setup(Configuration::default());
+    let mut settings =
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap();
+    settings.name = "New server".into();
+    settings.url = "https://new.example/".into();
+    desktop.settings = Some(settings);
+    desktop.settings_open = true;
+    let mut h = about_harness(desktop);
+    let events: Vec<_> = ["About", "Save server"]
+        .into_iter()
+        .map(|name| {
+            let (target_node, target_tree) = h.get_by_label(name).accesskit_node().locate();
+            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                target_node,
+                target_tree,
+                action: egui::accesskit::Action::Click,
+                data: None,
+            })
+        })
+        .collect();
+    h.input_mut().events.extend(events);
+    h.step();
+    h.run();
+    assert!(h.state().0.configuration.servers().is_empty());
+    assert!(!path.exists());
+}
+
+#[test]
+fn about_keeps_already_accepted_builds_running_and_refreshes_after_completion() {
+    let (mut h, _monitor, _started, release) = build_harness(Ok(()));
+    h.get_by_label("Run build").click_accesskit();
+    h.run();
+    h.get_by_label("About").click_accesskit();
+    h.run();
+    let pending = h.state().builds.as_ref().unwrap().pending_key().is_some();
+    release.send(()).unwrap();
+    assert!(pending);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 125);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(h.query_by_label("Copy support report").is_some());
+    assert!(h.state().support_report().contains("refresh requested"));
+}

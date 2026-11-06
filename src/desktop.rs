@@ -605,6 +605,9 @@ impl Desktop {
                         }
                     }
                     self.about_button(ui);
+                    if self.about_open {
+                        return;
+                    }
                     self.show_monitoring_state(ui);
                     if let Some(settings) = &mut self.settings {
                         egui::ScrollArea::vertical()
@@ -881,6 +884,9 @@ impl Desktop {
                     }
                 }
             });
+        if self.about_open {
+            return;
+        }
         for key in stop_requests {
             let _ = self.stop_monitoring(&key, &ctx);
         }

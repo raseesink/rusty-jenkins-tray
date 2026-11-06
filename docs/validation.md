@@ -1,5 +1,13 @@
 # Validation record
 
+## About and session diagnostics
+
+- TDD red: journal and desktop tests failed for missing APIs; Settings return exposed a retained removal confirmation. The closed-event journal, aggregate report and About navigation now pass their focused tests.
+- Review reproduced build submission and Settings persistence during genuine same-frame About navigation, then fixed both paths. Tests inject both AccessKit requests into one raw input frame; ordinary queued harness clicks process separate frames. Already accepted builds continue and request refresh on completion. See `docs/reviews/about-session-diagnostics.md`.
+- Final clean full gate: 328 passing test executions, including four explicit macOS native smoke executions. Production coverage is 8331/8331 regions, 602/602 functions and 5530/5530 lines (100% each), without project-source exclusions. Formatting, strict all-target/all-feature Clippy and strict OpenSpec validation pass. Branch coverage is not measured.
+- Widget checks verify minimum-size layout, metadata, explicit exact CopyText requests, no implicit copying, revision filtering, failed-job totals, terminal failure deduplication, 64-event ordering and Hide/Quit/draft cleanup. The inspected native fixture capture is `docs/screenshots/about-session-diagnostics.png`; its temporary preview source was removed.
+- OS clipboard delivery, Windows runtime and live Jenkins remain unverified. History is memory-only; persistent startup/crash logging and update delivery remain open. No real settings, credentials or external controllers were accessed by the preview.
+
 ## Login-launch controls
 
 - TDD red: target/storage, worker and panel stages failed for missing public APIs before their final implementation. Tests now cover both platform formats, exact round-trip ownership, path/command bounds and malformed entries.

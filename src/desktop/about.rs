@@ -46,8 +46,9 @@ impl Desktop {
                     self.about_open = false;
                 }
                 egui::ScrollArea::vertical().id_salt("about_page").show(ui, |ui| {
-                    for line in crate::diagnostics::metadata().lines() {
-                        ui.label(RichText::new(line).strong());
+                    ui.label(RichText::new("Rusty Jenkins Tray").size(30.0).strong());
+                    for line in crate::diagnostics::metadata().lines().skip(1) {
+                        ui.label(line);
                     }
                     ui.separator();
                     ui.heading("Session diagnostics");

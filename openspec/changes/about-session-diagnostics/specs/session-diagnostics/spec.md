@@ -5,11 +5,15 @@ Identify the running application and provide safe, bounded operational context t
 ## ADDED Requirements
 
 ### Requirement: Identify the running application
-The desktop SHALL offer About from the monitor and Settings, displaying the application name, Cargo package version, license, OS and architecture. Returning SHALL restore the page from which About was opened without stopping monitoring or changing configuration.
+The desktop SHALL offer About from the monitor and Settings, displaying the application name, Cargo package version, license, OS and architecture. Returning SHALL restore the page from which About was opened without stopping monitoring or changing configuration. Opening About SHALL take precedence over same-frame new build requests, confirmations and settings mutations from the departing page; already accepted worker operations SHALL continue.
 
 #### Scenario: Open from Settings
 - **WHEN** the user opens About from Settings and returns
 - **THEN** Settings remains the active page and monitoring continues throughout
+
+#### Scenario: Navigate and submit in one frame
+- **WHEN** About and a new build action or Settings save are activated in the same input frame
+- **THEN** About opens without dispatching the new action, retaining a confirmation or changing persisted settings
 
 ### Requirement: Retain bounded session observations
 The application SHALL keep at most the latest 64 ordered session events in memory. Events SHALL cover session start, accepted refresh requests, cancellation requests, accepted report totals and cancelled state, worker failure, tray failure and shutdown request. Obsolete reports SHALL NOT enter history. Repeated observations of the same terminal worker failure SHALL NOT flood history. History SHALL reset for a new session and SHALL NOT write files or send network traffic.

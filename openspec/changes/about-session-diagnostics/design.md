@@ -22,3 +22,7 @@ See proposal.md for motivation. Desktop already owns revision filtering, termina
 - [Memory history disappears on a crash or startup failure] → State the limitation; persistent startup diagnostics remain a separate design rather than pretending to replace rolling logs fully.
 - [About could hide a confirmation/draft] → Clear pending confirmations and sensitive drafts on navigation, and test Hide/Quit and Settings return.
 - [macOS verification does not prove Windows clipboard behavior] → Widget-test the platform command, run native macOS smoke; record Windows runtime as unverified.
+
+## Review refinement
+
+Widget events can arrive in one frame. Stop rendering Settings controls after About opens, and discard deferred monitor UI commands before dispatch. This navigation guard does not stop accepted workers. Regression tests insert both AccessKit requests directly into one RawInput; ordinary queued harness clicks are processed in separate frames and cannot prove this precedence.
