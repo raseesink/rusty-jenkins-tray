@@ -3693,3 +3693,193 @@ fn rejected_abort_does_not_discard_an_eligible_queue_confirmation() {
     h.get_by_label("Keep queued").click();
     h.run();
 }
+
+#[test]
+fn login_change_survives_hide_and_quit_without_refreshing_jenkins() {
+    use rusty_jenkins_tray::desktop::login_controls::Panel;
+    use rusty_jenkins_tray::login::{self, Backend, Command, Platform, Service, Store, Target};
+    use std::sync::{Arc, Mutex, mpsc};
+    struct Delayed {
+        entered: mpsc::Sender<()>,
+        wait: Mutex<mpsc::Receiver<()>>,
+        value: Mutex<Option<String>>,
+        fail: bool,
+    }
+    impl Store for Delayed {
+        fn read(&self) -> Result<Option<String>, login::Error> {
+            Ok(self.value.lock().unwrap().clone())
+        }
+        fn write(&self, value: Option<&str>) -> Result<(), login::Error> {
+            self.entered.send(()).unwrap();
+            self.wait
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            if self.fail {
+                return Err(login::Error::Storage);
+            }
+            *self.value.lock().unwrap() = value.map(str::to_owned);
+            Ok(())
+        }
+    }
+    for fail in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let (entered, started) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let target = Target::new(
+            Platform::Mac,
+            "/Applications/Tray.app/Contents/MacOS/rusty-jenkins-tray",
+            "/settings.json",
+        )
+        .unwrap();
+        let mut service = Service::new(Backend::new(
+            target,
+            Arc::new(Delayed {
+                entered,
+                wait: Mutex::new(wait),
+                value: Mutex::new(None),
+                fail,
+            }),
+            directory.path().join("gate"),
+        ));
+        service.request(Command::Check).unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while service.busy() {
+            assert!(std::time::Instant::now() < until);
+            service.poll();
+            std::thread::yield_now();
+        }
+        let (mut desktop, monitor, _) = setup(config());
+        desktop.login = Some(Panel::new(Ok(service)));
+        desktop
+            .login
+            .as_mut()
+            .unwrap()
+            .service
+            .as_mut()
+            .unwrap()
+            .request(Command::Enable)
+            .unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        let ctx = egui::Context::default();
+        desktop.action(Action::Hide, &ctx);
+        desktop.tick(&ctx, 0);
+        assert!(!desktop.visible);
+        desktop.action(Action::Open, &ctx);
+        let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+        h.run();
+        monitor.borrow_mut().finished = true;
+        h.state_mut().action(Action::Quit, &ctx);
+        h.state_mut().tick(&ctx, 125);
+        assert!(!h.state().closed);
+        assert_eq!(
+            h.state_mut()
+                .login
+                .as_mut()
+                .unwrap()
+                .service
+                .as_mut()
+                .unwrap()
+                .request(Command::Check),
+            Err(login::Error::Stopped)
+        );
+        release.send(()).unwrap();
+        while !h.state().closed {
+            assert!(std::time::Instant::now() < until);
+            h.state_mut().tick(&ctx, 250);
+            std::thread::yield_now();
+        }
+        h.run();
+        assert_eq!(monitor.borrow().refreshes, 0);
+        assert_eq!(monitor.borrow().joins, 1);
+        assert_eq!(
+            h.state().login.as_ref().unwrap().error(),
+            if fail {
+                Some(login::Error::Storage)
+            } else {
+                None
+            }
+        );
+        if fail {
+            assert!(
+                h.query_by_label(&login::Error::Storage.to_string())
+                    .is_some()
+            );
+        }
+    }
+}
+
+#[test]
+fn settings_login_panel_discards_undispatched_replacement_on_exit_or_hide() {
+    use rusty_jenkins_tray::desktop::{login_controls::Panel, settings::ControllerSettings};
+    use rusty_jenkins_tray::login::{Backend, Command, FileStore, Platform, Service, Target};
+    let directory = tempfile::tempdir().unwrap();
+    let entry = directory.path().join("entry");
+    let old = Target::new(
+        Platform::Mac,
+        "/Applications/Old.app/Contents/MacOS/rusty-jenkins-tray",
+        "/old.json",
+    )
+    .unwrap();
+    std::fs::write(&entry, old.payload()).unwrap();
+    let target = Target::new(
+        Platform::Mac,
+        "/Applications/New.app/Contents/MacOS/rusty-jenkins-tray",
+        "/new.json",
+    )
+    .unwrap();
+    let mut service = Service::new(Backend::new(
+        target,
+        std::sync::Arc::new(FileStore::new(entry.clone())),
+        directory.path().join("gate"),
+    ));
+    service.request(Command::Check).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while service.busy() {
+        assert!(std::time::Instant::now() < deadline);
+        service.poll();
+        std::thread::yield_now();
+    }
+    let (mut desktop, monitor, _) = setup(config());
+    desktop.login = Some(Panel::new(Ok(service)));
+    desktop.settings =
+        Some(ControllerSettings::open(&directory.path().join("settings.json")).unwrap());
+    desktop.settings_open = true;
+    let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    for hide in [true, false] {
+        h.state_mut().settings_open = true;
+        h.get_by_label("Replace login launch").scroll_to_me();
+        h.run();
+        h.get_by_label("Replace login launch").click_accesskit();
+        h.run();
+        assert!(h.query_by_label("Confirm login replacement").is_some());
+        if hide {
+            h.state_mut()
+                .action(Action::Hide, &egui::Context::default());
+            h.run();
+            assert!(h.query_by_label("Confirm login replacement").is_none());
+            h.state_mut()
+                .action(Action::Open, &egui::Context::default());
+        } else {
+            h.get_by_label("Back to monitor").click_accesskit();
+            h.run();
+            assert!(!h.state().settings_open);
+        }
+        assert_eq!(std::fs::read_to_string(&entry).unwrap(), old.payload());
+    }
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn unavailable_login_service_does_not_block_quit() {
+    let (mut desktop, monitor, _) = setup(config());
+    desktop.login = Some(rusty_jenkins_tray::desktop::login_controls::Panel::new(
+        Err(rusty_jenkins_tray::login::Error::Unavailable),
+    ));
+    monitor.borrow_mut().finished = true;
+    let ctx = egui::Context::default();
+    desktop.action(Action::Quit, &ctx);
+    desktop.tick(&ctx, 0);
+    assert!(desktop.closed);
+}

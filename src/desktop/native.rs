@@ -475,6 +475,13 @@ fn run_with_directory(
         }
     };
     let (configuration, monitor, settings, builds, alerts) = prepare(&options)?;
+    let login = if options.smoke {
+        None
+    } else {
+        Some(super::login_controls::Panel::new(
+            crate::login::native::service(options.configuration.as_deref(), directory.as_deref()),
+        ))
+    };
     let flags = Arc::new(AtomicU32::new(0));
     let app_flags = flags.clone();
     let native_options = eframe::NativeOptions {
@@ -494,6 +501,7 @@ fn run_with_directory(
                 desktop.settings = settings;
                 desktop.builds = builds;
                 desktop.alerts = alerts;
+                desktop.login = login;
                 Box::new(NativeApp {
                     desktop,
                     epoch: Instant::now(),

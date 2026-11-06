@@ -16,6 +16,7 @@ pub mod build_options;
 pub mod builds;
 pub mod details;
 pub mod instance;
+pub mod login_controls;
 mod native;
 pub mod navigation;
 pub mod projects;
@@ -96,6 +97,7 @@ pub struct Desktop {
     pub removal_error: Option<settings::SettingsError>,
     pub builds: Option<builds::BuildActions>,
     pub alerts: Option<crate::alerts::AlertService>,
+    pub login: Option<login_controls::Panel>,
     monitor: Box<dyn Monitoring>,
     tray: Box<dyn Tray>,
     policy: NotificationState,
@@ -131,6 +133,7 @@ impl Desktop {
             removal_error: None,
             builds: None,
             alerts: None,
+            login: None,
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
@@ -175,6 +178,9 @@ impl Desktop {
                     if let Some(settings) = &mut self.settings {
                         settings.authentication.clear_draft();
                     }
+                    if let Some(login) = &mut self.login {
+                        login.dismiss();
+                    }
                     self.visible = false;
                     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                 }
@@ -188,6 +194,12 @@ impl Desktop {
                 self.abort_confirmation = None;
                 self.queue_confirmation = None;
                 self.quitting = true;
+                if let Some(login) = &mut self.login {
+                    login.dismiss();
+                    if let Some(service) = &mut login.service {
+                        service.stop();
+                    }
+                }
                 self.monitor.stop();
                 if let Some(alerts) = &mut self.alerts {
                     alerts.stop();
@@ -301,6 +313,9 @@ impl Desktop {
         if let Some(alerts) = &mut self.alerts {
             alerts.poll();
         }
+        if let Some(service) = self.login.as_mut().and_then(|p| p.service.as_mut()) {
+            service.poll();
+        }
         let build_accepted = self.builds.as_mut().is_some_and(builds::BuildActions::poll);
         if build_accepted && !self.quitting {
             self.action(Action::Refresh, ctx);
@@ -333,6 +348,11 @@ impl Desktop {
                     .builds
                     .as_ref()
                     .is_none_or(builds::BuildActions::is_finished)
+                && self
+                    .login
+                    .as_ref()
+                    .and_then(|p| p.service.as_ref())
+                    .is_none_or(crate::login::Service::is_finished)
                 && self.settings.as_ref().is_none_or(|settings| {
                     settings.discovery_finished() && settings.authentication.is_finished()
                 })
@@ -355,6 +375,9 @@ impl Desktop {
                 }
                 if let Some(alerts) = &mut self.alerts {
                     let _ = alerts.join();
+                }
+                if let Some(service) = self.login.as_mut().and_then(|p| p.service.as_mut()) {
+                    service.join();
                 }
                 self.closed = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -511,6 +534,9 @@ impl Desktop {
         if let Some(error) = self.alerts.as_ref().and_then(|alerts| alerts.error) {
             ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
         }
+        if let Some(error) = self.login.as_ref().and_then(login_controls::Panel::error) {
+            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+        }
         if let Some(error) = self.error {
             ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
         }
@@ -546,6 +572,9 @@ impl Desktop {
                 .show(ui, |ui| {
                     if ui.button("Back to monitor").clicked() {
                         self.settings_open = false;
+                        if let Some(login) = &mut self.login {
+                            login.dismiss();
+                        }
                         if let Some(settings) = &mut self.settings {
                             settings.authentication.clear_draft();
                         }
@@ -561,6 +590,11 @@ impl Desktop {
                                     ui,
                                     self.configuration.delivery().sound,
                                 );
+                                if let Some(login) = &mut self.login {
+                                    login.show(ui);
+                                } else {
+                                    ui.label("Login launch management unavailable.");
+                                }
                             });
                     }
                 });

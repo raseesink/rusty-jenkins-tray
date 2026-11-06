@@ -6,6 +6,8 @@ A Rust desktop and native tray shell with [background polling](docs/polling.md),
 
 A signed [macOS development app bundle and unsigned Windows x64 portable ZIP](docs/packaging.md) can be packaged with the Rust commands. Windows CI is configured to build, extract, verify and smoke-test its release artifact before upload; local macOS packaging tests do not establish a successful Windows run.
 
+Settings includes explicit [launch-at-login controls](docs/startup.md) for the macOS app bundle and Windows executable. Registration is never enabled automatically.
+
 ```sh
 cargo run --locked
 cargo run --locked -- --config /path/to/settings.json

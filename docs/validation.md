@@ -1,5 +1,13 @@
 # Validation record
 
+## Login-launch controls
+
+- TDD red: target/storage, worker and panel stages failed for missing public APIs before their final implementation. Tests now cover both platform formats, exact round-trip ownership, path/command bounds and malformed entries.
+- Real disposable files verify read-only inspection, complete enable/disable, symlink/directory/encoding/size/read-only failures, shared-gate contention, stale/foreign protection and failed mutation/readback. Native macOS `plutil` accepts the generated argument array, label, Aqua restriction and RunAtLoad without KeepAlive.
+- Worker/widget/session tests verify explicit inspection, enable/disable, captured replacement and dismissal, changed/foreign entries, storage/panic errors, single admission, accepted changes through hide/Quit, responsive shutdown and no Jenkins refresh. The actual native Settings panel was inspected in `docs/screenshots/login-launch-settings.png`; the preview used an in-memory store, and its temporary source was removed.
+- Clean full gate: 8144/8144 production regions, 589/589 functions and 5389/5389 lines (100% each), with no source exclusions. Formatting, strict all-target/all-feature Clippy and strict change validation pass. Branch coverage is not measured.
+- Exact login/ownership module copies and disposable registry/native-context tests compile and pass strict Clippy for x86_64-pc-windows-gnu against real dependencies in an isolated checker. This is module/test compilation, not full-app or Windows runtime proof. Actual OS login execution remains unverified on both platforms. No test or preview wrote a real login/startup registration.
+
 ## Background startup and instance ownership
 
 - TDD red: tests failed for the missing ownership module, launch option and duplicate outcome before implementation.
