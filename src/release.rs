@@ -1,0 +1,221 @@
+//! Offline signed metadata validation. No configured publisher key or update endpoint.
+use ed25519_dalek::{Signature, VerifyingKey};
+use reqwest::Url;
+use semver::Version;
+use serde::Deserialize;
+use std::{collections::HashSet, fmt};
+
+pub const SIGNING_PREFIX: &[u8] = b"RustyJenkinsTray release manifest v1\n";
+pub const MAX_MANIFEST_BYTES: usize = 65536;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MetadataError {
+    Size,
+    Signature,
+    Document,
+    Identity,
+    Freshness,
+    Version,
+    CurrentVersion,
+    Artifacts,
+    NoArtifact,
+}
+impl fmt::Display for MetadataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Size => "Release metadata exceeds the size limit.",
+            Self::Signature => "Release metadata signature is not trusted.",
+            Self::Document => "Release metadata has an unsupported document format.",
+            Self::Identity => {
+                "Release metadata does not identify the supported application/channel."
+            }
+            Self::Freshness => {
+                "Release metadata is not currently valid. Check the clock or retry later."
+            }
+            Self::Version => "Release metadata does not identify a stable release version.",
+            Self::CurrentVersion => "The installed application version is invalid.",
+            Self::Artifacts => "Release metadata contains invalid or ambiguous artifacts.",
+            Self::NoArtifact => "This release has no artifact for the requested platform.",
+        })
+    }
+}
+impl std::error::Error for MetadataError {}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
+pub enum Target {
+    #[serde(rename = "aarch64-apple-darwin")]
+    MacArm64,
+    #[serde(rename = "x86_64-apple-darwin")]
+    MacX64,
+    #[serde(rename = "x86_64-pc-windows-msvc")]
+    WindowsX64,
+}
+impl Target {
+    fn format(self) -> ArchiveFormat {
+        match self {
+            Self::MacArm64 | Self::MacX64 => ArchiveFormat::MacApp,
+            Self::WindowsX64 => ArchiveFormat::WindowsPortable,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Eq, PartialEq)]
+enum ArchiveFormat {
+    #[serde(rename = "macos-app-zip")]
+    MacApp,
+    #[serde(rename = "windows-portable-zip")]
+    WindowsPortable,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    schema: u32,
+    application_id: String,
+    channel: String,
+    version: String,
+    published_unix_seconds: u64,
+    expires_unix_seconds: u64,
+    artifacts: Vec<Artifact>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Artifact {
+    target: Target,
+    format: ArchiveFormat,
+    url: String,
+    size: u64,
+    sha256: String,
+}
+
+/// Authenticated metadata only: artifact bytes and OS publisher signing remain unverified.
+#[derive(Debug)]
+pub struct VerifiedRelease {
+    version: Version,
+    target: Target,
+    url: Url,
+    size: u64,
+    sha256: [u8; 32],
+    expires_at: u64,
+}
+impl VerifiedRelease {
+    pub fn version(&self) -> &Version {
+        &self.version
+    }
+    pub fn target(&self) -> Target {
+        self.target
+    }
+    pub fn url(&self) -> &Url {
+        &self.url
+    }
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+    pub fn sha256(&self) -> &[u8; 32] {
+        &self.sha256
+    }
+    pub fn expires_at(&self) -> u64 {
+        self.expires_at
+    }
+}
+
+/// Verify exact bytes against an independently trusted public key and caller-provided time.
+pub fn verify_release(
+    bytes: &[u8],
+    signature: &[u8; 64],
+    trusted_key: &[u8; 32],
+    installed_version: &str,
+    target: Target,
+    now_unix_seconds: u64,
+) -> Result<Option<VerifiedRelease>, MetadataError> {
+    if bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(MetadataError::Size);
+    }
+    let key = VerifyingKey::from_bytes(trusted_key).map_err(|_| MetadataError::Signature)?;
+    let message = [SIGNING_PREFIX, bytes].concat();
+    key.verify_strict(&message, &Signature::from_bytes(signature))
+        .map_err(|_| MetadataError::Signature)?;
+    let document: Document = serde_json::from_slice(bytes).map_err(|_| MetadataError::Document)?;
+    if document.schema != 1
+        || document.application_id != crate::bundle::APP_ID
+        || document.channel != "stable"
+    {
+        return Err(MetadataError::Identity);
+    }
+    if document.published_unix_seconds > now_unix_seconds
+        || document.expires_unix_seconds <= now_unix_seconds
+        || document.expires_unix_seconds <= document.published_unix_seconds
+        || document
+            .expires_unix_seconds
+            .saturating_sub(document.published_unix_seconds)
+            > 604800
+    {
+        return Err(MetadataError::Freshness);
+    }
+    let version = Version::parse(&document.version).map_err(|_| MetadataError::Version)?;
+    if !version.pre.is_empty() || !version.build.is_empty() {
+        return Err(MetadataError::Version);
+    }
+    let installed = Version::parse(installed_version).map_err(|_| MetadataError::CurrentVersion)?;
+    if document.artifacts.is_empty() || document.artifacts.len() > 16 {
+        return Err(MetadataError::Artifacts);
+    }
+    let mut seen = HashSet::new();
+    let mut selected = None;
+    for artifact in document.artifacts {
+        if !seen.insert(artifact.target)
+            || artifact.format != artifact.target.format()
+            || artifact.size == 0
+            || artifact.size > 2147483648
+        {
+            return Err(MetadataError::Artifacts);
+        }
+        let url = Url::parse(&artifact.url).map_err(|_| MetadataError::Artifacts)?;
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.port_or_known_default() != Some(443)
+        {
+            return Err(MetadataError::Artifacts);
+        }
+        let sha256 = digest(&artifact.sha256)?;
+        if artifact.target == target {
+            selected = Some(VerifiedRelease {
+                version: version.clone(),
+                target,
+                url,
+                size: artifact.size,
+                sha256,
+                expires_at: document.expires_unix_seconds,
+            });
+        }
+    }
+    let selected = selected.ok_or(MetadataError::NoArtifact)?;
+    if version.cmp_precedence(&installed).is_gt() {
+        Ok(Some(selected))
+    } else {
+        Ok(None)
+    }
+}
+
+fn digest(text: &str) -> Result<[u8; 32], MetadataError> {
+    if text.len() != 64 {
+        return Err(MetadataError::Artifacts);
+    }
+    let mut result = [0; 32];
+    for (index, pair) in text.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        result[index] = digit(pair[0])? * 16 + digit(pair[1])?;
+    }
+    Ok(result)
+}
+
+fn digit(byte: u8) -> Result<u8, MetadataError> {
+    match byte {
+        b'0'..=b'9' => Ok(byte - b'0'),
+        b'a'..=b'f' => Ok(byte - b'a' + 10),
+        _ => Err(MetadataError::Artifacts),
+    }
+}

@@ -10,6 +10,7 @@ pub mod jenkins;
 pub mod login;
 pub mod notifications;
 pub mod polling;
+pub mod release;
 pub mod tray;
 pub mod windows_package;
 

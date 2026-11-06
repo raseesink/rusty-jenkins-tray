@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "application_id": "org.rustyjenkinstray.app",
+  "channel": "stable",
+  "version": "1.10.0",
+  "published_unix_seconds": 1000,
+  "expires_unix_seconds": 2000,
+  "artifacts": [
+    {
+      "target": "aarch64-apple-darwin",
+      "format": "macos-app-zip",
+      "url": "https://releases.example/mac-arm.zip",
+      "size": 12345,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "target": "x86_64-apple-darwin",
+      "format": "macos-app-zip",
+      "url": "https://releases.example/mac-intel.zip",
+      "size": 23456,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "format": "windows-portable-zip",
+      "url": "https://releases.example/windows.zip",
+      "size": 34567,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ]
+}
