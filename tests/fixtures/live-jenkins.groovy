@@ -38,6 +38,9 @@ boolean windows = hudson.Functions.isWindows()
     job.save()
 }
 j.save()
+if (new File(j.rootDir, 'rjt-plugin-pin.json').isFile()) {
+    evaluate(new File(j.rootDir, 'rjt-plugin-fixture.groovy'))
+}
 // Token never goes to stdout or committed evidence. Parent deletes this home.
 new File(j.rootDir, 'rjt-token').setText(token.plainValue, 'UTF-8')
 

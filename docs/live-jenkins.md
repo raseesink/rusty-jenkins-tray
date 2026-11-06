@@ -35,7 +35,7 @@ macOS shell, after provisioning the runtime:
 ```sh
 export RJT_LIVE_JAVA="$PWD/.toolchain/jenkins/jdk25/jdk-25.0.5+8/Contents/Home/bin/java"
 export RJT_LIVE_WAR="$PWD/.toolchain/jenkins/jenkins-2.580.2.war"
-cargo test --test live_jenkins --locked -- --ignored --nocapture
+cargo test --test live_jenkins owned_real_jenkins_core_acceptance --locked -- --ignored --nocapture
 ```
 
 Windows PowerShell, using the actual local JDK path:
@@ -43,7 +43,7 @@ Windows PowerShell, using the actual local JDK path:
 ```powershell
 $env:RJT_LIVE_JAVA = 'C:\path\to\jdk-25\bin\java.exe'
 $env:RJT_LIVE_WAR = "$PWD\.toolchain\jenkins\jenkins-2.580.2.war"
-cargo test --test live_jenkins --locked -- --ignored --nocapture
+cargo test --test live_jenkins owned_real_jenkins_core_acceptance --locked -- --ignored --nocapture
 ```
 
 The manual `Disposable Jenkins acceptance` GitHub workflow provisions the pinned
@@ -81,3 +81,60 @@ Execution results and compatibility corrections are recorded in the cycle review
 One core controller version does not prove folder/multibranch plugins, all Jenkins
 versions/permission schemes, real user platform interaction or Windows execution.
 Keep those roadmap gaps open until directly exercised.
+
+## Optional verified folder/multibranch profile
+
+The separate `owned_real_jenkins_plugin_discovery_acceptance` test requires
+`RJT_LIVE_PLUGINS` pointing to a directory of `.jpi` files named by plugin ID.
+The complete allowlist, exact versions, SHA-256 digests and mandatory dependencies
+are in [jenkins-plugins.json](../tests/fixtures/jenkins-plugins.json), pinned from
+[official update-center metadata](https://updates.jenkins.io/current/update-center.actual.json).
+It contains 16 mandatory archives rooted at Folders 6.1107.v31f8955765c8 and
+Pipeline: Multibranch 842.v3a_b_59b_57b_e6e, compatible with the pinned core.
+
+Provision the archives explicitly before invoking the test; this Python snippet
+works from the repository root with a normal verified TLS setup:
+
+```python
+import hashlib, json, pathlib, urllib.request
+pin = json.loads(pathlib.Path('tests/fixtures/jenkins-plugins.json').read_text())
+directory = pathlib.Path('.toolchain/jenkins/plugins')
+directory.mkdir(parents=True, exist_ok=True)
+for plugin in pin['plugins']:
+    destination = directory / (plugin['id'] + '.jpi')
+    with urllib.request.urlopen(plugin['url'], timeout=120) as response:
+        body = response.read()
+    if hashlib.sha256(body).hexdigest() != plugin['sha256']:
+        raise SystemExit('Plugin digest differs from pin: ' + plugin['id'])
+    destination.write_bytes(body)
+```
+
+Then retain the Java/WAR inputs above and set the directory for this invocation:
+
+```sh
+export RJT_LIVE_PLUGINS="$PWD/.toolchain/jenkins/plugins"
+cargo test --test live_jenkins owned_real_jenkins_plugin_discovery_acceptance --locked -- --ignored --nocapture
+```
+
+Windows PowerShell uses the same command after:
+
+```powershell
+$env:RJT_LIVE_PLUGINS = "$PWD\.toolchain\jenkins\plugins"
+```
+
+Preflight rejects missing or modified pinned archives before Java starts. Only
+allowlisted files are copied to the owned home, copied bytes are checked again,
+and bootstrap checks exact active versions before fixture readiness. The core
+profile explicitly named above ignores this optional directory and remains
+plugin-free. The manual macOS/Windows workflow now has separate core/plugin steps.
+
+The real profile seeds nested folders, identical local leaf names, empty folders
+and multibranch containers, an organization/repository hierarchy and branch jobs
+using actual plugin factories and name encoding. Independent expected paths
+distinguish `feature/one` from a literal `literal%2Fone`, and include Unicode,
+spaces and a literal plus in a path segment. It verifies discovery, cancellation,
+exact resource limits, readable snapshots/friendly labels, saved/reloaded
+selection and selected-only polling. Computed containers are disabled so indexing
+does not prune the deliberately seeded jobs. This proves API traversal and job
+identity; it does not prove remote SCM scanning, Jenkinsfile checkout/execution
+or plugin configuration UI behavior. Those remain separate evidence.

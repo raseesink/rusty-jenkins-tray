@@ -20,6 +20,9 @@ use std::{
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
+#[path = "live_plugins.rs"]
+mod plugins;
+pub use plugins::{PluginSet, plugin_acceptance};
 
 #[derive(Deserialize)]
 struct Pin {
@@ -91,7 +94,7 @@ struct Controller {
     raw: Client,
 }
 impl Controller {
-    fn start(runtime: Runtime) -> Self {
+    fn start(runtime: Runtime, plugins: Option<&PluginSet>) -> Self {
         let home = tempfile::Builder::new()
             .prefix("rjt-live-jenkins-")
             .tempdir()
@@ -110,6 +113,9 @@ impl Controller {
             include_str!("../fixtures/live-jenkins.groovy"),
         )
         .unwrap();
+        if let Some(plugins) = plugins {
+            plugins.install(home.path());
+        }
         let listener = TcpListener::bind("127.0.0.1:0").expect("reserve loopback port");
         let addr = listener.local_addr().unwrap();
         let log = File::create(home.path().join("controller.log")).unwrap();
@@ -319,7 +325,7 @@ impl SnapshotSource for RecordingSource {
 }
 
 pub fn acceptance(runtime: Runtime) {
-    let server = Controller::start(runtime);
+    let server = Controller::start(runtime, None);
     let anonymous = server.client(None);
     let token = server.token();
     assert!(!token.trim().is_empty() && token.len() < 4096);

@@ -1,0 +1,194 @@
+{
+  "metadata_source": "https://updates.jenkins.io/current/update-center.actual.json",
+  "jenkins": "2.580.2",
+  "roots": [
+    "cloudbees-folder",
+    "workflow-multibranch"
+  ],
+  "plugins": [
+    {
+      "id": "asm-api",
+      "version": "9.11.1-226.vff833a_e4c58e",
+      "url": "https://updates.jenkins.io/download/plugins/asm-api/9.11.1-226.vff833a_e4c58e/asm-api.hpi",
+      "sha256": "ba315fe727be0311cd5115205a09a2abb550b73287cc4ee07af5f7ef6502f1f8",
+      "required_core": "2.492.3",
+      "dependencies": []
+    },
+    {
+      "id": "branch-api",
+      "version": "2.1303.v9f3b_95dc329d",
+      "url": "https://updates.jenkins.io/download/plugins/branch-api/2.1303.v9f3b_95dc329d/branch-api.hpi",
+      "sha256": "6ecfc3d335cec791008a2d06ca933c6ccc97db1c14a4aee5030affebb97482e0",
+      "required_core": "2.504.3",
+      "dependencies": [
+        "caffeine-api",
+        "commons-lang3-api",
+        "ionicons-api",
+        "cloudbees-folder",
+        "scm-api"
+      ]
+    },
+    {
+      "id": "caffeine-api",
+      "version": "3.3.1-214.v18eb_56b_34920",
+      "url": "https://updates.jenkins.io/download/plugins/caffeine-api/3.3.1-214.v18eb_56b_34920/caffeine-api.hpi",
+      "sha256": "768ed05774f12d85bf8ecff5d509f037810d1359de8b4fb1385624f6f547c90b",
+      "required_core": "2.479.1",
+      "dependencies": []
+    },
+    {
+      "id": "cloudbees-folder",
+      "version": "6.1107.v31f8955765c8",
+      "url": "https://updates.jenkins.io/download/plugins/cloudbees-folder/6.1107.v31f8955765c8/cloudbees-folder.hpi",
+      "sha256": "e420a2a6f15e8b2e16d38c79a4f2fdeca70cec2dff835e8ea337f3085b723f48",
+      "required_core": "2.528.1",
+      "dependencies": [
+        "ionicons-api"
+      ]
+    },
+    {
+      "id": "commons-lang3-api",
+      "version": "3.21.0-122.v6a_ea_4fd34049",
+      "url": "https://updates.jenkins.io/download/plugins/commons-lang3-api/3.21.0-122.v6a_ea_4fd34049/commons-lang3-api.hpi",
+      "sha256": "4d6194f8d3b3f2b69264f0403fe5a51846236a41f4e363f6aae45f82f7761657",
+      "required_core": "2.479.3",
+      "dependencies": []
+    },
+    {
+      "id": "ionicons-api",
+      "version": "94.vcc3065403257",
+      "url": "https://updates.jenkins.io/download/plugins/ionicons-api/94.vcc3065403257/ionicons-api.hpi",
+      "sha256": "95f3504375d628d887425ccdf32d5606a230261ee42dc683f13958d8e973ac3f",
+      "required_core": "2.504.1",
+      "dependencies": [
+        "commons-lang3-api"
+      ]
+    },
+    {
+      "id": "scm-api",
+      "version": "728.vc30dcf7a_0df5",
+      "url": "https://updates.jenkins.io/download/plugins/scm-api/728.vc30dcf7a_0df5/scm-api.hpi",
+      "sha256": "1336472987daa2fa912210aba00e1e37b739ce03f75c973a6794d1a0f55c0326",
+      "required_core": "2.504.3",
+      "dependencies": [
+        "asm-api",
+        "commons-lang3-api",
+        "structs"
+      ]
+    },
+    {
+      "id": "script-security",
+      "version": "1436.v1082791135e4",
+      "url": "https://updates.jenkins.io/download/plugins/script-security/1436.v1082791135e4/script-security.hpi",
+      "sha256": "c2292e200c5796675c16d19325469aac4a5460c7ad23974952b9823f62066f6a",
+      "required_core": "2.479.3",
+      "dependencies": [
+        "caffeine-api"
+      ]
+    },
+    {
+      "id": "structs",
+      "version": "362.va_b_695ef4fdf9",
+      "url": "https://updates.jenkins.io/download/plugins/structs/362.va_b_695ef4fdf9/structs.hpi",
+      "sha256": "a0a5db44f2cb082a9ec6572c088340521f033fff8c351fc7eba9ef7f07dbbf8d",
+      "required_core": "2.479.3",
+      "dependencies": []
+    },
+    {
+      "id": "workflow-api",
+      "version": "1429.v7a_1b_efb_a_f7c5",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-api/1429.v7a_1b_efb_a_f7c5/workflow-api.hpi",
+      "sha256": "79001c37c117dc29cd2de2b19684d19e6fe77aa5439b609ba2111de5a81df9fb",
+      "required_core": "2.541.3",
+      "dependencies": [
+        "workflow-step-api",
+        "scm-api"
+      ]
+    },
+    {
+      "id": "workflow-cps",
+      "version": "4403.v471713a_cea_19",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-cps/4403.v471713a_cea_19/workflow-cps.hpi",
+      "sha256": "5deef96aedaee29851a42144e7848f40c5c48816f6117a6e34b425d18bb6b526",
+      "required_core": "2.568.1",
+      "dependencies": [
+        "ionicons-api",
+        "workflow-api",
+        "workflow-scm-step",
+        "workflow-step-api",
+        "workflow-support",
+        "scm-api",
+        "script-security",
+        "structs"
+      ]
+    },
+    {
+      "id": "workflow-job",
+      "version": "1622.vc41c189cb_e5f",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-job/1622.vc41c189cb_e5f/workflow-job.hpi",
+      "sha256": "e67c1ab5862b0d0a24c478feea4a420af787de08721853b014b58f8b5b8d04ab",
+      "required_core": "2.568.1",
+      "dependencies": [
+        "ionicons-api",
+        "workflow-api",
+        "workflow-step-api",
+        "workflow-support"
+      ]
+    },
+    {
+      "id": "workflow-multibranch",
+      "version": "842.v3a_b_59b_57b_e6e",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-multibranch/842.v3a_b_59b_57b_e6e/workflow-multibranch.hpi",
+      "sha256": "af26afd93b5d730d203d8f58d1e104712ad1a7ddcf6837886d3272b1c0057e46",
+      "required_core": "2.555.3",
+      "dependencies": [
+        "ionicons-api",
+        "workflow-api",
+        "workflow-cps",
+        "workflow-job",
+        "workflow-scm-step",
+        "workflow-step-api",
+        "workflow-support",
+        "branch-api",
+        "cloudbees-folder",
+        "scm-api",
+        "script-security"
+      ]
+    },
+    {
+      "id": "workflow-scm-step",
+      "version": "487.v41313a_96b_65d",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-scm-step/487.v41313a_96b_65d/workflow-scm-step.hpi",
+      "sha256": "532fc247cba83845df3c7fccaabfc3cb1f637729b145211728bcb974a3a67552",
+      "required_core": "2.504.3",
+      "dependencies": [
+        "workflow-step-api",
+        "scm-api"
+      ]
+    },
+    {
+      "id": "workflow-step-api",
+      "version": "724.v538c2362b_dfb_",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-step-api/724.v538c2362b_dfb_/workflow-step-api.hpi",
+      "sha256": "887491de444174228471993b0b2db958db2e7fb577857c8516c58e9618049896",
+      "required_core": "2.479.3",
+      "dependencies": [
+        "structs"
+      ]
+    },
+    {
+      "id": "workflow-support",
+      "version": "1028.vc22910142650",
+      "url": "https://updates.jenkins.io/download/plugins/workflow-support/1028.vc22910142650/workflow-support.hpi",
+      "sha256": "167b31b5f1e79c1e7becf13bd1e53add5f29b6944a634572abe538407999dd02",
+      "required_core": "2.568.3",
+      "dependencies": [
+        "caffeine-api",
+        "workflow-api",
+        "workflow-step-api",
+        "scm-api",
+        "script-security"
+      ]
+    }
+  ]
+}

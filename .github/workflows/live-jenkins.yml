@@ -45,4 +45,34 @@ jobs:
           PY
       - name: Exercise owned real controller
         shell: bash
-        run: cargo test --test live_jenkins --locked -- --ignored --nocapture
+        run: cargo test --test live_jenkins owned_real_jenkins_core_acceptance --locked -- --ignored --nocapture
+      - name: Fetch and verify pinned plugin profile
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, urllib.request
+          pin = json.loads(pathlib.Path('tests/fixtures/jenkins-plugins.json').read_text())
+          directory = pathlib.Path('.toolchain/jenkins/plugins').resolve()
+          directory.mkdir(parents=True, exist_ok=True)
+          for plugin in pin['plugins']:
+              destination = directory / (plugin['id'] + '.jpi')
+              staged = destination.with_suffix('.part')
+              digest = hashlib.sha256()
+              try:
+                  with urllib.request.urlopen(plugin['url'], timeout=120) as response:
+                      with staged.open('wb') as output:
+                          while block := response.read(65536):
+                              digest.update(block)
+                              output.write(block)
+                  if digest.hexdigest() != plugin['sha256']:
+                      raise SystemExit('Plugin digest differs from pin: ' + plugin['id'])
+                  staged.replace(destination)
+              finally:
+                  staged.unlink(missing_ok=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write(f'RJT_LIVE_PLUGINS={directory}\n')
+          print('Pinned plugin profile verified')
+          PY
+      - name: Exercise real plugin hierarchy
+        shell: bash
+        run: cargo test --test live_jenkins owned_real_jenkins_plugin_discovery_acceptance --locked -- --ignored --nocapture
