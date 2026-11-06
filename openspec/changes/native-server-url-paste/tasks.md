@@ -5,5 +5,5 @@
 
 ## 2. Verification and closeout
 
-- [ ] 2.1 Document rebuild instructions and evidence limits; run fmt, strict clippy and the full 100% coverage/native smoke gate.
-- [ ] 2.2 Review/fix issues, commit evidence, sync/archive the spec, and prioritize exact repo-run save/restart reproduction next.
+- [x] 2.1 Document rebuild instructions and evidence limits; run fmt, strict clippy and the full 100% coverage/native smoke gate.
+- [x] 2.2 Review/fix issues, commit evidence, sync/archive the spec, and prioritize exact repo-run save/restart reproduction next.
