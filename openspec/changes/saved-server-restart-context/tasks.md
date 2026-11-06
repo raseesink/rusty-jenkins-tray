@@ -6,8 +6,8 @@
 ## 2. Implementation
 
 - [x] 2.1 Render saved unmonitored server cards with clear selection guidance; verify red widget tests pass without configuration mutation or fabricated health.
-- [ ] 2.2 Document persistence and reproduction evidence/limits; verify fmt, strict clippy and the full 100% production line/function/region and native smoke gate.
+- [x] 2.2 Document persistence and reproduction evidence/limits; verify fmt, strict clippy and the full 100% production line/function/region and native smoke gate.
 
 ## 3. Review and finalize
 
-- [ ] 3.1 Review/fix issues with regressions and commit review evidence; sync/archive specs and reassess the remaining roadmap.
+- [x] 3.1 Review/fix issues with regressions and commit review evidence; sync/archive specs and reassess the remaining roadmap.

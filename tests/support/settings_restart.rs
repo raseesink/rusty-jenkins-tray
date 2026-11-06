@@ -29,6 +29,10 @@ fn desktop_save_quit_and_reload_survive_process_and_working_directory_changes() 
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
+            assert!(
+                String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "child filter must execute the restart test, not silently run zero tests"
+            );
         }
     }
 }
@@ -122,6 +126,13 @@ fn saved_unmonitored_servers_are_visible_before_reports_and_under_search() {
             .query_by_label("No jobs match your search.")
             .is_some()
     );
+    harness.state_mut().report = Some(update(0).report);
+    harness.run();
+    assert!(harness.query_by_label("Saved waiting server").is_some());
+    assert!(harness.query_by_label("Production CI").is_none());
+    harness.state_mut().search.clear();
+    harness.run();
+    assert!(harness.query_by_label("Saved waiting server").is_some());
+    assert!(harness.query_by_label("Production CI").is_some());
     assert_eq!(harness.state().configuration, original);
-    assert!(harness.state().report.is_none());
 }

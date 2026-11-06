@@ -691,20 +691,6 @@ impl Desktop {
                 let mut count = 0;
                 let mut ack_actions = Vec::new();
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (controller, settings) in self.configuration.servers() {
-                        if settings.selected.is_empty() {
-                            egui::Frame::group(ui.style())
-                                .inner_margin(16)
-                                .corner_radius(10)
-                                .show(ui, |ui| {
-                                    ui.label(RichText::new(&settings.display_name).size(18.0).strong());
-                                    ui.label(RichText::new(controller).small().weak());
-                                    ui.label("Saved server · no projects selected");
-                                    ui.label("Choose projects in Settings to start monitoring.");
-                                });
-                            ui.add_space(10.0);
-                        }
-                    }
                     if let Some(report) = &self.report {
                         for (controller, settings) in self.configuration.servers() {
                             let jobs: Vec<_> = report
@@ -846,6 +832,20 @@ impl Desktop {
                         .any(|server| !server.selected.is_empty())
                     {
                         ui.label("Connecting to Jenkins…");
+                    }
+                    for (controller, settings) in self.configuration.servers() {
+                        if settings.selected.is_empty() {
+                            egui::Frame::group(ui.style())
+                                .inner_margin(16)
+                                .corner_radius(10)
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new(&settings.display_name).size(18.0).strong());
+                                    ui.label(RichText::new(controller).small().weak());
+                                    ui.label("Saved server · no projects selected");
+                                    ui.label("Choose projects in Settings to start monitoring.");
+                                });
+                            ui.add_space(10.0);
+                        }
                     }
                     if count == 0 {
                         if query.is_empty() {
