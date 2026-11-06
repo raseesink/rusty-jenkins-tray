@@ -291,6 +291,9 @@ impl SnapshotSource for Fixture {
 }
 fn fixture_configuration() -> Configuration {
     let mut config = Configuration::default();
+    config
+        .add_server("https://saved.smoke.invalid/", "Staging CI")
+        .expect("static unmonitored controller URL");
     let base = config
         .add_server("https://smoke.invalid/jenkins/", "Production CI")
         .expect("static controller URL");

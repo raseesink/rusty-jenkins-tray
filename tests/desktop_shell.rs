@@ -12,6 +12,9 @@ use rusty_jenkins_tray::{
 };
 use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Duration};
 
+#[path = "support/settings_restart.rs"]
+mod settings_restart;
+
 type VerifyRefresh = Box<dyn Fn(&Configuration)>;
 
 #[derive(Default)]
