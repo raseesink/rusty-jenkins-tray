@@ -11,6 +11,10 @@ Registration SHALL capture an absolute executable and resolved settings path, pr
 - **WHEN** the user enables login launch from a supported installation using custom settings
 - **THEN** the native registration captures that executable and absolute settings path and will request the existing background/duplicate-session lifecycle at login
 
+#### Scenario: Target cannot be represented without changing its meaning
+- **WHEN** a Windows target contains ordinary-namespace aliases such as trailing dots/spaces or reserved DOS device components, or a macOS target contains XML-forbidden FFFE/FFFF characters
+- **THEN** registration SHALL reject it before writing an entry rather than reinterpreting a path or producing invalid XML
+
 ### Requirement: Inspect and mutate only deliberately
 Startup and polling SHALL NOT create, repair or remove login registrations. Settings SHALL provide explicit background Check, Enable and Disable controls. Inspection SHALL distinguish unchecked, absent, this target, recognized different target and foreign content. Disable SHALL affect only the exact inspected current target. Replacing a recognized prior target SHALL require confirmation naming the previous and new application/settings paths; dismissal, hiding, Settings exit or Quit SHALL discard undispatched replacement. Foreign registrations SHALL remain untouched with an explicit conflict state. Registration state SHALL be OS storage state, not a persisted JSON boolean.
 

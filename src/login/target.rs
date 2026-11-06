@@ -88,6 +88,7 @@ fn normalize(platform: Platform, value: &str) -> Result<String, Error> {
             if !value.starts_with('/')
                 || value.ends_with('/')
                 || value.split('/').any(|p| p == "." || p == "..")
+                || value.chars().any(|c| matches!(c, '\u{fffe}' | '\u{ffff}'))
             {
                 return Err(Error::Unsupported);
             }
@@ -115,9 +116,7 @@ fn normalize(platform: Platform, value: &str) -> Result<String, Error> {
                 return Err(Error::Unsupported);
             };
             if value.ends_with('\\')
-                || rest
-                    .split('\\')
-                    .any(|s| s.is_empty() || s == "." || s == "..")
+                || rest.split('\\').any(ambiguous_windows_component)
                 || rest.chars().any(|c| "\"%<>:|?*/".contains(c))
             {
                 return Err(Error::Unsupported);
@@ -126,6 +125,23 @@ fn normalize(platform: Platform, value: &str) -> Result<String, Error> {
         }
     };
     Ok(value)
+}
+fn ambiguous_windows_component(value: &str) -> bool {
+    let stem = value
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    value.is_empty()
+        || value.starts_with(' ')
+        || value.ends_with(['.', ' '])
+        || [
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4",
+            "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
+            "LPT7", "LPT8", "LPT9", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
+        ]
+        .contains(&stem.as_str())
 }
 fn xml(value: &str) -> String {
     value

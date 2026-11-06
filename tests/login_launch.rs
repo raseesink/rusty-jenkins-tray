@@ -421,3 +421,31 @@ fn backend_read_failures_before_and_after_mutation_are_not_success() {
         Err(Error::Storage)
     );
 }
+
+#[test]
+fn review_rejects_windows_namespace_aliases_before_stripping_extended_prefixes() {
+    for component in [
+        "", " Apps", "Apps.", "Apps ", "CON", "nul.txt", "COM1", "LPT9.foo", "COM¹", "LPT³",
+        "CON .txt",
+    ] {
+        let executable = format!(r"\\?\C:\{component}\tray.exe");
+        assert_eq!(
+            Target::new(Platform::Windows, &executable, r"C:\settings.json"),
+            Err(Error::Unsupported),
+            "{component} must not be reinterpreted in the ordinary Win32 namespace"
+        );
+    }
+}
+#[test]
+fn review_rejects_xml_forbidden_characters_in_mac_targets() {
+    for ch in ['\u{fffe}', '\u{ffff}'] {
+        assert_eq!(
+            Target::new(
+                Platform::Mac,
+                "/Applications/Tray.app/Contents/MacOS/rusty-jenkins-tray",
+                &format!("/settings{ch}.json")
+            ),
+            Err(Error::Unsupported)
+        );
+    }
+}

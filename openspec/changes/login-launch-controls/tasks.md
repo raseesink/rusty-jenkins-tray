@@ -11,4 +11,4 @@
 ## 3. Verification and review
 
 - [x] 3.1 Update documentation/roadmap and run formatting, strict Clippy, full suite, native smoke and clean 100% production line/function/region coverage without source exclusions; record platform/login-session verification limits.
-- [ ] 3.2 Review the implementation against the spec, fix findings with regression tests and commit review evidence before sync/archive.
+- [x] 3.2 Review the implementation against the spec, fix findings with regression tests and commit review evidence before sync/archive.
