@@ -11,4 +11,4 @@
 ## 3. Review and finalization
 
 - [x] 3.1 Run formatting, strict clippy and the full 100% production line/function/region/native gate; review and fix identity, credential and lifecycle findings with regressions and commit evidence.
-- [ ] 3.2 Document behavior/limits, reassess remaining parity, sync/validate main specs, archive and commit.
+- [x] 3.2 Document behavior/limits, reassess remaining parity, sync/validate main specs, archive and commit.
