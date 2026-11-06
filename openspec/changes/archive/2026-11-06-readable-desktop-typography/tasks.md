@@ -10,4 +10,4 @@
 
 ## 3. Review and finalization
 
-- [ ] 3.1 Review font initialization, hierarchy, wrapping and license distribution, fix issues with regressions, commit review evidence, sync/archive and reassess remaining parity.
+- [x] 3.1 Review font initialization, hierarchy, wrapping and license distribution, fix issues with regressions, commit review evidence, sync/archive and reassess remaining parity.
