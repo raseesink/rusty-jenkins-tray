@@ -8,4 +8,4 @@
 
 - [x] 2.1 Update client documentation and roadmap with the transport contract and desktop follow-up; verify docs match tests and retain live-controller/Windows limitations.
 - [x] 2.2 Run formatting, strict Clippy, full suite and clean production coverage with 100% lines/functions/regions and no source exclusions; record results.
-- [ ] 2.3 Review identity construction, acknowledgement and inherited request policy, fix any findings with regression tests, and record review evidence before sync/archive.
+- [x] 2.3 Review identity construction, acknowledgement and inherited request policy, fix any findings with regression tests, and record review evidence before sync/archive.

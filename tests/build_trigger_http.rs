@@ -118,10 +118,11 @@ fn queue_cancellation_posts_exact_controller_identity_with_existing_authenticati
             s.client(authenticated).cancel_queue_item(id).unwrap();
             let requests = s.requests();
             assert_eq!(requests.len(), if authenticated { 1 } else { 2 });
-            let post = requests.last().unwrap().to_lowercase();
+            let post = requests.last().unwrap();
             assert!(post.starts_with(&format!(
-                "post /jenkins/queue/cancelitem?id={id} http/1.1\r\n"
+                "POST /jenkins/queue/cancelItem?id={id} HTTP/1.1\r\n"
             )));
+            let post = post.to_lowercase();
             assert_eq!(
                 post.contains("authorization: basic dxnlcjp0b2tlbg=="),
                 authenticated
@@ -211,6 +212,31 @@ fn queue_cancellation_lost_post_response_is_uncertain_without_replay() {
     );
     thread::sleep(Duration::from_millis(30));
     assert_eq!(s.requests().len(), 1);
+}
+#[test]
+fn queue_cancellation_preserves_root_nested_and_encoded_controller_contexts() {
+    for context in ["", "ci/team", "ci/team/", "ci/team%20space/"] {
+        let s = Server::new(vec![response(204, "", "")]);
+        let mut base = reqwest::Url::parse(&s.base).unwrap();
+        base.set_path(context);
+        let client = JenkinsClient::new(
+            base.as_str(),
+            Some(("user".into(), "token".into())),
+            Duration::from_millis(200),
+        )
+        .unwrap();
+        client.cancel_queue_item(9_007_199_254_740_993).unwrap();
+        let prefix = if context.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", context.trim_end_matches('/'))
+        };
+        let requests = s.requests();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].starts_with(&format!(
+            "POST /{prefix}queue/cancelItem?id=9007199254740993 HTTP/1.1\r\n"
+        )));
+    }
 }
 #[test]
 fn token_posts_exact_encoded_job_once_and_only_201_202_are_accepted() {

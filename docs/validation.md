@@ -6,6 +6,7 @@
 - All 21 HTTP write tests pass, including exact controller queue POST, positive signed-64-bit boundaries, pre-network ID rejection, token authentication, anonymous crumb/session reuse, disabled crumb issuer, preparation failures, strict 204 acknowledgement, explicit 404/other failures, refused redirects, dropped response and actual timeout without replay.
 - Formatting, strict all-target/all-feature Clippy and strict OpenSpec change validation pass. The clean full coverage gate, including explicit native macOS desktop/notification smoke tests, passes. Production coverage: 6957/6957 regions, 504/504 functions and 4623/4623 lines (100% each), without source exclusions. Branch coverage is not measured.
 - This cycle supplies the controller-level client boundary. Desktop confirmation and shared action-worker integration follow separately. No live Jenkins controller or actual Windows runtime was exercised.
+- Review strengthened case-sensitive endpoint assertions and added root/nested/encoded controller contexts with an exact ID beyond floating-point precision. All 22 HTTP write tests pass; production source was unchanged after the clean gate's 269 passing executions. See `docs/reviews/queue-cancellation-client.md`.
 
 ## Observed numbered build abort
 
