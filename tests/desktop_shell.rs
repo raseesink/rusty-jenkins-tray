@@ -292,6 +292,38 @@ fn background_session_reopens_and_tray_failure_reveals_a_hidden_window() {
 }
 
 #[test]
+fn compact_header_retains_theme_and_keyboard_controls_at_narrow_width() {
+    for width in [640.0, 960.0] {
+        let (desktop, monitor, _) = setup(config());
+        let mut h = Harness::builder()
+            .with_size([width, 680.0])
+            .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        assert!(h.query_by_label("Your builds, at a glance.").is_none());
+        for label in [
+            "Refresh",
+            "Cancel refresh",
+            "Hide to tray",
+            "Quit",
+            "Search jobs",
+        ] {
+            assert!(h.query_by_label(label).is_some());
+        }
+        h.get_by_label("Refresh").focus();
+        h.run();
+        assert!(h.get_by_label("Refresh").is_focused());
+        h.key_press(egui::Key::Enter);
+        h.run();
+        assert_eq!(monitor.borrow().refreshes, 1);
+        h.get_by_label("Dark theme").click();
+        h.run();
+        assert!(h.state().dark);
+        h.get_by_label("Dark theme").click();
+        h.run();
+        assert!(!h.state().dark);
+    }
+}
+
+#[test]
 fn real_widgets_search_switch_theme_refresh_and_acknowledge() {
     let (mut desktop, monitor, _) = setup(config());
     monitor.borrow_mut().updates = vec![update(0)];

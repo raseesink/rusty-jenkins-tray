@@ -21,6 +21,7 @@ pub mod instance;
 pub mod login_controls;
 mod native;
 pub mod navigation;
+mod presentation;
 pub mod projects;
 mod queue;
 pub mod settings;
@@ -575,12 +576,7 @@ impl Desktop {
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        ctx.set_theme(if self.dark {
-            egui::Theme::Dark
-        } else {
-            egui::Theme::Light
-        });
-        ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+        presentation::apply(ui, self.dark);
         if self.about_open {
             self.show_about(ui);
             return;
@@ -641,22 +637,21 @@ impl Desktop {
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Jenkins").size(30.0).strong());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Jenkins").size(24.0).strong());
                     ui.label(
                         RichText::new("TRAY MONITOR")
                             .small()
-                            .color(Color32::from_rgb(100, 116, 139)),
+                            .weak(),
                     );
-                });
-                ui.label("Your builds, at a glance.");
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(12.0);
                     ui.label(
                         RichText::new(tray::tooltip(self.status()))
-                            .color(status_color(self.status().result))
+                            .color(status_color(self.status().result, self.dark))
                             .strong(),
                     );
+                });
+                ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.dark, "Dark theme");
                     self.about_button(ui);
                     if ui
@@ -671,7 +666,12 @@ impl Desktop {
                         ("Hide to tray", Action::Hide),
                         ("Quit", Action::Quit),
                     ] {
-                        if ui.button(label).clicked() {
+                        let response = if action == Action::Refresh {
+                            presentation::refresh(ui)
+                        } else {
+                            ui.button(label)
+                        };
+                        if response.clicked() {
                             actions.push(action);
                         }
                     }
@@ -711,6 +711,7 @@ impl Desktop {
                                 count += 1;
                                 ui.push_id((&key.controller, &key.relative_url), |ui| {
                                     egui::Frame::group(ui.style())
+                                        .fill(ui.visuals().faint_bg_color)
                                         .inner_margin(16)
                                         .corner_radius(10)
                                         .show(ui, |ui| {
@@ -769,7 +770,7 @@ impl Desktop {
                                             let detail = details::JobDetails::from_view(view);
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.colored_label(
-                                                    status_color(status.result),
+                                                    status_color(status.result, self.dark),
                                                     tray::tooltip(status),
                                                 ).on_hover_text(detail.lines.join("\n"));
                                                 if let Some(build) =
@@ -867,7 +868,7 @@ impl Desktop {
                                     ui.group(|ui| {
                                         ui.label(RichText::new(event.path.join(" / ")).strong());
                                         ui.colored_label(
-                                            status_color(event.result),
+                                            status_color(event.result, self.dark),
                                             format!(
                                                 "#{} · {}",
                                                 event.build_number,
@@ -930,11 +931,15 @@ impl Desktop {
         self.show_queue_confirmation(&ctx);
     }
 }
-fn status_color(result: BuildResult) -> Color32 {
-    match result {
-        BuildResult::Successful => Color32::from_rgb(22, 145, 80),
-        BuildResult::Unstable => Color32::from_rgb(180, 125, 5),
-        BuildResult::Failed => Color32::from_rgb(220, 55, 65),
-        _ => Color32::from_rgb(107, 114, 128),
+fn status_color(result: BuildResult, dark: bool) -> Color32 {
+    match (result, dark) {
+        (BuildResult::Successful, false) => Color32::from_rgb(23, 111, 76),
+        (BuildResult::Successful, true) => Color32::from_rgb(109, 215, 165),
+        (BuildResult::Unstable, false) => Color32::from_rgb(133, 86, 10),
+        (BuildResult::Unstable, true) => Color32::from_rgb(242, 197, 107),
+        (BuildResult::Failed, false) => Color32::from_rgb(171, 45, 60),
+        (BuildResult::Failed, true) => Color32::from_rgb(255, 145, 155),
+        (_, false) => Color32::from_rgb(88, 102, 102),
+        (_, true) => Color32::from_rgb(163, 182, 181),
     }
 }
