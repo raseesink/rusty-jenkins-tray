@@ -10,6 +10,8 @@ Settings includes explicit [launch-at-login controls](docs/startup.md) for the m
 
 [About and diagnostics](docs/diagnostics.md) identify the running build and let you explicitly copy a bounded memory-only report. A separate bounded lifecycle journal beside settings retains fixed startup/shutdown observations across restarts without saving configuration or error text.
 
+An offline [signed release metadata contract](docs/updates.md) authenticates platform/version/artifact declarations for future update checks. No update endpoint, publisher trust root or automatic update service is configured yet.
+
 ```sh
 cargo run --locked
 cargo run --locked -- --config /path/to/settings.json

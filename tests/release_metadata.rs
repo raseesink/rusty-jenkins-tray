@@ -360,3 +360,32 @@ fn errors_are_fixed_redacted_categories() {
         assert!(!error.to_string().is_empty());
     }
 }
+
+#[test]
+fn rejects_browser_style_url_repairs_and_empty_userinfo_but_allows_unambiguous_paths() {
+    for url in [
+        "not-a-url",
+        " https://releases.example/a.zip",
+        "https://releases.example/a.zip\n",
+        "https://releases.example/a\tb.zip",
+        "https://releases.example/a\u{0000}b.zip",
+        "https://releases.example/a\\b.zip",
+        "https:///releases.example/a.zip",
+        "https://@releases.example/a.zip",
+        "https://[invalid/a.zip",
+        "https://releases.example/a\u{00a0}b.zip",
+    ] {
+        let mut value = fixture();
+        value["artifacts"][0]["url"] = json!(url);
+        rejects(&value, E::Artifacts);
+    }
+    for url in [
+        "https://releases.example",
+        "HTTPS://releases.example/path@name.zip",
+        "https://releases.example/a%20b.zip",
+    ] {
+        let mut value = fixture();
+        value["artifacts"][0]["url"] = json!(url);
+        assert!(check(&value, "1.0.0", Target::MacArm64, 1500).is_ok());
+    }
+}

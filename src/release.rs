@@ -171,16 +171,7 @@ pub fn verify_release(
         {
             return Err(MetadataError::Artifacts);
         }
-        let url = Url::parse(&artifact.url).map_err(|_| MetadataError::Artifacts)?;
-        if url.scheme() != "https"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.port_or_known_default() != Some(443)
-        {
-            return Err(MetadataError::Artifacts);
-        }
+        let url = download_url(&artifact.url)?;
         let sha256 = digest(&artifact.sha256)?;
         if artifact.target == target {
             selected = Some(VerifiedRelease {
@@ -199,6 +190,30 @@ pub fn verify_release(
     } else {
         Ok(None)
     }
+}
+
+fn download_url(raw: &str) -> Result<Url, MetadataError> {
+    if raw
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\')
+    {
+        return Err(MetadataError::Artifacts);
+    }
+    let (scheme, rest) = raw.split_once("://").ok_or(MetadataError::Artifacts)?;
+    if !scheme.eq_ignore_ascii_case("https") {
+        return Err(MetadataError::Artifacts);
+    }
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(MetadataError::Artifacts);
+    }
+    let url = Url::parse(raw).map_err(|_| MetadataError::Artifacts)?;
+    if url.query().is_some() || url.fragment().is_some() || url.port_or_known_default() != Some(443)
+    {
+        return Err(MetadataError::Artifacts);
+    }
+    Ok(url)
 }
 
 fn digest(text: &str) -> Result<[u8; 32], MetadataError> {

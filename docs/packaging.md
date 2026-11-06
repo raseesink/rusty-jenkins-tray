@@ -1,5 +1,7 @@
 # Development packages
 
+The [signed release metadata contract](updates.md) defines offline authentication of future public release declarations. It does not make the development packages below trusted releases, provide an update endpoint or replace OS publisher signing/notarization.
+
 ## macOS app
 
 Build on macOS with the pinned Rust toolchain and Apple's `plutil`, `codesign` and `ditto` tools:

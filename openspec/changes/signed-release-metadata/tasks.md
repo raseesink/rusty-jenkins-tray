@@ -6,8 +6,8 @@
 ## 2. Contract and quality gates
 
 - [x] 2.1 Document exact signing bytes, schema/example, trust/freshness policies and incomplete integration; verify docs against executable fixtures.
-- [ ] 2.2 Run fmt, strict clippy, all tests and 100% production line/function/region coverage including native macOS smoke; record platform limits.
+- [x] 2.2 Run fmt, strict clippy, all tests and 100% production line/function/region coverage including native macOS smoke; record platform limits.
 
 ## 3. Review and closeout
 
-- [ ] 3.1 Review security/version/platform/error boundaries, fix findings with regressions and commit; sync/archive the spec and reassess update transport/delivery prerequisites.
+- [x] 3.1 Review security/version/platform/error boundaries, fix findings with regressions and commit; sync/archive the spec and reassess update transport/delivery prerequisites.

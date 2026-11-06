@@ -19,7 +19,7 @@ Authenticated JSON SHALL use schema 1, application ID `org.rustyjenkinstray.app`
 - **THEN** it fails explicitly rather than reporting that the application is up to date
 
 ### Requirement: Validate every declared artifact
-Metadata SHALL contain one to sixteen artifacts with unique supported target triples: aarch64-apple-darwin, x86_64-apple-darwin and x86_64-pc-windows-msvc. Each artifact SHALL declare a compatible format (macos-app-zip or windows-portable-zip), an absolute HTTPS URL without credentials, query or fragment and with only the standard HTTPS port, a size from one byte through 2147483648 bytes, and exactly 64 lowercase hexadecimal SHA-256 characters. Invalid artifacts SHALL invalidate the entire manifest even when they target another platform. A missing requested target SHALL be an explicit unavailable-artifact error.
+Metadata SHALL contain one to sixteen artifacts with unique supported target triples: aarch64-apple-darwin, x86_64-apple-darwin and x86_64-pc-windows-msvc. Each artifact SHALL declare a compatible format (macos-app-zip or windows-portable-zip), an absolute HTTPS URL without credentials, query or fragment and with only the standard HTTPS port, rejecting whitespace, control characters, backslashes, missing authority and userinfo markers even if empty, a size from one byte through 2147483648 bytes, and exactly 64 lowercase hexadecimal SHA-256 characters. Invalid artifacts SHALL invalidate the entire manifest even when they target another platform. A missing requested target SHALL be an explicit unavailable-artifact error.
 
 #### Scenario: Ambiguous or mismatched artifacts
 - **WHEN** a signed manifest repeats a target, mismatches its format or contains an invalid artifact for another target
