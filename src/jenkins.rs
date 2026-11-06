@@ -90,6 +90,7 @@ fn estimate<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct QueueItem {
+    pub id: Option<u64>,
     #[serde(default)]
     pub stuck: bool,
 }
@@ -121,7 +122,7 @@ impl JobSnapshot {
         BuildStatus {
             result,
             building: self.color.ends_with("_anime"),
-            stuck: matches!(self.queue_item, Some(QueueItem { stuck: true })),
+            stuck: matches!(self.queue_item, Some(QueueItem { stuck: true, .. })),
         }
     }
 }
@@ -184,7 +185,7 @@ impl JenkinsClient {
     }
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
-        self.get(resource, &format!("name,color,queueItem[stuck],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
+        self.get(resource, &format!("name,color,queueItem[id,stuck],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

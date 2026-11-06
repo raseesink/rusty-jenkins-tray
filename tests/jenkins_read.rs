@@ -134,6 +134,69 @@ fn reads_rich_snapshot_preserving_encoded_job_path_and_optional_history() {
 }
 
 #[test]
+fn reads_exact_queue_identity_without_changing_health_or_history() {
+    for id in [0, 1, 9_007_199_254_740_993, u64::MAX] {
+        for stuck in [false, true] {
+            let body = format!(
+                r#"{{"name":"job","color":"red_anime","queueItem":{{"id":{id},"stuck":{stuck}}},"lastBuild":{{"number":42}},"lastSuccessfulBuild":{{"number":40}},"lastFailedBuild":{{"number":41}}}}"#
+            );
+            let (url, server) = fixture(response(200, &body), Duration::ZERO);
+            let snapshot = client(&url).snapshot(&format!("{url}job/a/")).unwrap();
+            assert_eq!(snapshot.queue_item.as_ref().unwrap().id, Some(id));
+            assert_eq!(snapshot.status().result, BuildResult::Failed);
+            assert!(snapshot.status().building);
+            assert_eq!(snapshot.status().stuck, stuck);
+            assert_eq!(snapshot.last_build.unwrap().number, 42);
+            assert_eq!(snapshot.last_successful_build.unwrap().number, 40);
+            assert_eq!(snapshot.last_failed_build.unwrap().number, 41);
+            let request = server.join().unwrap();
+            assert!(request.starts_with("GET /jenkins/job/a/api/json?tree="));
+            assert!(request.contains("queueItem%5Bid%2Cstuck%5D"));
+        }
+    }
+}
+
+#[test]
+fn missing_queue_identity_remains_absent() {
+    for queue in [
+        "",
+        r#", "queueItem":null"#,
+        r#", "queueItem":{}"#,
+        r#", "queueItem":{"id":null,"stuck":true}"#,
+    ] {
+        let body = format!(r#"{{"name":"job","color":"blue"{queue}}}"#);
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        let snapshot = client(&url).snapshot(&url).unwrap();
+        assert_eq!(snapshot.queue_item.as_ref().and_then(|item| item.id), None);
+        assert_eq!(snapshot.status().result, BuildResult::Successful);
+        assert!(!snapshot.status().building);
+        assert_eq!(snapshot.status().stuck, queue.contains("true"));
+        assert_eq!(snapshot.last_build, None);
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn rejects_invalid_queue_identity_with_redacted_payload_error() {
+    for id in [
+        "-1",
+        "1.5",
+        "18446744073709551616",
+        r#""secret-token""#,
+        "true",
+        "[]",
+        "{}",
+    ] {
+        let body = format!(r#"{{"name":"secret-job","color":"blue","queueItem":{{"id":{id}}}}}"#);
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        let error = client(&url).snapshot(&url).unwrap_err();
+        assert_eq!(error, ReadError::InvalidPayload);
+        assert!(!format!("{error:?}").contains("secret"));
+        server.join().unwrap();
+    }
+}
+
+#[test]
 fn interprets_every_color_and_queue_state_without_fabricating_history() {
     for (color, expected) in [
         ("blue", BuildResult::Successful),

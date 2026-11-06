@@ -1,7 +1,7 @@
 ## 1. Queue identity reads
 
-- [ ] 1.1 Add failing loopback HTTP tests for exact queue IDs, absent/null metadata, invalid types and request projection; verify the tests fail before implementation.
-- [ ] 1.2 Retain optional unsigned queue identity and request it without altering health/history; verify targeted read-client tests pass including zero and u64 boundaries.
+- [x] 1.1 Add failing loopback HTTP tests for exact queue IDs, absent/null metadata, invalid types and request projection; verify the tests fail before implementation.
+- [x] 1.2 Retain optional unsigned queue identity and request it without altering health/history; verify targeted read-client tests pass including zero and u64 boundaries.
 
 ## 2. Integration and review
 
