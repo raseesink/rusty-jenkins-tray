@@ -219,14 +219,14 @@ fn friendly_names_keep_pending_build_identity_and_stale_metadata() {
 }
 
 #[test]
-fn colliding_friendly_leaves_still_navigate_to_distinct_raw_job_destinations() {
+fn identical_friendly_titles_still_navigate_to_distinct_raw_job_destinations() {
     let mut h = navigation_harness();
     h.state_mut()
         .0
         .configuration
         .set_show_project_display_names(true);
     let job = DiscoveredJob {
-        path: vec!["Other".into(), "Service".into()],
+        path: vec!["Platform".into(), "Service".into()],
         job: JobEntry {
             name: "Service".into(),
             url: "https://ci.example/job/other/".into(),
@@ -250,7 +250,7 @@ fn colliding_friendly_leaves_still_navigate_to_distinct_raw_job_destinations() {
         .next()
         .unwrap()
         .clone();
-    view.path = vec!["Other".into(), "Service".into()];
+    view.path = vec!["Platform".into(), "Service".into()];
     view.snapshot.as_mut().unwrap().display_name = Some("Shared".into());
     view.snapshot.as_mut().unwrap().color = "blue".into();
     h.state_mut()
@@ -275,16 +275,34 @@ fn colliding_friendly_leaves_still_navigate_to_distinct_raw_job_destinations() {
     );
     h.run();
     h.run_steps(30);
-    for (title, destination) in [
-        ("Platform / Shared", "https://ci.example/job/api/42/console"),
-        ("Other / Shared", "https://ci.example/job/other/"),
-    ] {
-        h.get_by_label(title).scroll_to_me();
+    assert_eq!(h.get_all_by_label("Platform / Shared").count(), 2);
+    assert!(h.query_by_label("Project path: Platform / API").is_some());
+    assert!(
+        h.query_by_label("Project path: Platform / Service")
+            .is_some()
+    );
+    for (index, destination) in [
+        "https://ci.example/job/api/42/console",
+        "https://ci.example/job/other/",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.get_all_by_label("Platform / Shared")
+            .nth(index)
+            .unwrap()
+            .scroll_to_me();
         h.run();
         h.run_steps(30);
-        h.get_by_label(title).click();
+        h.get_all_by_label("Platform / Shared")
+            .nth(index)
+            .unwrap()
+            .click();
         h.run();
-        h.get_by_label(title).click();
+        h.get_all_by_label("Platform / Shared")
+            .nth(index)
+            .unwrap()
+            .click();
         h.run();
         assert_eq!(h.state().1.last().unwrap(), destination);
     }
