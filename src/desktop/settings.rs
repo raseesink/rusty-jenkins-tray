@@ -10,6 +10,7 @@ use std::{
 pub mod import_ui;
 mod notification_preferences;
 mod picker;
+mod presentation_preferences;
 mod refresh_preferences;
 mod update_preferences;
 
@@ -64,6 +65,7 @@ pub struct ControllerSettings {
     pub url: String,
     removing: bool,
     pub error: Option<SettingsError>,
+    pub presentation_error: Option<ConfigError>,
     pub notification_error: Option<ConfigError>,
     pub refresh_interval: String,
     pub refresh_error: Option<ConfigError>,
@@ -91,6 +93,7 @@ impl ControllerSettings {
                 removing: false,
                 error: None,
                 notification_error: None,
+                presentation_error: None,
                 discovery: None,
                 expected_discovery: None,
                 jobs: Vec::new(),
@@ -280,6 +283,7 @@ impl ControllerSettings {
         });
         self.authentication.show(ui);
         changed |= self.project_panel(ui);
+        changed |= self.presentation_preferences(ui);
         changed |= self.refresh_preferences(ui);
         changed |= self.update_preferences(ui);
         changed |= self.notification_preferences(ui);

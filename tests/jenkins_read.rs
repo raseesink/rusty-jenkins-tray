@@ -447,3 +447,36 @@ fn optional_metadata_and_estimates_remain_compatible_and_wrong_types_fail() {
         server.join().unwrap();
     }
 }
+
+#[test]
+fn snapshot_display_name_is_requested_and_retained_without_changing_health() {
+    let alias = "  Déploiement / API  ";
+    let body=serde_json::json!({"name":"raw", "displayName":alias,"color":"red_anime","lastBuild":{"number":9}}).to_string();
+    let (url, server) = fixture(response(200, &body), Duration::ZERO);
+    let snapshot = client(&url).snapshot(&format!("{url}job/raw/")).unwrap();
+    assert_eq!(snapshot.display_name.as_deref(), Some(alias));
+    assert_eq!(snapshot.status().result, BuildResult::Failed);
+    assert!(snapshot.status().building);
+    assert_eq!(snapshot.last_build.unwrap().number, 9);
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .contains("?tree=name%2CdisplayName%2Ccolor%2C")
+    );
+}
+#[test]
+fn optional_display_name_absence_and_invalid_types_have_explicit_semantics() {
+    for fragment in ["", ",\"displayName\":null"] {
+        let body = format!("{{\"name\":\"raw\",\"color\":\"blue\"{fragment}}}");
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        assert_eq!(client(&url).snapshot(&url).unwrap().display_name, None);
+        server.join().unwrap();
+    }
+    for value in ["42", "true", "[]", "{}"] {
+        let body = format!("{{\"name\":\"raw\",\"color\":\"blue\",\"displayName\":{value}}}");
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        assert_eq!(client(&url).snapshot(&url), Err(ReadError::InvalidPayload));
+        server.join().unwrap();
+    }
+}

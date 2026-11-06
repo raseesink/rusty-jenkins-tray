@@ -67,7 +67,6 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             "Sound-only delivery",
             "unstable-notification",
             "main-window icon",
-            "display-name preference",
             "Saved acknowledgements",
         ] {
             assert!(h.query_by_label_contains(notice).is_some(), "{notice}");
@@ -81,10 +80,10 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         ] {
             assert!(h.query_by_label_contains(secret).is_none());
         }
-        h.get_by_label("Replace refresh, update-check and desktop alert preferences")
+        h.get_by_label("Replace refresh, update-check, project-name and desktop alert preferences")
             .scroll_to_me();
         h.run();
-        h.get_by_label("Replace refresh, update-check and desktop alert preferences")
+        h.get_by_label("Replace refresh, update-check, project-name and desktop alert preferences")
             .focus();
         h.run();
         h.key_press(egui::Key::Space);

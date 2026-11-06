@@ -19,6 +19,7 @@ pub mod builds;
 pub mod details;
 pub mod instance;
 pub mod login_controls;
+mod names;
 mod native;
 pub mod navigation;
 mod presentation;
@@ -510,10 +511,12 @@ impl Desktop {
         let Some(settings) = &self.settings else {
             return;
         };
-        let mut update_only = self.configuration.clone();
-        update_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
-        if update_only != self.configuration && &update_only == settings.configuration() {
-            self.configuration = update_only;
+        let mut local_only = self.configuration.clone();
+        local_only
+            .set_show_project_display_names(settings.configuration().show_project_display_names());
+        local_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
+        if local_only != self.configuration && &local_only == settings.configuration() {
+            self.configuration = local_only;
             self.updates
                 .set_automatic(self.configuration.automatic_update_checks());
             return;
@@ -747,7 +750,7 @@ impl Desktop {
                                 .iter()
                                 .filter(|(key, view)| {
                                     key.controller == *controller
-                                        && view.path.join(" / ").to_lowercase().contains(&query)
+                                        && names::matches(view, self.configuration.show_project_display_names(), &query)
                                 })
                                 .collect();
                             if jobs.is_empty() {
@@ -766,14 +769,19 @@ impl Desktop {
                                         .show(ui, |ui| {
                                             ui.set_min_width((ui.available_width() - 8.0).max(0.0));
                                             let destinations = navigation::Destinations::for_job(key, view);
+                                            let raw_path = view.path.join(" / ");
+                                            let friendly = if self.configuration.show_project_display_names() { names::friendly_title(view) } else { None };
                                             let title = ui.add(egui::Label::new(
-                                                typography::heading(ui, &view.path.join(" / "), 20.0),
+                                                typography::heading(ui, friendly.as_deref().unwrap_or(&raw_path), 20.0),
                                             ).sense(egui::Sense::click()))
                                                 .on_hover_text("Double-click to open the project or a failed/running build console");
                                             if title.double_clicked()
                                                 && let Some(destinations) = &destinations
                                             {
                                                 ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
+                                            }
+                                            if friendly.is_some() {
+                                                ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
                                             }
                                             ui.horizontal_wrapped(|ui| {
                                                 let project = destinations.as_ref().map(|d| &d.project);

@@ -34,6 +34,7 @@ pub struct ServerSettings {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Configuration {
+    show_project_display_names: bool,
     automatic_update_checks: bool,
     refresh_interval_seconds: u64,
     notifications: NotificationSettings,
@@ -51,6 +52,7 @@ fn default_automatic_update_checks() -> bool {
 impl Default for Configuration {
     fn default() -> Self {
         Self {
+            show_project_display_names: false,
             automatic_update_checks: default_automatic_update_checks(),
             refresh_interval_seconds: default_refresh_interval(),
             notifications: NotificationSettings::default(),
@@ -61,6 +63,13 @@ impl Default for Configuration {
 }
 
 impl Configuration {
+    pub fn show_project_display_names(&self) -> bool {
+        self.show_project_display_names
+    }
+    pub fn set_show_project_display_names(&mut self, enabled: bool) {
+        self.show_project_display_names = enabled;
+    }
+
     /// Add a validated import without replacing endpoints or activity preferences.
     pub fn merge_import(&mut self, source: &Self, preferences: bool) -> Result<(), ConfigError> {
         if source
@@ -80,6 +89,7 @@ impl Configuration {
         }
         self.servers.extend(source.servers.clone());
         if preferences {
+            self.show_project_display_names = source.show_project_display_names;
             self.refresh_interval_seconds = source.refresh_interval_seconds;
             self.automatic_update_checks = source.automatic_update_checks;
             self.delivery = source.delivery;
@@ -279,6 +289,8 @@ fn controller(raw: &str) -> Result<reqwest::Url, ConfigError> {
 #[serde(deny_unknown_fields)]
 struct Document {
     version: u32,
+    #[serde(default)]
+    show_project_display_names: bool,
     servers: Vec<ServerDocument>,
     notifications: NotificationSettings,
     #[serde(default)]
@@ -318,6 +330,7 @@ struct SelectionDocument {
 fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
+        show_project_display_names: config.show_project_display_names,
         automatic_update_checks: config.automatic_update_checks,
         refresh_interval_seconds: config.refresh_interval_seconds,
         notifications: config.notifications.clone(),
@@ -347,8 +360,14 @@ fn encode(config: &Configuration) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     let header: VersionHeader =
         serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
-    let (servers, notifications, delivery, interval, automatic_update_checks) = match header.version
-    {
+    let (
+        servers,
+        notifications,
+        delivery,
+        interval,
+        automatic_update_checks,
+        show_project_display_names,
+    ) = match header.version {
         1 => {
             let document: LegacyDocument =
                 serde_json::from_slice(bytes).map_err(|_| ConfigError::InvalidDocument)?;
@@ -358,6 +377,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 DeliverySettings::default(),
                 default_refresh_interval(),
                 default_automatic_update_checks(),
+                false,
             )
         }
         2 => {
@@ -369,11 +389,13 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.delivery,
                 document.refresh_interval_seconds,
                 document.automatic_update_checks,
+                document.show_project_display_names,
             )
         }
         _ => return Err(ConfigError::UnsupportedVersion),
     };
     let mut config = Configuration {
+        show_project_display_names,
         automatic_update_checks,
         servers: BTreeMap::new(),
         notifications,

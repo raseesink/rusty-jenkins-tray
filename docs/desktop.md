@@ -144,3 +144,20 @@ Actual native macOS fixture captures: [light](screenshots/desktop-light.png) and
 ## Automatic update checks
 
 In Settings, **Automatically check for updates** controls startup/hourly release checks and saves immediately. Turning it off keeps manual checks available and lets an accepted check finish. Save failures retain the previous policy. About shows the selected policy independently of the publisher configuration. See [update checks](updates.md#automatic-check-preference).
+
+## Friendly project names
+
+Settings → Presentation → Use Jenkins project display names enables Jenkins'
+optional job `displayName`. It defaults off. With a distinct valid alias, the job
+card keeps its folder context and shows the raw project path below the title.
+Search always matches the raw path and also matches friendly titles when enabled.
+Absent, blank, control-bearing or overly long aliases fall back to raw names.
+
+This preference changes presentation immediately using accepted metadata. It does
+not refresh Jenkins, rename projects, change selections/credential identities,
+clear acknowledgements/activity, invalidate alerts or redirect job/build actions.
+Notifications/activity retain their raw configured names. Stale snapshots retain
+their alias with the existing stale indicator; a newer snapshot without one falls
+back to raw. Legacy JSON import can apply the flag through its explicit preference
+replacement choice; stored legacy project display-name text is ignored in favor
+of live snapshot metadata.

@@ -17,7 +17,7 @@ values, usernames, build causes and sound file paths are not displayed.
 Confirm import adds new server addresses and their selected projects. Any address
 already in the destination rejects the entire import before vault writes; resolve
 the overlap separately. Existing unrelated servers, selections and activity filters
-stay intact. Refresh/update-check/native-alert preference replacement is off by
+stay intact. Refresh/update-check/project-display-name/native-alert preference replacement is off by
 default and has a separate checkbox. Secret import is on by default and can be
 declined; existing vault payloads are always kept. Native notification permission
 is not requested. The preview owns the decoded candidate, so changing the source
@@ -50,7 +50,7 @@ or vault writes. Normal startup continues to read only the Rust versioned settin
 format; migration is always explicit.
 
 Candidates retain normalized endpoints, labels, selected job URLs and known leaf
-names, supported refresh/update-check settings and native alert preferences. The
+names, supported refresh/update-check/project-display-name settings and native alert preferences. The
 original file lacks hierarchy components, so names such as `feature/foo` remain
 one component; later discovery can refresh their display paths. Omitted settings
 use original constructor defaults: 15 seconds, update checks enabled, native
@@ -66,7 +66,7 @@ zeroizing containers. This is not a guarantee of erasing allocator/parser scratc
 storage, OS copies, original files or caller-created copies.
 
 Compatibility notices identify certificate-bypass controllers and flag custom
-sound paths, unstable-notification policy, window-icon/display-name preferences
+sound paths, unstable-notification policy, window-icon preferences
 and persisted acknowledgements. A separate notice identifies legacy sound-only
 settings: Rust sounds require enabled desktop alerts, while the original played
 sounds independently. Import retains both switches without silently enabling

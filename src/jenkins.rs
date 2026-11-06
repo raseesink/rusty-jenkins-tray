@@ -99,6 +99,7 @@ pub struct QueueItem {
 #[serde(rename_all = "camelCase")]
 pub struct JobSnapshot {
     pub name: String,
+    pub display_name: Option<String>,
     pub color: String,
     pub queue_item: Option<QueueItem>,
     pub last_build: Option<BuildSummary>,
@@ -185,7 +186,7 @@ impl JenkinsClient {
     }
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
-        self.get(resource, &format!("name,color,queueItem[id,stuck],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
+        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

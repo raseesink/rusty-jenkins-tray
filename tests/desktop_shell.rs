@@ -14,6 +14,8 @@ use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Durati
 
 #[path = "support/legacy_import_desktop.rs"]
 mod legacy_import_desktop;
+#[path = "support/project_display_names_desktop.rs"]
+mod project_display_names_desktop;
 #[path = "support/settings_restart.rs"]
 mod settings_restart;
 
@@ -356,7 +358,7 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
         .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
     h.get_by_label("Acknowledge build").click_accesskit();
     h.run();
-    // Hold an accepted alert while changing only the automatic-update policy.
+    // Hold an accepted alert while changing only local presentation/update preferences.
     let (started, waiting) = mpsc::channel();
     let (release, held) = mpsc::channel();
     let (sent, delivered_after) = mpsc::channel();
@@ -385,6 +387,13 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
     assert_eq!(h.state().activity.len(), activity);
     assert_eq!(h.state().status().result, BuildResult::Successful);
     assert_eq!(h.state().settings.as_ref().unwrap().name, "Retained draft");
+    h.get_by_label("Use Jenkins project display names")
+        .click_accesskit();
+    h.run();
+    assert!(h.state().configuration.show_project_display_names());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(h.state().activity.len(), activity);
+    assert_eq!(h.state().status().result, BuildResult::Successful);
     release.send(()).unwrap();
     delivered_after
         .recv_timeout(Duration::from_secs(2))

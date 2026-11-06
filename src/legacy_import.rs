@@ -28,7 +28,6 @@ pub enum ImportNotice {
     SoundRequiresDesktopAlerts,
     UnstablePolicy,
     WindowIcon,
-    ProjectDisplayNames,
     Acknowledgements,
 }
 
@@ -82,6 +81,9 @@ pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
         .set_automatic_update_checks(document.general.check_for_updates);
     candidate
         .configuration
+        .set_show_project_display_names(document.general.show_project_display_name_in_main_ui);
+    candidate
+        .configuration
         .set_delivery(crate::alerts::DeliverySettings {
             enabled: document.notifications.balloon_notifications,
             sound: document.notifications.sound_notifications,
@@ -95,10 +97,6 @@ pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
         (
             document.general.update_main_window_icon,
             ImportNotice::WindowIcon,
-        ),
-        (
-            document.general.show_project_display_name_in_main_ui,
-            ImportNotice::ProjectDisplayNames,
         ),
         (
             document.notifications.treat_unstable_as_failed,
