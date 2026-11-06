@@ -18,7 +18,7 @@ Settings SHALL provide an explicit source-path Inspect operation using bounded b
 - **THEN** a redacted error is shown with no partial preview or mutations
 
 ### Requirement: Confirm an additive migration
-Import SHALL require explicit confirmation. It SHALL add source controllers/selections only when none of their normalized endpoints already exists in the destination; any overlap SHALL reject the whole import before vault writes. Existing unrelated controllers/selections and build activity preferences SHALL remain intact. Importing refresh/update-check/native-alert preferences SHALL be a separate opt-in choice, default off. Secret import SHALL be a separate explicit choice, default on; existing native entries SHALL always be kept and counts reported. Declining secret import SHALL discard candidate secrets without persisting them. OS notification permission SHALL NOT be requested by import.
+Import SHALL require explicit confirmation. It SHALL add source controllers/selections only when none of their normalized endpoints already exists in the destination; any overlap SHALL reject the whole import before vault writes. Existing unrelated controllers/selections and build activity preferences SHALL remain intact. Importing refresh/update-check/project-display-name/native-alert preferences SHALL be a separate opt-in choice, default off. Secret import SHALL be a separate explicit choice, default on; existing native entries SHALL always be kept and counts reported. Declining secret import SHALL discard candidate secrets without persisting them. OS notification permission SHALL NOT be requested by import.
 
 #### Scenario: Import beside existing settings
 - **WHEN** the user confirms a nonoverlapping source and leaves preference replacement off

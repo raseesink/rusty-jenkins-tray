@@ -11,4 +11,4 @@
 ## 3. Review and finalization
 
 - [x] 3.1 Review naming, query, persistence/import and policy isolation; fix findings with regressions and commit review evidence.
-- [ ] 3.2 Update docs/roadmap, sync and validate main specs, archive the completed change and commit.
+- [x] 3.2 Update docs/roadmap, sync and validate main specs, archive the completed change and commit.
