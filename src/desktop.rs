@@ -985,6 +985,10 @@ impl Desktop {
                 });
                 for (key, action) in ack_actions {
                     match action {
+                        0 if self.settings.is_some() && !self.configuration.is_project_acknowledged(&key) => {
+                            self.policy.clear_build_acknowledgement(&key);
+                            if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }
+                        }
                         1 => {
                             self.policy.acknowledge_build(&key);
                             if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }

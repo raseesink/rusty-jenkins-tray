@@ -532,3 +532,16 @@ fn acknowledgement_schema_defaults_validates_and_preserves_bytes_on_error() {
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
+
+#[test]
+fn acknowledgement_rejects_a_noncanonical_identity_without_losing_saved_policy() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let bytes = serde_json::to_vec(&json!({"version":1,"servers":[{"url":"https://ci.example/","display_name":"CI","selected":[{"relative_url":"job/unused/../api/","path":["API"],"acknowledged":true}]}]})).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    assert!(matches!(
+        ConfigStore::open(&path),
+        Err(ConfigError::InvalidSelection)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}

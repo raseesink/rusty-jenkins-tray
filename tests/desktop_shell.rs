@@ -4685,3 +4685,116 @@ fn saved_acknowledgement_can_be_cleared_while_stale_and_errors_are_visible() {
     let (mut controlled, _, _) = setup(config());
     assert!(!controlled.acknowledge_project(&key, true).unwrap());
 }
+
+#[test]
+fn temporary_build_acknowledgement_can_clear_without_saving_and_failed_project_save_preserves_it() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let (desktop, monitor, _) = removal_desktop(&path);
+    let key = desktop
+        .report
+        .as_ref()
+        .unwrap()
+        .jobs
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.state_mut().alerts = Some(rusty_jenkins_tray::alerts::AlertService::spawn(Box::new(
+        FakeAlerts(std::sync::Arc::new(std::sync::Mutex::new(
+            AlertState::default(),
+        ))),
+    )));
+    h.get_by_label("Acknowledge build").click();
+    h.run();
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(h.state_mut().acknowledge_project(&key, true).is_err());
+    assert_eq!(h.state().status().result, BuildResult::Successful);
+    h.run();
+    h.get_by_label("Clear acknowledgement").click();
+    h.run();
+    assert_eq!(h.state().status().result, BuildResult::Failed);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(path.is_dir());
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+}
+
+#[test]
+fn project_save_invalidates_queued_alerts_only_on_success() {
+    use rusty_jenkins_tray::alerts::{
+        AlertBackend, AlertError, AlertMessage, AlertService, Permission,
+    };
+    use std::sync::mpsc;
+    struct Gate {
+        first: bool,
+        started: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+        sent: mpsc::Sender<()>,
+    }
+    impl AlertBackend for Gate {
+        fn permission(&mut self, request: bool) -> Result<Permission, AlertError> {
+            if self.first || request {
+                self.first = false;
+                self.started.send(()).unwrap();
+                self.release.recv().unwrap();
+            }
+            Ok(Permission::Granted)
+        }
+        fn send(&mut self, _: &AlertMessage) -> Result<(), AlertError> {
+            self.sent.send(()).unwrap();
+            Ok(())
+        }
+    }
+    for fail in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let (mut desktop, monitor, _) = removal_desktop(&path);
+        let key = desktop
+            .report
+            .as_ref()
+            .unwrap()
+            .jobs
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        let (started, start) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let (sent, messages) = mpsc::channel();
+        let mut alerts = AlertService::spawn(Box::new(Gate {
+            first: true,
+            started,
+            release: wait,
+            sent,
+        }));
+        alerts.check().unwrap();
+        start.recv_timeout(Duration::from_secs(2)).unwrap();
+        alerts.submit(AlertMessage::test(false)).unwrap();
+        desktop.alerts = Some(alerts);
+        if fail {
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+        }
+        assert_eq!(desktop.acknowledge_project(&key, true).is_err(), fail);
+        release.send(()).unwrap();
+        // A second management request is a FIFO barrier after the queued delivery.
+        let alerts = desktop.alerts.as_mut().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while alerts.management_pending() {
+            assert!(std::time::Instant::now() < deadline);
+            alerts.poll();
+            std::thread::yield_now();
+        }
+        alerts.allow().unwrap();
+        start.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(messages.try_recv().is_ok(), fail);
+        release.send(()).unwrap();
+        alerts.stop();
+        alerts.join().unwrap();
+        assert_eq!(monitor.borrow().refreshes, 0);
+    }
+}
