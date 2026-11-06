@@ -1,0 +1,39 @@
+# Signed release metadata Specification
+
+## Purpose
+
+Authenticate and validate bounded Rust release metadata before any update can be offered for a supported desktop platform.
+
+## Requirements
+
+### Requirement: Authenticate exact bounded release bytes
+The verifier SHALL accept at most 65536 manifest bytes and a detached 64-byte Ed25519 signature, verified strictly over the ASCII prefix `RustyJenkinsTray release manifest v1` followed by LF and the exact manifest bytes. Trust SHALL come only from a caller-supplied 32-byte out-of-band public key, never a key from metadata. Invalid keys, signatures, modified bytes or oversized input SHALL fail before metadata is used.
+
+#### Scenario: Modified signed manifest
+- **WHEN** any manifest byte changes without a corresponding trusted signature
+- **THEN** verification fails and exposes no offered release
+
+### Requirement: Validate stable release identity and freshness
+Authenticated JSON SHALL use schema 1, application ID `org.rustyjenkinstray.app`, channel `stable`, a stable three-component SemVer version without prerelease/build metadata, and unsigned publication/expiry Unix seconds. Unknown or duplicate fields, invalid JSON and unsupported values SHALL fail. Publication SHALL be no later than the caller's current time; expiry SHALL be strictly later than current time and publication, with a maximum validity period of seven days. The verifier SHALL perform no filesystem, clock or network access.
+
+#### Scenario: Expired or future metadata
+- **WHEN** a correctly signed manifest is expired, published in the future or valid for more than seven days
+- **THEN** it fails explicitly rather than reporting that the application is up to date
+
+### Requirement: Validate every declared artifact
+Metadata SHALL contain one to sixteen artifacts with unique supported target triples: aarch64-apple-darwin, x86_64-apple-darwin and x86_64-pc-windows-msvc. Each artifact SHALL declare a compatible format (macos-app-zip or windows-portable-zip), an absolute HTTPS URL without credentials, query or fragment and with only the standard HTTPS port, rejecting whitespace, control characters, backslashes, missing authority and userinfo markers even if empty, a size from one byte through 2147483648 bytes, and exactly 64 lowercase hexadecimal SHA-256 characters. Invalid artifacts SHALL invalidate the entire manifest even when they target another platform. A missing requested target SHALL be an explicit unavailable-artifact error.
+
+#### Scenario: Ambiguous or mismatched artifacts
+- **WHEN** a signed manifest repeats a target, mismatches its format or contains an invalid artifact for another target
+- **THEN** it fails without selecting a download
+
+### Requirement: Offer only newer compatible verified metadata
+After full authentication/validation, the verifier SHALL compare release SemVer precedence against a valid caller-provided installed SemVer version, ignoring installed build metadata. A greater stable release SHALL return immutable metadata binding its version, target, URL, byte size and digest. Equal or lower precedence SHALL return no update. Invalid installed versions SHALL fail explicitly. Returned metadata SHALL NOT imply artifact-byte verification, OS publisher signing or installation. Errors SHALL use fixed categories without echoing payloads, URLs, keys or dependency diagnostics.
+
+#### Scenario: Version precedence and target
+- **WHEN** a valid compatible stable 1.10.0 release is compared with installed 1.9.0
+- **THEN** it is offered with the requested target's exact validated artifact identity
+
+#### Scenario: No downgrade or build-metadata update
+- **WHEN** installed precedence is greater than or equal to the valid compatible release
+- **THEN** no update is offered, including when only installed build metadata differs
