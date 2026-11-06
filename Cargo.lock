@@ -3443,6 +3443,7 @@ version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
  "atomicwrites",
+ "base64",
  "dirs",
  "ed25519-dalek",
  "eframe",

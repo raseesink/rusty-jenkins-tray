@@ -7,6 +7,7 @@ pub mod credentials;
 pub mod desktop;
 pub mod diagnostics;
 pub mod jenkins;
+pub mod legacy_import;
 pub mod login;
 pub mod notifications;
 pub mod polling;

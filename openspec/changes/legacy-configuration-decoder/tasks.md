@@ -1,7 +1,7 @@
 ## 1. Portable decoding
 
-- [ ] 1.1 Add original-format fixture regressions for settings, nested jobs, secrets and notices; record failure before implementation.
-- [ ] 1.2 Implement bounded typed decoding, validated identity conversion and protected credential/build-option extraction; pass focused happy/default/BOM and rejection regressions.
+- [x] 1.1 Add original-format fixture regressions for settings, nested jobs, secrets and notices; record failure before implementation.
+- [x] 1.2 Implement bounded typed decoding, validated identity conversion and protected credential/build-option extraction; pass focused happy/default/BOM and rejection regressions.
 
 ## 2. Validation and review
 
