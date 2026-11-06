@@ -5,5 +5,5 @@
 
 ## 2. Integration and review
 
-- [ ] 2.1 Run formatting, strict Clippy, all-feature tests and the full 100% source coverage gate; record results and review findings in docs/reviews.
-- [ ] 2.2 Update client documentation and roadmap to distinguish observed identity from cancellation; verify the spec and implementation agree before sync/archive.
+- [x] 2.1 Run formatting, strict Clippy, all-feature tests and the full 100% source coverage gate; record results and review findings in docs/reviews.
+- [x] 2.2 Update client documentation and roadmap to distinguish observed identity from cancellation; verify the spec and implementation agree before sync/archive.

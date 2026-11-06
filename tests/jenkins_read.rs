@@ -181,7 +181,10 @@ fn rejects_invalid_queue_identity_with_redacted_payload_error() {
     for id in [
         "-1",
         "1.5",
+        "1.0",
+        "1e3",
         "18446744073709551616",
+        r#""42""#,
         r#""secret-token""#,
         "true",
         "[]",
@@ -194,6 +197,19 @@ fn rejects_invalid_queue_identity_with_redacted_payload_error() {
         assert!(!format!("{error:?}").contains("secret"));
         server.join().unwrap();
     }
+}
+
+#[test]
+fn identity_without_stuck_metadata_does_not_fabricate_queue_health() {
+    let body = r#"{"name":"job","color":"blue","queueItem":{"id":42,"future":true}}"#;
+    let (url, server) = fixture(response(200, body), Duration::ZERO);
+    let snapshot = client(&url).snapshot(&url).unwrap();
+    assert_eq!(snapshot.queue_item.as_ref().unwrap().id, Some(42));
+    assert_eq!(snapshot.status().result, BuildResult::Successful);
+    assert!(!snapshot.status().building);
+    assert!(!snapshot.status().stuck);
+    assert_eq!(snapshot.last_build, None);
+    server.join().unwrap();
 }
 
 #[test]
