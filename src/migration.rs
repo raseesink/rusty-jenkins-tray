@@ -4,7 +4,7 @@ use crate::{
     credentials::{
         BuildOptions, CredentialError, CredentialVault, Credentials, build_options_identity,
     },
-    legacy_import::{self, ImportCandidate},
+    legacy_import::{self, ImportCandidate, SourceFormat},
 };
 use std::{fs::File, io::Read, path::Path};
 use zeroize::Zeroizing;
@@ -91,6 +91,12 @@ impl ImportVault for Option<CredentialVault> {
 }
 
 pub fn read_source(path: &Path) -> Result<ImportCandidate, Error> {
+    read_source_with_format(path, SourceFormat::Json)
+}
+pub fn read_source_with_format(
+    path: &Path,
+    format: SourceFormat,
+) -> Result<ImportCandidate, Error> {
     if !std::fs::symlink_metadata(path)
         .map_err(|_| Error::Source)?
         .is_file()
@@ -98,15 +104,15 @@ pub fn read_source(path: &Path) -> Result<ImportCandidate, Error> {
         return Err(Error::Source);
     }
     let mut file = File::open(path).map_err(|_| Error::Source)?;
-    read_candidate(&mut file)
+    read_candidate(&mut file, format)
 }
-fn read_candidate(reader: &mut dyn Read) -> Result<ImportCandidate, Error> {
+fn read_candidate(reader: &mut dyn Read, format: SourceFormat) -> Result<ImportCandidate, Error> {
     let mut bytes = Zeroizing::new(Vec::new());
     reader
         .take((legacy_import::MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| Error::Source)?;
-    legacy_import::decode(&bytes).map_err(Error::Decode)
+    legacy_import::decode_with_format(&bytes, format).map_err(Error::Decode)
 }
 
 pub fn commit(
@@ -202,6 +208,9 @@ mod tests {
                 Err(std::io::Error::other("private"))
             }
         }
-        assert_eq!(read_candidate(&mut Broken).unwrap_err(), Error::Source);
+        assert_eq!(
+            read_candidate(&mut Broken, SourceFormat::Json).unwrap_err(),
+            Error::Source
+        );
     }
 }

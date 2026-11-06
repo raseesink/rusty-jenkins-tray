@@ -17,6 +17,7 @@ enum Outcome {
 #[derive(Default)]
 pub struct ImportUi {
     pub path: String,
+    pub source_format: crate::legacy_import::SourceFormat,
     pub opened: bool,
     pub preview: Option<Preview>,
     pub choices: Choices,
@@ -55,6 +56,7 @@ impl ImportUi {
             return false;
         }
         let path = PathBuf::from(self.path.trim());
+        let format = self.source_format;
         self.preview = None;
         self.error = None;
         self.receipt = None;
@@ -62,7 +64,7 @@ impl ImportUi {
         self.opened = true;
         self.discard = false;
         self.task = Some(thread::spawn(move || {
-            Outcome::Read(migration::read_source(&path), expected)
+            Outcome::Read(migration::read_source_with_format(&path, format), expected)
         }));
         true
     }
@@ -144,10 +146,35 @@ impl ImportUi {
     }
     fn show(&mut self, ui: &mut egui::Ui) -> bool {
         ui.heading("Import original Jenkins Tray settings");
-        ui.label("Select the original jenkins.configuration JSON file. Inspection does not change settings or credentials.");
+        ui.label(match self.source_format {
+            crate::legacy_import::SourceFormat::Json=>"Select the original jenkins.configuration JSON file. Inspection does not change settings or credentials.",
+            crate::legacy_import::SourceFormat::Properties=>"Select the older jenkins.properties file. Inspection does not change settings or credentials.",
+        });
         if self.committing() {
             ui.label(if self.locked {"Restart the application before editing settings."} else {"Import is saving in the background. Accepted writes will finish before the app quits."});
         } else {
+            let mut format = self.source_format;
+            ui.horizontal_wrapped(|ui| {
+                ui.label("File format");
+                for (value, label) in [
+                    (crate::legacy_import::SourceFormat::Json, "Original JSON"),
+                    (
+                        crate::legacy_import::SourceFormat::Properties,
+                        "Legacy properties",
+                    ),
+                ] {
+                    if ui
+                        .add_enabled(!self.busy(), egui::RadioButton::new(format == value, label))
+                        .clicked()
+                    {
+                        format = value;
+                    }
+                }
+            });
+            if format != self.source_format {
+                self.source_format = format;
+                self.preview = None;
+            }
             let label = ui.label("Source file path");
             if ui
                 .add_enabled(
@@ -232,6 +259,8 @@ fn notice_text(notice: &ImportNotice) -> String {
         ImportNotice::SoundRequiresDesktopAlerts=>"Sound-only delivery differs: Rust sounds require desktop alerts enabled. Both saved switches are retained.".into(),
         ImportNotice::UnstablePolicy=>"The legacy unstable-notification rule is not imported; use build activity filters.".into(),
         ImportNotice::WindowIcon=>"The legacy main-window icon preference is not imported.".into(),
+        ImportNotice::LegacyPropertyOverrides(count)=>format!("Repeated legacy properties: {count}. Last definitions are used."),
+        ImportNotice::IgnoredLegacyProperties(count)=>format!("Unrecognized legacy properties: {count}. These values are not imported."),
         ImportNotice::Acknowledgements=>"Saved acknowledgements are not imported. New observations use session acknowledgement policy.".into(),
     }
 }

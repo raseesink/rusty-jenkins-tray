@@ -14,6 +14,8 @@ use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Durati
 
 #[path = "support/legacy_import_desktop.rs"]
 mod legacy_import_desktop;
+#[path = "support/legacy_properties_desktop.rs"]
+mod legacy_properties_desktop;
 #[path = "support/project_display_names_desktop.rs"]
 mod project_display_names_desktop;
 #[path = "support/settings_restart.rs"]

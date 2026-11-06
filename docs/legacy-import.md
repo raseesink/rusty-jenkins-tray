@@ -4,12 +4,16 @@
 bytes. It accepts the original JSON `jenkins.configuration` file, normally at
 `%APPDATA%/Jenkins Tray/jenkins.configuration`, including an optional UTF-8 BOM.
 The repository's `Configuration.xml` is dependency wiring, not user settings.
-The still older `jenkins.properties` format is not accepted by this adapter.
+`legacy_import::decode_properties` also accepts the older `jenkins.properties`
+format. `decode_with_format` selects explicitly; the original `decode` API remains
+strict JSON. Both use the same validated candidate and persistence workflow.
 
 ## Desktop workflow
 
-Open Settings → Import original settings, paste the source file path, then select
-Inspect file. Inspection runs in the background, reads only regular files (not
+Open Settings → Import original settings, choose Original JSON or Legacy
+properties (JSON is the initial default), paste the source file path, then select
+Inspect file. File extensions do not select a parser and a failed parse never
+falls back to the other format. Inspection runs in the background, reads only regular files (not
 symlinks/directories/pipes), and never changes settings or credentials. Review the
 server/project counts, protected-secret counts and compatibility notices. Secret
 values, usernames, build causes and sound file paths are not displayed.
@@ -22,7 +26,8 @@ default and has a separate checkbox. Secret import is on by default and can be
 declined; existing vault payloads are always kept. Native notification permission
 is not requested. The preview owns the decoded candidate, so changing the source
 file after inspection does not change what confirmation applies. Editing the path
-field discards the old preview and requires a new inspection.
+field or source format discards the old preview and requires a new inspection.
+Format/path controls are unavailable while inspection or commit is running.
 
 New secrets are saved before settings are atomically published. Failure feedback
 reports confirmed new/kept counts. Prior saves remain in the vault for retry;
@@ -80,3 +85,46 @@ URLs/selection identities and unsupported secrets. It accepts at most 4 MiB,
 than truncating it. Failures return no partial result and never change source or
 Rust settings. The caller should read files with the same byte bound rather than
 loading an arbitrary file and checking its size afterwards.
+
+## Older properties format
+
+The original file is `%APPDATA%/Jenkins Tray/jenkins.properties`. This adapter
+accepts UTF-8 with an optional UTF-8 BOM and CR/LF/CRLF line endings, as produced by
+the original properties writer. It is not a general Java-properties reader:
+blank lines and column-zero `#` comments are skipped, the first `=` separates
+key/value, both are trimmed, and later equals/backslashes/inline `#` remain literal.
+There are no escapes or continuation lines. Missing separators/invalid UTF-8 fail
+with a fixed error category. Other encodings are not guessed.
+
+Recognized keys match the original loader:
+
+- `servers.count` and `servers[index].url`, `.displayName`,
+  `.ignoreUntrustedCertificate`, `.username`, `.passwordBase64`.
+- `projects.count` and `projects[index].server`, `.name`, `.url`.
+- `general.RefreshTimeInSeconds`, `general.UpdateMainWindowIcon`.
+- `sounds.Failed`, `sounds.Fixed`, `sounds.StillFailing`, `sounds.Succeeded`,
+  `sounds.TreatUnstableAsFailed`.
+
+Indexes and required server references use the original signed-32-bit integer
+syntax. Counts default zero, must be nonnegative and obey the shared limits.
+A supplied username requires Base64 credentials, with interior ASCII spaces/tabs
+accepted as by the original decoder. Current URL/name/credential validation still
+applies to the complete candidate; failures never imply anonymous authentication.
+
+Repeated keys use their last definition like the original, with an explicit
+count-only notice. Unused keys also produce a count-only notice, including orphan
+password fields when no username exists. No unknown key/value text is exposed.
+The excluded `general.IntegrateWithClaimPlugin` key is recognized and ignored.
+Newly owned credential fields/buffers are zeroizing; no intermediate secret JSON
+is created. Caller-owned bytes and opaque allocator/parser copies retain the
+limitations described above.
+
+Only case-insensitive `true`, `1` or `yes` mean true; every other present boolean
+string means false. Missing refresh defaults to 15 seconds, update checks to on,
+project display names/native alerts/sound to off, and window-icon/unstable policy
+to on. The last two are surfaced through compatibility notices. Sound paths do
+not imply enabled alerts or sound; those switches, project tokens/causes and
+acknowledgements were not consumed by the old properties loader. Such added keys
+are reported as unused rather than guessed. An explicitly selected empty
+properties file therefore prepares the original empty/default candidate; JSON
+mode continues to reject empty input.

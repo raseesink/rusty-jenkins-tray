@@ -9,6 +9,9 @@ use std::{
     fmt,
 };
 
+mod properties;
+pub use properties::decode as decode_properties;
+
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_SERVERS: usize = 128;
 pub const MAX_PROJECTS: usize = 4096;
@@ -29,6 +32,8 @@ pub enum ImportNotice {
     UnstablePolicy,
     WindowIcon,
     Acknowledgements,
+    LegacyPropertyOverrides(usize),
+    IgnoredLegacyProperties(usize),
 }
 
 /// Contains protected secrets. No serialization; Debug exposes only counts.
@@ -48,14 +53,34 @@ impl fmt::Debug for ImportCandidate {
             .finish()
     }
 }
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SourceFormat {
+    #[default]
+    Json,
+    Properties,
+}
+pub fn decode_with_format(
+    bytes: &[u8],
+    format: SourceFormat,
+) -> Result<ImportCandidate, ImportError> {
+    match format {
+        SourceFormat::Json => decode(bytes),
+        SourceFormat::Properties => decode_properties(bytes),
+    }
+}
 /// Decode caller-owned bytes; the caller must protect/clear its source buffer.
 pub fn decode(bytes: &[u8]) -> Result<ImportCandidate, ImportError> {
+    let document: Document =
+        serde_json::from_slice(bounded_input(bytes)?).map_err(|_| ImportError::InvalidDocument)?;
+    convert(document)
+}
+fn bounded_input(bytes: &[u8]) -> Result<&[u8], ImportError> {
     if bytes.len() > MAX_BYTES {
         return Err(ImportError::TooLarge);
     }
-    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
-    let document: Document =
-        serde_json::from_slice(bytes).map_err(|_| ImportError::InvalidDocument)?;
+    Ok(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
+}
+fn convert(document: Document) -> Result<ImportCandidate, ImportError> {
     if document.servers.len() > MAX_SERVERS
         || document
             .servers

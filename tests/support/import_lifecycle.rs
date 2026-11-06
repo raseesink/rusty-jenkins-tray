@@ -310,3 +310,39 @@ fn real_widget_actions_cover_inspection_failure_success_and_cancel() {
     h.run();
     assert!(!h.state().import.opened);
 }
+
+#[test]
+fn format_choice_is_unavailable_during_owned_inspection_and_commit() {
+    use crate::legacy_import::SourceFormat;
+    use egui_kittest::{Harness, kittest::Queryable};
+    for commit in [false, true] {
+        let (_root, mut s) = settings();
+        let release = blocked(&mut s, commit);
+        let mut h = Harness::new_ui_state(
+            |ui, s: &mut ControllerSettings| {
+                s.show(ui);
+            },
+            s,
+        );
+        if commit {
+            assert!(h.query_by_label("Legacy properties").is_none());
+            assert!(h.query_by_label("Original JSON").is_none());
+        } else {
+            assert!(
+                h.get_by_label("Legacy properties")
+                    .accesskit_node()
+                    .is_disabled()
+            );
+            assert!(
+                h.get_by_label("Original JSON")
+                    .accesskit_node()
+                    .is_disabled()
+            );
+            h.get_by_label("Legacy properties").click_accesskit();
+            h.run();
+            assert_eq!(h.state().import.source_format, SourceFormat::Json);
+        }
+        release.send(()).unwrap();
+        finish(h.state_mut());
+    }
+}
