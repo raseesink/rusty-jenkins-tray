@@ -506,3 +506,96 @@ fn configuration_and_error_messages_are_explicit_without_private_network_data() 
         assert!(!message.is_empty());
     }
 }
+
+#[test]
+fn same_origin_query_redirects_do_not_misclassify_nested_urls_as_authority() {
+    for location in [
+        "?next=https://user@elsewhere.invalid/path",
+        "manifest.json?next=https://user@elsewhere.invalid/path",
+    ] {
+        let (body, sig, key) = signed_metadata(b"archive", "https://updates.test/archive.zip");
+        let server = Server::start(vec![
+            response(302, &format!("Location: {location}\r\n"), vec![]),
+            ok(body),
+            ok(sig),
+        ]);
+        let client = UpdateClient::with_options(server.options()).unwrap();
+        assert!(check(&client, key).unwrap().is_some());
+        let requests = server.finish();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[1].to_lowercase().contains("host: updates.test"));
+        assert!(requests[1].contains("?next=https://user@elsewhere.invalid/path"));
+    }
+}
+
+#[test]
+fn streamed_chunked_artifacts_and_body_timeouts_preserve_verification() {
+    let payload = b"archive";
+    let release = verified(payload);
+    let server = Server::start(vec![response(
+        200,
+        "Transfer-Encoding: chunked\r\n",
+        b"3\r\narc\r\n4\r\nhive\r\n0\r\n\r\n".to_vec(),
+    )]);
+    let client = UpdateClient::with_options(server.options()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("release.zip");
+    client
+        .download(&release, &output, &mut || 1500, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(fs::read(&output).unwrap(), payload);
+    server.finish();
+    fs::remove_file(&output).unwrap();
+    let mut stalled = ok(payload.to_vec());
+    stalled.body_delay = Duration::from_millis(400);
+    let server = Server::start(vec![stalled]);
+    let mut options = server.options();
+    options.timeout = Duration::from_millis(150);
+    let client = UpdateClient::with_options(options).unwrap();
+    assert!(matches!(
+        client.download(&release, &output, &mut || 1500, &AtomicBool::new(false)),
+        Err(E::Artifact(ArtifactError::Read) | E::Timeout)
+    ));
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    server.finish();
+    for reply in [
+        response(404, "", vec![]),
+        response(200, "Content-Encoding: gzip\r\n", vec![]),
+    ] {
+        let server = Server::start(vec![reply]);
+        let client = UpdateClient::with_options(server.options()).unwrap();
+        assert!(matches!(
+            client.download(&release, &output, &mut || 1500, &AtomicBool::new(false)),
+            Err(E::Http(404) | E::Encoding)
+        ));
+        assert!(!output.exists());
+        server.finish();
+    }
+}
+
+#[test]
+fn cancellation_after_body_headers_wins_over_body_result() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let flag = cancelled.clone();
+    let mut first = ok(vec![b' '; 64]);
+    first.body.clear(); // advertised bytes never arrive: cancellation must override the I/O failure
+    first.after_headers = Some(Box::new(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        flag.store(true, Ordering::Release);
+    }));
+    let server = Server::start(vec![first]);
+    let client = UpdateClient::with_options(server.options()).unwrap();
+    assert_eq!(
+        client
+            .check(
+                &feed([7; 32]),
+                "0.1.0",
+                Target::WindowsX64,
+                &mut || 1500,
+                &cancelled
+            )
+            .unwrap_err(),
+        E::Cancelled
+    );
+    assert_eq!(server.finish().len(), 1);
+}

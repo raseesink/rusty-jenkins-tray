@@ -165,9 +165,10 @@ impl UpdateClient {
             .as_slice()
             .try_into()
             .map_err(|_| TransportError::SignatureLength)?;
-        self.checkpoint(start, cancelled)?;
-        verify_release(&bytes, signature, &feed.key, installed, target, now())
-            .map_err(TransportError::Metadata)
+        self.checkpoint(start, cancelled).and_then(|_| {
+            verify_release(&bytes, signature, &feed.key, installed, target, now())
+                .map_err(TransportError::Metadata)
+        })
     }
 
     /// A synchronous network operation: run on a worker, not the native event thread.
@@ -285,12 +286,15 @@ impl UpdateClient {
         let mut bytes = Vec::new();
         let mut buffer = [0; 8192];
         loop {
-            self.checkpoint(start, cancelled)?;
             let capacity = (limit + 1 - bytes.len()).min(buffer.len());
-            let read = response
-                .read(&mut buffer[..capacity])
-                .map_err(|_| TransportError::Body)?;
-            self.checkpoint(start, cancelled)?;
+            let read = self.checkpoint(start, cancelled).and_then(|_| {
+                response
+                    .read(&mut buffer[..capacity])
+                    .map_err(|_| TransportError::Body)
+            });
+            // Observe stop conditions even when the body read failed; a known deadline
+            // or cancellation takes precedence over a generic response-body error.
+            let read = self.checkpoint(start, cancelled).and(read)?;
             if read == 0 {
                 return Ok(bytes);
             }
@@ -311,13 +315,18 @@ fn redirect_url(base: &Url, raw: &str) -> Result<Url, TransportError> {
     {
         return Err(TransportError::Redirect);
     }
-    let authority = if let Some((_, rest)) = raw.split_once("://") {
+    let scheme = raw.split_once(':').filter(|(name, _)| {
+        name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte))
+    });
+    let authority = if let Some(rest) = raw.strip_prefix("//") {
         Some(rest)
+    } else if let Some((_, rest)) = scheme {
+        Some(rest.strip_prefix("//").ok_or(TransportError::Redirect)?)
     } else {
-        if raw.split('/').next().is_some_and(|part| part.contains(':')) {
-            return Err(TransportError::Redirect);
-        }
-        raw.strip_prefix("//")
+        None
     };
     if let Some(authority) = authority {
         let end = authority.find(['/', '?', '#']).unwrap_or(authority.len());

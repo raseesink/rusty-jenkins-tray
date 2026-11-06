@@ -5,5 +5,5 @@
 
 ## 2. Validation and review
 
-- [ ] 2.1 Document options, redirect/root trust and unwired runtime behavior; run fmt, strict clippy, all tests and 100% production line/function/region/native smoke gates.
-- [ ] 2.2 Review/fix transport-policy and cleanup findings with regressions and commit evidence; sync/archive specs and reassess background update-service integration.
+- [x] 2.1 Document options, redirect/root trust and unwired runtime behavior; run fmt, strict clippy, all tests and 100% production line/function/region/native smoke gates.
+- [x] 2.2 Review/fix transport-policy and cleanup findings with regressions and commit evidence; sync/archive specs and reassess background update-service integration.
