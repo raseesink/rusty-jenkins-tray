@@ -11,7 +11,7 @@ Resource URLs must stay on the configured HTTP(S) origin and under its context d
 
 The JSON API uses explicit tree filters. Missing builds stay absent; missing optional build metadata is represented by `Option`, rather than fabricated values. Unknown fields and job classes are retained/tolerated for plugin compatibility.
 
-Queue snapshots request `queueItem[id,stuck]`. The optional `id` retains exact unsigned 64-bit integers, including zero; missing/null IDs remain absent and incompatible values produce `InvalidPayload`. Identity does not change health, running state or history. An ID is an observation that can become stale, not evidence of cancellation eligibility or success. Queue cancellation is still pending.
+Queue snapshots request `queueItem[id,stuck]`. The optional `id` retains exact unsigned 64-bit integers, including zero; missing/null IDs remain absent and incompatible values produce `InvalidPayload`. Identity does not change health, running state or history. An ID is an observation that can become stale, not evidence of cancellation eligibility or success. The client cancellation boundary is implemented below; desktop confirmation and action-worker integration remain pending.
 
 Errors are closed variants: InvalidUrl, InvalidTimeout, Http(status), Transport, InvalidPayload, BodyTooLarge. Transport covers initialization, connection, TLS, truncated response, and timeout failures. Errors contain no URLs, credentials, or server response text. Responses are limited to four MiB; redirects are reported as HTTP failures so tokens cannot follow them to another server.
 
@@ -26,6 +26,14 @@ Polling, persistent selection/credentials, causes/culprits and richer build deta
 Saved credentials are username/API token pairs and use Jenkins' documented CSRF exemption. Genuine anonymous access first fetches `crumbIssuer/api/json` and retains the transient session cookie for the crumb-bearing POST. Only crumb 404 permits a crumb-free attempt. Preparation errors, malformed/reserved headers and bodies over 64 KiB prevent POST. Tokens, crumbs, cookies, response bodies and raw URLs are absent from returned errors. Application-owned crumb bodies and strings zeroize on drop. HTTP libraries may copy headers and cookies; session cookies remain in the client's in-memory HTTP cookie store and none are persisted. The production action creates a fresh client per submission.
 
 Each HTTP operation has the existing positive timeout (10 seconds in the desktop action), with certificate validation enabled. Anonymous preparation plus submission can take up to two request timeouts; native credential-store interaction may take longer. See [Jenkins CSRF protection](https://www.jenkins.io/doc/book/security/csrf-protection/) and [remote API submission](https://www.jenkins.io/doc/book/using/remote-access-api/).
+
+## Queue cancellation
+
+`JenkinsClient::cancel_queue_item(id)` posts once to the configured controller's `queue/cancelItem?id=<decimal ID>` endpoint. It takes no job URL or build options. IDs must be positive and fit Jenkins' signed 64-bit `long` (maximum 9223372036854775807); zero and larger unsigned observations return `TriggerError::InvalidQueueId` before any networking. This does not alter read-side ID decoding.
+
+The same controller API-token or anonymous crumb/session rules, bounded preparation, timeout, TLS verification and no-retry policy apply. Only HTTP 204 acknowledges cancellation, matching [Jenkins Queue.doCancelItem](https://github.com/jenkinsci/jenkins/blob/master/core/src/main/java/hudson/model/Queue.java). A 404 remains `Http(404)`: the item may have left the queue or be unreadable, so it does not prove cancellation. Other statuses, including 200/202 and redirects, remain HTTP failures; redirects are never followed. POST timeout/response loss remains `Uncertain` without replay. No fallback can stop a build or cancel a replacement item, and no monitored state is rewritten by the client.
+
+This API is exercised with loopback fixtures. Live Jenkins cancellation, desktop confirmation/shared action admission and Windows runtime verification remain outstanding.
 
 ## Build investigation metadata
 

@@ -1,5 +1,12 @@
 # Validation record
 
+## Queue cancellation client
+
+- TDD red: loopback tests failed to compile for the missing cancellation API and invalid-ID variant, before production changes.
+- All 21 HTTP write tests pass, including exact controller queue POST, positive signed-64-bit boundaries, pre-network ID rejection, token authentication, anonymous crumb/session reuse, disabled crumb issuer, preparation failures, strict 204 acknowledgement, explicit 404/other failures, refused redirects, dropped response and actual timeout without replay.
+- Formatting, strict all-target/all-feature Clippy and strict OpenSpec change validation pass. The clean full coverage gate, including explicit native macOS desktop/notification smoke tests, passes. Production coverage: 6957/6957 regions, 504/504 functions and 4623/4623 lines (100% each), without source exclusions. Branch coverage is not measured.
+- This cycle supplies the controller-level client boundary. Desktop confirmation and shared action-worker integration follow separately. No live Jenkins controller or actual Windows runtime was exercised.
+
 ## Observed numbered build abort
 
 - TDD red: new tests failed for missing AbortTarget/operation/worker/client and confirmation APIs. Review regressions reproduced duplicate Location acknowledgement and abort eligibility after monitoring failure; both pass after fixes.

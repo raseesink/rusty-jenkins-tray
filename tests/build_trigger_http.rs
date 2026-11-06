@@ -102,6 +102,117 @@ fn crumb(field: &str, value: &str) -> String {
     serde_json::json!({"crumbRequestField":field,"crumb":value}).to_string()
 }
 #[test]
+fn queue_cancellation_posts_exact_controller_identity_with_existing_authentication() {
+    for authenticated in [false, true] {
+        for id in [1, 42, i64::MAX as u64] {
+            let mut responses = Vec::new();
+            if !authenticated {
+                responses.push(response(
+                    200,
+                    "Set-Cookie: sid=queue; Path=/jenkins/; HttpOnly\r\n",
+                    &crumb("Jenkins-Crumb", "queue-crumb"),
+                ));
+            }
+            responses.push(response(204, "", ""));
+            let s = Server::new(responses);
+            s.client(authenticated).cancel_queue_item(id).unwrap();
+            let requests = s.requests();
+            assert_eq!(requests.len(), if authenticated { 1 } else { 2 });
+            let post = requests.last().unwrap().to_lowercase();
+            assert!(post.starts_with(&format!(
+                "post /jenkins/queue/cancelitem?id={id} http/1.1\r\n"
+            )));
+            assert_eq!(
+                post.contains("authorization: basic dxnlcjp0b2tlbg=="),
+                authenticated
+            );
+            assert_eq!(post.contains("jenkins-crumb: queue-crumb"), !authenticated);
+            assert_eq!(post.contains("cookie: sid=queue"), !authenticated);
+            assert!(post.ends_with("\r\n\r\n"));
+            assert!(!post.contains("token=") && !post.contains("cause="));
+            if !authenticated {
+                assert!(requests[0].starts_with("GET /jenkins/crumbIssuer/api/json HTTP/1.1\r\n"));
+            }
+        }
+    }
+}
+#[test]
+fn queue_cancellation_rejects_unsupported_ids_without_preparation_or_post() {
+    let s = Server::new(vec![]);
+    for authenticated in [false, true] {
+        for id in [0, i64::MAX as u64 + 1, u64::MAX] {
+            assert_eq!(
+                s.client(authenticated).cancel_queue_item(id),
+                Err(TriggerError::InvalidQueueId)
+            );
+        }
+    }
+    assert!(s.requests().is_empty());
+}
+#[test]
+fn queue_cancellation_accepts_only_204_without_following_redirects_or_swallowing_404() {
+    for code in [
+        200, 201, 202, 204, 301, 302, 303, 307, 308, 401, 403, 404, 422, 500,
+    ] {
+        let s = Server::new(vec![response(
+            code,
+            "Location: /jenkins/login?secret\r\n",
+            if code == 204 { "" } else { "secret-body" },
+        )]);
+        let result = s.client(true).cancel_queue_item(42);
+        assert_eq!(
+            result,
+            if code == 204 {
+                Ok(())
+            } else {
+                Err(TriggerError::Http(code))
+            }
+        );
+        assert!(!format!("{result:?}").contains("secret"));
+        assert_eq!(s.requests().len(), 1);
+    }
+}
+#[test]
+fn queue_cancellation_handles_disabled_crumbs_and_never_posts_after_preparation_failure() {
+    let s = Server::new(vec![response(404, "", ""), response(204, "", "")]);
+    s.client(false).cancel_queue_item(42).unwrap();
+    assert_eq!(s.requests().len(), 2);
+    assert!(!s.requests()[1].to_lowercase().contains("jenkins-crumb"));
+    for (wire, error) in [
+        (
+            response(403, "", "secret"),
+            TriggerError::Preparation(ReadError::Http(403)),
+        ),
+        (
+            response(200, "", "bad"),
+            TriggerError::Preparation(ReadError::InvalidPayload),
+        ),
+        (
+            response(200, "", &crumb("Host", "secret")),
+            TriggerError::InvalidCrumb,
+        ),
+        (
+            String::new(),
+            TriggerError::Preparation(ReadError::Transport),
+        ),
+    ] {
+        let s = Server::new(vec![wire]);
+        assert_eq!(s.client(false).cancel_queue_item(42), Err(error));
+        assert_eq!(s.requests().len(), 1);
+        assert!(s.requests()[0].starts_with("GET /jenkins/crumbIssuer/"));
+    }
+}
+#[test]
+fn queue_cancellation_lost_post_response_is_uncertain_without_replay() {
+    let s = Server::new(vec![String::new()]);
+    assert_eq!(
+        s.client(true).cancel_queue_item(42),
+        Err(TriggerError::Uncertain)
+    );
+    thread::sleep(Duration::from_millis(30));
+    assert_eq!(s.requests().len(), 1);
+}
+#[test]
 fn token_posts_exact_encoded_job_once_and_only_201_202_are_accepted() {
     for code in [201, 202, 200, 302, 401, 403, 404, 500] {
         let s = Server::new(vec![response(
@@ -302,43 +413,49 @@ fn crumb_cannot_override_proxy_routing_or_use_a_blank_value() {
 }
 #[test]
 fn delayed_post_times_out_as_uncertain_without_replay() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        let mut request = Vec::new();
-        while !request.ends_with(b"\r\n\r\n") {
-            let mut byte = [0];
-            stream.read_exact(&mut byte).unwrap();
-            request.push(byte[0]);
-        }
-        thread::sleep(Duration::from_millis(150));
-        let _ = stream.write_all(response(201, "", "").as_bytes());
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-        String::from_utf8(request).unwrap()
-    });
-    let client = JenkinsClient::new(
-        &base,
-        Some(("user".into(), "token".into())),
-        Duration::from_millis(30),
-    )
-    .unwrap();
-    let started = Instant::now();
-    assert_eq!(
-        client.trigger_build(&format!("{base}job/api/")),
-        Err(TriggerError::Uncertain)
-    );
-    assert!(started.elapsed() < Duration::from_millis(140));
-    assert!(
-        server
-            .join()
-            .unwrap()
-            .starts_with("POST /jenkins/job/api/build?delay=0sec")
-    );
+    for cancel_queue in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            thread::sleep(Duration::from_millis(150));
+            let _ =
+                stream.write_all(response(if cancel_queue { 204 } else { 201 }, "", "").as_bytes());
+            listener.set_nonblocking(true).unwrap();
+            assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+            String::from_utf8(request).unwrap()
+        });
+        let client = JenkinsClient::new(
+            &base,
+            Some(("user".into(), "token".into())),
+            Duration::from_millis(30),
+        )
+        .unwrap();
+        let started = Instant::now();
+        assert_eq!(
+            if cancel_queue {
+                client.cancel_queue_item(42)
+            } else {
+                client.trigger_build(&format!("{base}job/api/"))
+            },
+            Err(TriggerError::Uncertain)
+        );
+        assert!(started.elapsed() < Duration::from_millis(140));
+        assert!(server.join().unwrap().starts_with(if cancel_queue {
+            "POST /jenkins/queue/cancelItem?id=42 HTTP/1.1"
+        } else {
+            "POST /jenkins/job/api/build?delay=0sec HTTP/1.1"
+        }));
+    }
 }
 
 #[test]

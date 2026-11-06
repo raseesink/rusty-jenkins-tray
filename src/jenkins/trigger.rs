@@ -1,4 +1,4 @@
-//! One explicit build submission; never replay a possibly accepted POST.
+//! Explicit Jenkins write actions; never replay a possibly accepted POST.
 use super::{JenkinsClient, ReadError};
 use reqwest::header::{HeaderName, HeaderValue};
 use serde::Deserialize;
@@ -10,6 +10,7 @@ const MAX_CRUMB: u64 = 64 * 1024;
 pub enum TriggerError {
     Preparation(ReadError),
     InvalidCrumb,
+    InvalidQueueId,
     Http(u16),
     Uncertain,
 }
@@ -20,6 +21,20 @@ struct Crumb {
     crumb: Zeroizing<String>,
 }
 impl JenkinsClient {
+    /// Cancel exactly this controller queue ID; acknowledgement does not update a snapshot.
+    pub fn cancel_queue_item(&self, id: u64) -> Result<(), TriggerError> {
+        if id == 0 || id > i64::MAX as u64 {
+            return Err(TriggerError::InvalidQueueId);
+        }
+        let mut url = self.base.clone();
+        url.set_path(&format!("{}queue/cancelItem", url.path()));
+        url.set_query(Some(&format!("id={id}")));
+        let response = self.send_action(self.http.post(url))?;
+        match response.status().as_u16() {
+            204 => Ok(()),
+            code => Err(TriggerError::Http(code)),
+        }
+    }
     pub fn trigger_build(&self, resource: &str) -> Result<(), TriggerError> {
         self.trigger_build_with_options(resource, None)
     }
