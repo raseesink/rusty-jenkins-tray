@@ -2,6 +2,8 @@
 
 use std::collections::VecDeque;
 
+pub mod startup;
+
 const LIMIT: usize = 64;
 
 #[derive(Clone, Copy)]

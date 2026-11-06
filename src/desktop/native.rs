@@ -455,7 +455,7 @@ fn run_with_directory(
     if options.require_bundle {
         verify_bundle(crate::bundle::application_identifier().as_deref())?;
     }
-    let _instance = if options.smoke {
+    let instance = if options.smoke {
         None
     } else {
         let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
@@ -474,52 +474,73 @@ fn run_with_directory(
             }
         }
     };
-    let (configuration, monitor, settings, builds, alerts) = prepare(&options)?;
-    let login = if options.smoke {
-        None
-    } else {
-        Some(super::login_controls::Panel::new(
-            crate::login::native::service(options.configuration.as_deref(), directory.as_deref()),
-        ))
-    };
-    let flags = Arc::new(AtomicU32::new(0));
-    let app_flags = flags.clone();
-    let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([960.0, 680.0])
-            .with_visible(!options.background)
-            .with_min_inner_size([640.0, 420.0]),
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
-    };
-    let result = launch(
-        native_options,
-        Box::new(move |_| {
-            NativeTray::create().map(|tray| {
-                let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(tray));
-                desktop.visible = !options.background;
-                desktop.settings = settings;
-                desktop.builds = builds;
-                desktop.alerts = alerts;
-                desktop.login = login;
-                Box::new(NativeApp {
-                    desktop,
-                    epoch: Instant::now(),
-                    smoke: options.smoke,
-                    background: options.background,
-                    smoke_output: options.smoke_output,
-                    phase: 0,
-                    smoke_flags: app_flags,
-                }) as Box<dyn eframe::App>
-            })
-        }),
-    );
-    window_result(result)?;
-    smoke_result(
-        options.smoke,
-        options.background,
-        flags.load(Ordering::Relaxed),
-    )
+    use crate::diagnostics::startup::{Lifecycle, StartupJournal, nonfatal};
+    let mut journal = instance
+        .as_ref()
+        .and_then(|guard| nonfatal(StartupJournal::start(guard.configuration_path())));
+    let result = (|| {
+        let (configuration, monitor, settings, builds, alerts) = prepare(&options)?;
+        if let Some(journal) = &mut journal {
+            nonfatal(journal.record(Lifecycle::Ready));
+        }
+        let login = if options.smoke {
+            None
+        } else {
+            Some(super::login_controls::Panel::new(
+                crate::login::native::service(
+                    options.configuration.as_deref(),
+                    directory.as_deref(),
+                ),
+            ))
+        };
+        let flags = Arc::new(AtomicU32::new(0));
+        let app_flags = flags.clone();
+        let native_options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_inner_size([960.0, 680.0])
+                .with_visible(!options.background)
+                .with_min_inner_size([640.0, 420.0]),
+            renderer: eframe::Renderer::Glow,
+            ..Default::default()
+        };
+        let result = launch(
+            native_options,
+            Box::new(move |_| {
+                NativeTray::create().map(|tray| {
+                    let mut desktop =
+                        Desktop::new(configuration, Box::new(monitor), Box::new(tray));
+                    desktop.visible = !options.background;
+                    desktop.settings = settings;
+                    desktop.builds = builds;
+                    desktop.alerts = alerts;
+                    desktop.login = login;
+                    Box::new(NativeApp {
+                        desktop,
+                        epoch: Instant::now(),
+                        smoke: options.smoke,
+                        background: options.background,
+                        smoke_output: options.smoke_output,
+                        phase: 0,
+                        smoke_flags: app_flags,
+                    }) as Box<dyn eframe::App>
+                })
+            }),
+        );
+        window_result(result)?;
+        smoke_result(
+            options.smoke,
+            options.background,
+            flags.load(Ordering::Relaxed),
+        )
+    })();
+    if let Some(journal) = &mut journal {
+        nonfatal(journal.record(if result.is_ok() {
+            Lifecycle::Completed
+        } else {
+            Lifecycle::Failed
+        }));
+    }
+    result
 }
 
 #[cfg(test)]

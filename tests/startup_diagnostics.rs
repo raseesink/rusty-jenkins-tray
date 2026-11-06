@@ -1,0 +1,94 @@
+use rusty_jenkins_tray::diagnostics::startup::{Lifecycle, StartupJournal};
+use std::fs;
+
+#[test]
+fn restart_retains_only_fixed_lifecycle_evidence_and_detects_incomplete_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("private-settings.json");
+    let file = dir.path().join("private-settings.json.startup-journal");
+    let mut first = StartupJournal::start(&settings).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "startup\n");
+    first.record(Lifecycle::Ready).unwrap();
+    drop(first); // models abrupt termination without a completion event
+    let mut second = StartupJournal::start(&settings).unwrap();
+    second.record(Lifecycle::Failed).unwrap();
+    let mut third = StartupJournal::start(&settings).unwrap();
+    third.record(Lifecycle::Ready).unwrap();
+    third.record(Lifecycle::Completed).unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        concat!(
+            "startup\nready\nprevious session incomplete\nstartup\nfailed\n",
+            "startup\nready\ncompleted\n"
+        )
+    );
+    drop(third);
+    let _fourth = StartupJournal::start(&settings).unwrap();
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .ends_with("completed\nstartup\n")
+    );
+}
+
+#[test]
+fn corrupt_oversized_or_excessive_input_resets_without_copying_private_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings");
+    let file = dir.path().join("settings.startup-journal");
+    for invalid in [
+        b"private https://controller/token\n".to_vec(),
+        vec![0xff],
+        vec![b'x'; 4097],
+        b"startup".to_vec(),
+        b"startup\n".repeat(65),
+    ] {
+        fs::write(&file, invalid).unwrap();
+        let _journal = StartupJournal::start(&settings).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "history reset\nstartup\n"
+        );
+    }
+    fs::write(&file, "").unwrap();
+    let mut journal = StartupJournal::start(&settings).unwrap();
+    for _ in 0..100 {
+        journal.record(Lifecycle::Ready).unwrap();
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), "ready\n".repeat(64));
+    drop(journal);
+    let _journal = StartupJournal::start(&settings).unwrap();
+    let content = fs::read_to_string(&file).unwrap();
+    assert_eq!(content.lines().count(), 64);
+    assert!(content.ends_with("ready\nprevious session incomplete\nstartup\n"));
+}
+
+#[test]
+fn rejects_nonregular_targets_and_propagates_storage_failures() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings");
+    let file = dir.path().join("settings.startup-journal");
+    fs::create_dir(&file).unwrap();
+    assert!(StartupJournal::start(&settings).is_err());
+    fs::remove_dir(&file).unwrap();
+    let mut journal = StartupJournal::start(&settings).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(journal.record(Lifecycle::Completed).is_err());
+    assert!(StartupJournal::start(&dir.path().join("missing/settings")).is_err());
+    assert!(StartupJournal::start(std::path::Path::new("/")).is_err());
+    let parent_file = dir.path().join("file");
+    fs::write(&parent_file, "not a directory").unwrap();
+    assert!(StartupJournal::start(&parent_file.join("settings")).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_destination_is_never_read_or_modified() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("private");
+    fs::write(&target, "private token").unwrap();
+    std::os::unix::fs::symlink(&target, dir.path().join("settings.startup-journal")).unwrap();
+    assert!(StartupJournal::start(&dir.path().join("settings")).is_err());
+    assert_eq!(fs::read_to_string(target).unwrap(), "private token");
+}

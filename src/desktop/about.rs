@@ -53,7 +53,7 @@ impl Desktop {
                     ui.separator();
                     ui.heading("Session diagnostics");
                     ui.label("The support report includes platform, version, aggregate counts and up to 64 recent refresh and worker/tray events.");
-                    ui.label("It excludes addresses, names, paths, credentials and server responses. History stays in memory and resets on exit; startup failures are not retained.");
+                    ui.label("It excludes addresses, names, paths, credentials and server responses. This report stays in memory and resets on exit. Separate fixed lifecycle history is retained beside settings in a .startup-journal file; it is not included in this report.");
                     if ui.button("Copy support report").clicked() {
                         ui.ctx().copy_text(self.support_report());
                         self.copy_requested = true;

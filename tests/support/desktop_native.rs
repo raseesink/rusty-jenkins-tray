@@ -416,6 +416,12 @@ fn instance_admission_precedes_settings_and_keeps_ownership_across_launch() {
     }
     assert!(DesktopError::AlreadyRunning.to_string().contains("tray"));
     drop(held);
+    assert!(
+        !directory
+            .path()
+            .join("settings.json.startup-journal")
+            .exists()
+    );
     std::fs::remove_file(&path).unwrap();
     for background in [false, true] {
         let options = LaunchOptions {
@@ -500,4 +506,55 @@ fn ownership_failures_are_explicit_and_smoke_ignores_real_instance_ownership() {
     assert!(!path.exists());
     assert_eq!(smoke_result(true, true, 0xff3f), Err(DesktopError::Window));
     assert_eq!(smoke_result(true, true, 0xff7f), Ok(()));
+}
+
+#[test]
+fn admitted_startup_records_preparation_and_window_outcomes_without_private_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let journal = dir.path().join("settings.json.startup-journal");
+    let options = LaunchOptions {
+        configuration: Some(path.clone()),
+        ..Default::default()
+    };
+    std::fs::write(&path, "private-invalid-config").unwrap();
+    assert_eq!(
+        run_with(options.clone(), &mut |_, _| panic!(
+            "invalid config launched"
+        )),
+        Err(DesktopError::Configuration)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&journal).unwrap(),
+        "startup\nfailed\n"
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(run_with(options.clone(), &mut |_, _| Ok(())), Ok(()));
+    assert_eq!(
+        std::fs::read_to_string(&journal).unwrap(),
+        "startup\nfailed\nstartup\nready\ncompleted\n"
+    );
+    assert_eq!(
+        run_with(options.clone(), &mut |_, _| Err(
+            eframe::Error::AppCreation(Box::new(std::io::Error::other("private graphics error")))
+        )),
+        Err(DesktopError::Window)
+    );
+    assert!(
+        std::fs::read_to_string(&journal)
+            .unwrap()
+            .ends_with("startup\nready\nfailed\n")
+    );
+    std::fs::remove_file(&journal).unwrap();
+    std::fs::create_dir(&journal).unwrap();
+    assert_eq!(run_with(options.clone(), &mut |_, _| Ok(())), Ok(()));
+    std::fs::remove_dir(&journal).unwrap();
+    assert_eq!(
+        run_with(options, &mut |_, _| {
+            std::fs::remove_file(&journal).unwrap();
+            std::fs::create_dir(&journal).unwrap();
+            Ok(())
+        }),
+        Ok(())
+    );
 }

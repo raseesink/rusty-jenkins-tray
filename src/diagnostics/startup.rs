@@ -1,0 +1,119 @@
+//! Fixed lifecycle evidence. Call only while holding settings instance ownership.
+use atomicwrites::{AllowOverwrite, AtomicFile};
+use std::{
+    collections::VecDeque,
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+const TOKENS: [&str; 6] = [
+    "startup",
+    "ready",
+    "completed",
+    "failed",
+    "previous session incomplete",
+    "history reset",
+];
+
+pub enum Lifecycle {
+    Ready,
+    Completed,
+    Failed,
+}
+
+pub struct StartupJournal {
+    path: PathBuf,
+    entries: VecDeque<&'static str>,
+}
+
+impl StartupJournal {
+    pub fn start(settings: &Path) -> io::Result<Self> {
+        let mut name = settings
+            .file_name()
+            .ok_or_else(|| io::Error::other("invalid settings filename"))?
+            .to_os_string();
+        name.push(".startup-journal");
+        let path = settings.with_file_name(name);
+        let entries = if regular_or_missing(&path)? {
+            let mut bytes = Vec::new();
+            File::open(&path)?.take(4097).read_to_end(&mut bytes)?;
+            parse(&bytes).unwrap_or_else(|| VecDeque::from(["history reset"]))
+        } else {
+            VecDeque::new()
+        };
+        let mut journal = Self { path, entries };
+        if matches!(journal.entries.back(), Some(&"startup" | &"ready")) {
+            journal.push("previous session incomplete");
+        }
+        journal.push("startup");
+        journal.persist()?;
+        Ok(journal)
+    }
+
+    pub fn record(&mut self, event: Lifecycle) -> io::Result<()> {
+        self.push(match event {
+            Lifecycle::Ready => "ready",
+            Lifecycle::Completed => "completed",
+            Lifecycle::Failed => "failed",
+        });
+        self.persist()
+    }
+
+    fn push(&mut self, token: &'static str) {
+        if self.entries.len() == 64 {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(token);
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        regular_or_missing(&self.path)?;
+        let content = self
+            .entries
+            .iter()
+            .map(|token| format!("{token}\n"))
+            .collect::<String>();
+        AtomicFile::new(&self.path, AllowOverwrite)
+            .write(|file| file.write_all(content.as_bytes()))
+            .map_err(io::Error::other)
+    }
+}
+
+fn regular_or_missing(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Ok(_) => Err(io::Error::other("nonregular journal")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn parse(bytes: &[u8]) -> Option<VecDeque<&'static str>> {
+    if bytes.len() > 4096 {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    if !text.is_empty() && !text.ends_with('\n') {
+        return None;
+    }
+    let mut entries = VecDeque::new();
+    for line in text.lines() {
+        let token = TOKENS.iter().find(|token| **token == line)?;
+        entries.push_back(*token);
+        if entries.len() > 64 {
+            return None;
+        }
+    }
+    Some(entries)
+}
+
+pub(crate) fn nonfatal<T>(result: io::Result<T>) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(_) => {
+            eprintln!("Startup diagnostics unavailable; monitoring can continue.");
+            None
+        }
+    }
+}
