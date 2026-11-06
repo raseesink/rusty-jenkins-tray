@@ -6,7 +6,7 @@
 ## 2. Desktop integration
 
 - [x] 2.1 Add manual monitor/About controls and configured native startup; verify keyboard/result presentation, navigation priority, independent refresh cancellation and responsive quit with a pending check using real widgets/lifecycle tests.
-- [ ] 2.2 Document release build inputs and unconfigured limits; pass fmt, strict clippy, all tests and the 100% production line/function/region/native smoke gate.
+- [x] 2.2 Document release build inputs and unconfigured limits; pass fmt, strict clippy, all tests and the 100% production line/function/region/native smoke gate.
 
 ## 3. Review and finalization
 

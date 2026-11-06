@@ -189,6 +189,22 @@ impl CheckSource for PanicSource {
 }
 
 #[test]
+fn host_thread_start_failure_releases_admission_and_retries_on_schedule() {
+    use rusty_jenkins_tray::release::service::CheckTask;
+    fn fail(_: CheckTask) -> std::io::Result<std::thread::JoinHandle<Outcome>> {
+        Err(std::io::Error::other("private host data"))
+    }
+    let mut service = UpdateService::with_spawner(Arc::new(PanicSource), fail);
+    assert!(!service.request());
+    assert_eq!(service.state(), State::Failed(Error::Worker));
+    assert!(service.can_check());
+    assert!(!service.message().contains("private"));
+    service.tick(Duration::from_secs(3600), 1500);
+    assert_eq!(service.state(), State::Failed(Error::Worker));
+    assert!(service.is_finished());
+}
+
+#[test]
 fn panic_is_redacted_and_drop_cancels_then_joins_owned_work() {
     let mut service = UpdateService::new(Arc::new(PanicSource));
     assert!(service.request());
@@ -224,7 +240,24 @@ fn each_supported_build_target_accepts_only_valid_complete_trust() {
         assert_eq!(service.state(), State::Idle);
         assert!(service.can_check());
     }
+    for (manifest, signature) in [
+        (None, Some("https://updates.test/s")),
+        (Some("https://updates.test/m"), None),
+        (
+            Some("http://updates.test/m"),
+            Some("https://updates.test/s"),
+        ),
+        (
+            Some("https://updates.test/m"),
+            Some("https://elsewhere.test/s"),
+        ),
+    ] {
+        let service =
+            UpdateService::from_build_inputs(manifest, signature, Some(&key), "windows", "x86_64");
+        assert_eq!(service.state(), State::ConfigurationError);
+    }
     for invalid in [
+        "0".repeat(64),
         "FF".repeat(32),
         (0u8..=255)
             .find(|v| ed25519_dalek::VerifyingKey::from_bytes(&[*v; 32]).is_err())

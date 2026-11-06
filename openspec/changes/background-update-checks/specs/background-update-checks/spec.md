@@ -5,7 +5,7 @@ Keep the desktop responsive while discovering authenticated compatible releases 
 ## ADDED Requirements
 
 ### Requirement: Use explicitly pinned publisher configuration
-Packaged builds SHALL accept an all-or-none build-time manifest URL, signature URL and 64-lowercase-hex-character Ed25519 public key, validated before starting a check. Only supported macOS arm64/x64 and Windows x64 targets SHALL be checked. Missing configuration SHALL report unconfigured without networking; partial/invalid configuration or unsupported targets SHALL report a fixed configuration failure. No runtime environment, downloaded key, Jenkins credentials or implicit legacy feed SHALL supply update trust. Fixture smoke SHALL remain isolated from public update traffic.
+Packaged builds SHALL accept an all-or-none build-time manifest URL, signature URL and 64-lowercase-hex-character Ed25519 public key, validated before starting a check, rejecting weak keys. Only supported macOS arm64/x64 and Windows x64 targets SHALL be checked. Missing configuration SHALL report unconfigured without networking; partial/invalid configuration or unsupported targets SHALL report a fixed configuration failure. No runtime environment, downloaded key, Jenkins credentials or implicit legacy feed SHALL supply update trust. Fixture smoke SHALL remain isolated from public update traffic.
 
 #### Scenario: Development build without a feed
 - **WHEN** the application starts without publisher configuration
@@ -19,7 +19,7 @@ A configured session SHALL start one background check on its first tick and sche
 - **THEN** no additional check starts or waits in a queue and monitoring remains responsive
 
 ### Requirement: Present authenticated outcomes without installing
-The monitor SHALL offer a labelled manual Check for updates action and About SHALL display unconfigured/checking/up-to-date/new-version/failure states and the same manual action. A new-version state SHALL require authenticated compatible metadata and display its validated version. Expiry or a clock rollback before publication SHALL invalidate a retained offer. Starting another check SHALL remove the old offer, and failure SHALL not preserve it as a current offer. Returned error messages SHALL exclude URLs, keys, backend/panic text and response bodies. Checking SHALL not download, open links, extract, install or change monitored build/tray health.
+The monitor SHALL offer a labelled manual Check for updates action that opens the result page. About SHALL display unconfigured/checking/up-to-date/new-version/failure states and the same manual action. A new-version state SHALL require authenticated compatible metadata and display its validated version. Expiry or a clock rollback before publication SHALL invalidate a retained offer. Starting another check SHALL remove the old offer, and failure SHALL not preserve it as a current offer. Returned error messages SHALL exclude URLs, keys, backend/panic text and response bodies. Checking SHALL not download, open links, extract, install or change monitored build/tray health.
 
 #### Scenario: Retained offer expires
 - **WHEN** the current time leaves the signed validity interval

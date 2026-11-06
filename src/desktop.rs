@@ -940,6 +940,9 @@ impl Desktop {
         }
         if update_requested && !self.settings_open && self.visible && !self.quitting {
             self.updates.request();
+            self.dismiss_transient();
+            self.copy_requested = false;
+            self.about_open = true;
         }
         if self.settings_open || !self.visible || self.quitting {
             self.abort_confirmation = None;

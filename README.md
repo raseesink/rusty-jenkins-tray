@@ -10,7 +10,7 @@ Settings includes explicit [launch-at-login controls](docs/startup.md) for the m
 
 [About and diagnostics](docs/diagnostics.md) identify the running build and let you explicitly copy a bounded memory-only report. A separate bounded lifecycle journal beside settings retains fixed startup/shutdown observations across restarts without saving configuration or error text.
 
-The [release APIs](docs/updates.md) authenticate signed platform/version metadata, verify streamed archives and provide a dedicated bounded HTTPS client with controlled CDN redirects. No production update endpoint, publisher trust root or automatic desktop update service is configured yet.
+The [release APIs](docs/updates.md) authenticate signed platform/version metadata, verify streamed archives and provide a dedicated bounded HTTPS client with controlled CDN redirects. Configured builds provide background startup/hourly/manual checks. This checkout has no production update endpoint or publisher trust root, so development builds clearly report checks as unconfigured.
 
 ```sh
 cargo run --locked

@@ -312,8 +312,6 @@ fn update_controls_are_explicit_and_quit_waits_responsively_for_pending_checks()
     h.key_press(egui::Key::Enter);
     h.run();
     assert_eq!(h.state().updates.state(), State::Checking);
-    h.get_by_label("About").click();
-    h.run();
     assert!(h.query_by_label("Checking for updates…").is_some());
     assert!(
         h.get_by_label("Check for updates")

@@ -497,6 +497,12 @@ fn run_with_directory(
             ))
         };
         let flags = Arc::new(AtomicU32::new(0));
+        // Configuration parsing is local; transport initialization stays on its worker.
+        let updates = if options.smoke {
+            crate::release::service::UpdateService::default()
+        } else {
+            crate::release::service::UpdateService::packaged()
+        };
         let app_flags = flags.clone();
         let native_options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
@@ -517,9 +523,7 @@ fn run_with_directory(
                     desktop.builds = builds;
                     desktop.alerts = alerts;
                     desktop.login = login;
-                    if !options.smoke {
-                        desktop.updates = crate::release::service::UpdateService::packaged();
-                    }
+                    desktop.updates = updates;
                     Box::new(NativeApp {
                         desktop,
                         epoch: Instant::now(),

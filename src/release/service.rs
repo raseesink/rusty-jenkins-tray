@@ -15,6 +15,14 @@ use std::{
 const HOUR: Duration = Duration::from_secs(3600);
 type Outcome = Result<Option<VerifiedRelease>, Error>;
 type Pending = JoinHandle<Outcome>;
+/// Trusted thread boundary for deterministic host-startup failure handling.
+pub type CheckTask = Box<dyn FnOnce() -> Result<Option<VerifiedRelease>, Error> + Send>;
+pub type CheckSpawner = fn(CheckTask) -> std::io::Result<Pending>;
+fn spawn_check(task: CheckTask) -> std::io::Result<Pending> {
+    thread::Builder::new()
+        .name("release-check".into())
+        .spawn(task)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -106,6 +114,7 @@ fn unix_seconds(time: SystemTime) -> u64 {
 }
 
 pub struct UpdateService {
+    spawn: CheckSpawner,
     source: Option<Arc<dyn CheckSource>>,
     state: State,
     release: Option<VerifiedRelease>,
@@ -117,6 +126,7 @@ pub struct UpdateService {
 impl Default for UpdateService {
     fn default() -> Self {
         Self {
+            spawn: spawn_check,
             source: None,
             state: State::Unconfigured,
             release: None,
@@ -129,7 +139,12 @@ impl Default for UpdateService {
 }
 impl UpdateService {
     pub fn new(source: Arc<dyn CheckSource>) -> Self {
+        Self::with_spawner(source, spawn_check)
+    }
+    /// Supply only a trusted host thread implementation, never downloaded input.
+    pub fn with_spawner(source: Arc<dyn CheckSource>, spawn: CheckSpawner) -> Self {
         let mut service = Self::default();
+        service.spawn = spawn;
         service.source = Some(source);
         service.state = State::Idle;
         service.next = Some(Duration::ZERO);
@@ -174,7 +189,10 @@ impl UpdateService {
                 };
                 *out = (nibble(pair[0]) << 4) | nibble(pair[1]);
             }
-            ed25519_dalek::VerifyingKey::from_bytes(&bytes).ok()?;
+            let public_key = ed25519_dalek::VerifyingKey::from_bytes(&bytes).ok()?;
+            if public_key.is_weak() {
+                return None;
+            }
             let target = match (os, arch) {
                 ("macos", "aarch64") => Target::MacArm64,
                 ("macos", "x86_64") => Target::MacX64,
@@ -228,9 +246,7 @@ impl UpdateService {
         self.release = None;
         self.next = None;
         self.state = State::Checking;
-        let result = thread::Builder::new()
-            .name("release-check".into())
-            .spawn(move || source.check(&cancelled));
+        let result = (self.spawn)(Box::new(move || source.check(&cancelled)));
         self.started(result)
     }
     fn started(&mut self, result: std::io::Result<Pending>) -> bool {
@@ -311,10 +327,7 @@ impl Drop for UpdateService {
 mod tests {
     use super::*;
     #[test]
-    fn spawn_errors_and_pre_epoch_clocks_remain_fixed() {
-        let mut service = UpdateService::default();
-        assert!(!service.started(Err(std::io::Error::other("private OS data"))));
-        assert_eq!(service.state(), State::Failed(Error::Worker));
+    fn pre_epoch_clocks_and_error_messages_remain_fixed() {
         assert_eq!(unix_seconds(UNIX_EPOCH - Duration::from_secs(1)), 0);
         assert!(unix_now() > 0);
         assert!(!Error::Worker.to_string().contains("private"));

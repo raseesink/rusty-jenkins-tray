@@ -35,7 +35,7 @@ Each URL must parse as absolute HTTPS, use the standard port (443, explicit or i
 
 A fully valid compatible release of greater precedence yields an immutable `VerifiedRelease` exposing version, target, parsed URL, size, digest and expiry. Equal/older precedence returns `None`; malformed installed versions fail. Errors are fixed categories and expose no payload, URL, key or dependency error text. The verifier has no ambient clock, I/O, process or network side effects.
 
-Before integration, provision the pinned publisher root and feed endpoint through the release process. Transport must bound bytes before buffering, use appropriate timeouts, reject unsafe redirects and avoid sending Jenkins credentials. Revalidate freshness when using retained metadata, stream/verify the artifact's exact byte size and SHA-256 before extraction, enforce package/OS-signing identity, and keep monitoring responsive during manual/startup/hourly checks. Metadata verification alone is not update delivery, installation or proof of Windows runtime compatibility.
+Before public rollout, provision the pinned publisher root and feed endpoint through the release process. Transport must bound bytes before buffering, use appropriate timeouts, reject unsafe redirects and avoid sending Jenkins credentials. Revalidate freshness when using retained metadata, stream/verify the artifact's exact byte size and SHA-256 before extraction, enforce package/OS-signing identity, and keep monitoring responsive during manual/startup/hourly checks. Metadata verification alone is not update delivery, installation or proof of Windows runtime compatibility.
 
 ## Streaming archive verification and publication
 
@@ -53,7 +53,7 @@ Success means matching bytes were published at that point. The module does not p
 
 ## Explicit HTTPS transport
 
-`release::transport::UpdateClient` provides synchronous `check` and `download` operations for later background-service integration. Construct a `Feed` with safe same-origin standard-port HTTPS manifest and raw-signature URLs plus the independently trusted release public key. There is no built-in feed/key and the desktop does not call this API at startup.
+`release::transport::UpdateClient` provides synchronous `check` and `download` operations for later background-service integration. Construct a `Feed` with safe same-origin standard-port HTTPS manifest and raw-signature URLs plus the independently trusted release public key. There is no built-in feed/key. Configured packaged builds call this API through the background service described below.
 
 The client owns a separate reqwest transport: strict certificate and hostname verification, HTTPS only, no authentication/cookies/referer, no ambient proxies, no automatic retries/redirects or decompression, fixed `RustyJenkinsTray/<version>` user agent and `Accept-Encoding: identity`. It never uses a Jenkins client or vault. Trusted `NetworkOptions` may add certificate roots, DNS overrides and approved redirect origins, but cannot disable TLS checks or add credentials. Extra network roots establish TLS trust, not release-signature trust. Enterprise proxy support is not configured by this interface.
 
@@ -63,4 +63,22 @@ Manual GET redirects accept 301/302/303/307/308, at most three per resource. Tar
 
 One monotonic network budget is shared across all metadata/signature requests, redirects and body reads; artifact download gets its own budget. The default is ten seconds, with explicit nonzero values up to 300 seconds. Requests receive only the remaining budget, and checkpoints observe cancellation between requests/reads. Blocking calls and filesystem sync still require a worker thread; cancellation cannot interrupt an active syscall. Metadata body failures use fixed response-body errors, with observed cancellation/deadline taking precedence after the read; request/header timeouts use the fixed timeout category. Artifact body failures remain fixed artifact-read errors during staging. File synchronization is not governed by a hard network deadline.
 
-Tests use real loopback TLS with ephemeral short-lived rcgen certificates and trusted DNS overrides for reserved `.test` names. Keys exist only in test memory. Tests verify certificate/hostname rejection, redirect origin/hop limits, raw response limits, shared deadlines, header/cookie isolation, signed checks and byte-verified publication. They do not establish a live publisher feed, Windows runtime, background scheduling, update UI or installation.
+Tests use real loopback TLS with ephemeral short-lived rcgen certificates and trusted DNS overrides for reserved `.test` names. Keys exist only in test memory. Tests verify certificate/hostname rejection, redirect origin/hop limits, raw response limits, shared deadlines, header/cookie isolation, signed checks and byte-verified publication. These transport tests do not establish a live publisher feed, Windows runtime or installation; separate worker/widget tests cover scheduling and desktop controls.
+
+## Background desktop checks
+
+Configured builds now check on their first desktop tick, then one hour after each result is observed, including failures. **Check for updates** on the monitor or About starts an immediate check using the same slot. A toolbar check opens About so the outcome is visible. Pending checks do not queue additional work. Opening About shows the latest state and authenticated new-version number. Starting a check clears the previous offer; expiry or a clock rollback before its publication time invalidates a retained offer. An error never means the app is up to date.
+
+TLS/client construction, response reads and signature verification run on an owned worker. Monitoring, tray animation and navigation continue. **Cancel refresh** affects Jenkins only. Quit cancels the update worker, keeps the event loop responsive until bounded network work returns, joins it and discards late results. No links open and no archives download, extract or install as a side effect of checking.
+
+Release builds pin these three inputs at **compile time**, all together:
+
+- `RJT_UPDATE_MANIFEST_URL`: standard-port safe HTTPS manifest URL.
+- `RJT_UPDATE_SIGNATURE_URL`: standard-port safe HTTPS raw detached-signature URL on the same origin.
+- `RJT_UPDATE_PUBLIC_KEY_HEX`: independently trusted Ed25519 public key as exactly 64 lowercase hexadecimal characters. Weak public keys are rejected.
+
+Supply these through the trusted release build environment before `cargo build --release --locked`. They are public trust inputs, not private signing material. The running app does not read these environment variables, fetch a key or take update trust from Jenkins settings. This wiring supports macOS arm64/x64 and Windows x64. Feed validation occurs before a check starts; TLS client construction remains on the worker.
+
+With all inputs absent, the app reports **Update checks are not configured for this build**, disables manual checks and makes no update network requests. Partial/invalid inputs or unsupported targets produce a fixed configuration error, without falling back to the original app's feed. Fixture smoke remains unconfigured even for a configured executable. This checkout still has no real publisher feed or release trust root: public rollout, key lifecycle, renewed metadata freshness, OS publisher signing and verified installation remain outstanding.
+
+Advanced host integrations may supply a trusted `CheckSpawner` through `UpdateService::with_spawner`. It must run the supplied task once on an owned background thread and return that thread handle, or return an error without running the task. Normal packaged builds always use the standard named thread implementation. This boundary permits testing OS thread-start failure without exhausting host resources. CheckSource implementations must keep blocking work bounded and observe the cancellation token. Neither boundary is selected from downloaded metadata.
