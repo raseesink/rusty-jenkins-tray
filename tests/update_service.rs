@@ -179,6 +179,13 @@ fn offers_expire_and_late_shutdown_results_never_return() {
     assert!(!service.request());
     assert!(!service.is_finished());
     tx.send(Ok(Some(release()))).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !service.is_finished() {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    // Consume the late result through the normal tick path, rather than discarding it in join.
+    service.tick(Duration::from_secs(10000), 1500);
     service.join();
     service.tick(Duration::from_secs(10000), 1500);
     assert_eq!(service.state(), State::Stopped);

@@ -652,15 +652,17 @@ impl Desktop {
                             .id_salt("settings_page")
                             .show(ui, |ui| {
                                 changed = settings.show(ui);
-                                alert_controls::show(
-                                    self.alerts.as_mut(),
-                                    ui,
-                                    self.configuration.delivery().sound,
-                                );
-                                if let Some(login) = &mut self.login {
-                                    login.show(ui);
-                                } else {
-                                    ui.label("Login launch management unavailable.");
+                                if !settings.import.opened && !settings.import.committing() {
+                                    alert_controls::show(
+                                        self.alerts.as_mut(),
+                                        ui,
+                                        self.configuration.delivery().sound,
+                                    );
+                                    if let Some(login) = &mut self.login {
+                                        login.show(ui);
+                                    } else {
+                                        ui.label("Login launch management unavailable.");
+                                    }
                                 }
                             });
                     }

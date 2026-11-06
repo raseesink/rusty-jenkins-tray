@@ -575,3 +575,100 @@ fn source_open_and_atomic_settings_publication_failures_are_explicit() {
     assert_eq!(error.receipt.stored, 2);
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
+
+#[test]
+fn controlled_host_gate_failure_blocks_conditional_writes_and_deletes() {
+    use rusty_jenkins_tray::{credentials::CredentialError, desktop::instance::InstanceGuard};
+    let root = tempfile::tempdir().unwrap();
+    let gate = root.path().join("gate");
+    let guard = InstanceGuard::acquire(&gate).unwrap().unwrap();
+    let vault = CredentialVault::with_store_and_gate(
+        keyring_core::mock::Store::new().unwrap(),
+        gate.clone(),
+    );
+    let pair = Credentials::new("user", "secret").unwrap();
+    let identity =
+        rusty_jenkins_tray::credentials::build_options_identity("https://gate.example/", "job/x/")
+            .unwrap();
+    assert_eq!(
+        vault.save_if_absent("https://gate.example/", &pair),
+        Err(CredentialError::Unavailable)
+    );
+    assert_eq!(
+        vault.delete("https://gate.example/"),
+        Err(CredentialError::Unavailable)
+    );
+    assert_eq!(
+        vault.delete_build_options(&identity),
+        Err(CredentialError::Unavailable)
+    );
+    drop(guard);
+    assert!(
+        vault
+            .save_if_absent("https://gate.example/", &pair)
+            .unwrap()
+    );
+    let blocked = root.path().join("blocked");
+    std::fs::write(&blocked, b"x").unwrap();
+    let vault = CredentialVault::with_store_and_gate(
+        keyring_core::mock::Store::new().unwrap(),
+        blocked.join("gate"),
+    );
+    assert!(
+        vault
+            .save_if_absent("https://gate.example/", &pair)
+            .is_err()
+    );
+}
+
+#[test]
+fn credential_gate_child() {
+    let Some(path) = std::env::var_os("RJT_MIGRATION_TEST_GATE") else {
+        return;
+    };
+    let vault = CredentialVault::with_store_and_gate(
+        keyring_core::mock::Store::new().unwrap(),
+        path.into(),
+    );
+    let result = vault.save_if_absent(
+        "https://child-gate.example/",
+        &Credentials::new("user", "secret").unwrap(),
+    );
+    if std::env::var_os("RJT_MIGRATION_TEST_ALLOW").is_some() {
+        assert_eq!(result, Ok(true));
+    } else {
+        assert_eq!(
+            result,
+            Err(rusty_jenkins_tray::credentials::CredentialError::Unavailable)
+        );
+        assert!(vault.load("https://child-gate.example/").unwrap().is_none());
+    }
+}
+#[test]
+fn separate_processes_share_the_gate_and_recover_without_removing_artifacts() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("gate");
+    let guard = rusty_jenkins_tray::desktop::instance::InstanceGuard::acquire(&path)
+        .unwrap()
+        .unwrap();
+    let child = |allow: bool| {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "credential_gate_child", "--nocapture"])
+            .env("RJT_MIGRATION_TEST_GATE", &path)
+            .env_remove("RJT_MIGRATION_TEST_ALLOW");
+        if allow {
+            command.env("RJT_MIGRATION_TEST_ALLOW", "1");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    child(false);
+    drop(guard);
+    child(true);
+    assert!(path.with_file_name("gate.instance.lock").is_file());
+}

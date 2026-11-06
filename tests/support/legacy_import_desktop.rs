@@ -53,6 +53,14 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             h.query_by_label_contains("1 controller credentials")
                 .is_some()
         );
+        assert!(
+            h.query_by_label("Desktop alert service unavailable.")
+                .is_none()
+        );
+        assert!(
+            h.query_by_label("Login launch management unavailable.")
+                .is_none()
+        );
         for notice in [
             "Certificate bypass",
             "Custom sound files",
@@ -89,6 +97,25 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         h.run();
         h.key_press(egui::Key::Enter);
         h.run();
+        assert_eq!(
+            h.state_mut()
+                .settings
+                .as_mut()
+                .unwrap()
+                .set_automatic_update_checks(false),
+            Err(rusty_jenkins_tray::config::ConfigError::Busy)
+        );
+        let s = h.state_mut().settings.as_mut().unwrap();
+        s.name = "Suspended".into();
+        s.url = "https://suspended.example/".into();
+        assert_eq!(
+            s.save(),
+            Err(
+                rusty_jenkins_tray::desktop::settings::SettingsError::Configuration(
+                    rusty_jenkins_tray::config::ConfigError::Busy
+                )
+            )
+        );
         wait(&mut h);
         assert!(h.query_by_label("Import completed.").is_some());
         assert_eq!(h.state().configuration.refresh_interval_seconds(), 45);
@@ -194,4 +221,37 @@ fn cancel_hide_navigation_decline_secrets_and_source_errors_have_no_unconfirmed_
             .is_some()
     );
     assert_eq!(h.state().configuration.refresh_interval_seconds(), 15);
+}
+
+#[test]
+fn editing_source_path_invalidates_the_old_confirmation_candidate() {
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("source");
+    source(&src);
+    let (mut desktop, _, _) = setup(Configuration::default());
+    let mut s = ControllerSettings::open(&root.path().join("settings.json")).unwrap();
+    s.import.path = src.to_string_lossy().into_owned();
+    s.inspect_import();
+    desktop.settings = Some(s);
+    desktop.settings_open = true;
+    let mut h = Harness::new_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    wait(&mut h);
+    assert!(h.query_by_label("Confirm import").is_some());
+    h.get_by_label("Source file path").focus();
+    h.run();
+    h.get_by_label("Source file path").type_text("-changed");
+    h.run();
+    assert!(
+        h.query_by_label("Confirm import").is_none(),
+        "editing source must discard the old candidate"
+    );
+    assert!(
+        h.state()
+            .settings
+            .as_ref()
+            .unwrap()
+            .import
+            .preview
+            .is_none()
+    );
 }

@@ -85,6 +85,14 @@ impl CredentialVault {
         Self { store, gate: None }
     }
 
+    /// Explicit controlled-host coordination; production native construction uses the fixed OS location.
+    pub fn with_store_and_gate(store: Arc<CredentialStore>, gate: std::path::PathBuf) -> Self {
+        Self {
+            store,
+            gate: Some(gate),
+        }
+    }
+
     pub fn save(&self, controller: &str, credentials: &Credentials) -> Result<(), CredentialError> {
         let entry = self.entry(controller)?;
         let encoded = encode(credentials);

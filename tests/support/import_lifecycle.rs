@@ -56,6 +56,12 @@ fn committing_unknown_outcomes_suspend_writes_until_restart() {
     let (_, mut s) = settings();
     let path = s.store.suspend();
     assert_eq!(s.set_automatic_update_checks(false), Err(ConfigError::Busy));
+    s.name = "Suspended".into();
+    s.url = "https://suspended.example/".into();
+    assert_eq!(
+        s.save(),
+        Err(SettingsError::Configuration(ConfigError::Busy))
+    );
     s.import.committing = true;
     s.import.opened = true;
     let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
@@ -257,4 +263,50 @@ fn captured_preview_is_used_after_source_changes_and_no_preview_cannot_commit() 
         b"externally replaced after preview"
     );
     assert!(!s.import.start(root.path().join("unused")));
+}
+
+#[test]
+fn real_widget_actions_cover_inspection_failure_success_and_cancel() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let (root, mut s) = settings();
+    let source = root.path().join("source");
+    std::fs::write(&source,br#"{"servers":[{"url":"https://widget.example/","displayName":"Widget","projects":[{"name":"x","url":"https://widget.example/job/x/","acknowledged":true}]}]}"#).unwrap();
+    s.import.path = root.path().join("missing").to_string_lossy().into_owned();
+    let mut h = Harness::new_ui_state(
+        |ui, s: &mut ControllerSettings| {
+            s.show(ui);
+        },
+        s,
+    );
+    h.get_by_label("Import original settings…").click();
+    h.run();
+    h.get_by_label("Inspect file").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    assert_eq!(h.state().import.error, Some(Error::Source));
+    h.state_mut().import.path = source.to_string_lossy().into_owned();
+    h.get_by_label("Inspect file").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    h.get_by_label("Source file path").focus();
+    h.run();
+    h.get_by_label("Source file path").type_text("-changed");
+    h.run();
+    assert!(h.state().import.preview.is_none());
+    h.state_mut().import.path = source.to_string_lossy().into_owned();
+    h.get_by_label("Inspect file").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    h.get_by_label("Confirm import").click();
+    h.run();
+    finish(h.state_mut());
+    h.run();
+    assert_eq!(h.state().configuration().servers().len(), 1);
+    assert!(h.state().import.error.is_none());
+    h.get_by_label("Cancel import").click();
+    h.run();
+    assert!(!h.state().import.opened);
 }

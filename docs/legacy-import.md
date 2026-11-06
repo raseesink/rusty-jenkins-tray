@@ -21,7 +21,8 @@ stay intact. Refresh/update-check/native-alert preference replacement is off by
 default and has a separate checkbox. Secret import is on by default and can be
 declined; existing vault payloads are always kept. Native notification permission
 is not requested. The preview owns the decoded candidate, so changing the source
-file after inspection does not change what confirmation applies.
+file after inspection does not change what confirmation applies. Editing the path
+field discards the old preview and requires a new inspection.
 
 New secrets are saved before settings are atomically published. Failure feedback
 reports confirmed new/kept counts. Prior saves remain in the vault for retry;

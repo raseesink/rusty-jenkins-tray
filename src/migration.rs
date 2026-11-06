@@ -100,7 +100,7 @@ pub fn read_source(path: &Path) -> Result<ImportCandidate, Error> {
     let mut file = File::open(path).map_err(|_| Error::Source)?;
     read_candidate(&mut file)
 }
-fn read_candidate(reader: &mut impl Read) -> Result<ImportCandidate, Error> {
+fn read_candidate(reader: &mut dyn Read) -> Result<ImportCandidate, Error> {
     let mut bytes = Zeroizing::new(Vec::new());
     reader
         .take((legacy_import::MAX_BYTES + 1) as u64)

@@ -8,16 +8,18 @@ use std::{
 static MUTATIONS: Mutex<()> = Mutex::new(());
 
 pub(super) struct Guard {
-    _process: MutexGuard<'static, ()>,
+    // Fields drop in declaration order: release the OS gate before local waiters wake.
     _native: Option<InstanceGuard>,
+    _process: MutexGuard<'static, ()>,
 }
 pub(super) fn native_vault(
     store: Result<Arc<CredentialStore>, Error>,
     directory: Option<PathBuf>,
 ) -> Result<CredentialVault, CredentialError> {
-    let mut vault = CredentialVault::with_store(store.map_err(unavailable)?);
-    vault.gate = Some(native_gate(directory)?);
-    Ok(vault)
+    Ok(CredentialVault::with_store_and_gate(
+        store.map_err(unavailable)?,
+        native_gate(directory)?,
+    ))
 }
 pub(super) fn native_gate(directory: Option<PathBuf>) -> Result<PathBuf, CredentialError> {
     directory
@@ -70,20 +72,26 @@ mod tests {
     #[test]
     fn native_gate_contention_and_invalid_locations_do_not_mutate() {
         assert_eq!(native_gate(None), Err(CredentialError::Unavailable));
-        assert!(matches!(
-            native_vault(Err(Error::NoEntry), None),
-            Err(CredentialError::Unavailable)
-        ));
-        assert!(matches!(
-            native_vault(Ok(keyring_core::mock::Store::new().unwrap()), None),
-            Err(CredentialError::Unavailable)
-        ));
+        assert_eq!(
+            native_vault(Err(Error::NoEntry), None).err(),
+            Some(CredentialError::Unavailable)
+        );
+        assert_eq!(
+            native_vault(Ok(keyring_core::mock::Store::new().unwrap()), None).err(),
+            Some(CredentialError::Unavailable)
+        );
         let root = tempfile::tempdir().unwrap();
         let gate = native_gate(Some(root.path().into())).unwrap();
         let guard = InstanceGuard::acquire(&gate).unwrap().unwrap();
         let mut vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
         vault.gate = Some(gate.clone());
         let pair = Credentials::new("user", "secret").unwrap();
+        assert!(vault.save_if_absent("invalid", &pair).is_err());
+        assert!(
+            vault
+                .save_build_options_if_absent("invalid", &BuildOptions::new("secret", "").unwrap())
+                .is_err()
+        );
         assert_eq!(
             vault.save_if_absent("https://gate.example/", &pair),
             Err(CredentialError::Unavailable)
@@ -115,6 +123,52 @@ mod tests {
         vault.gate = Some(blocked.join("gate"));
         assert_eq!(
             vault.save("https://gate.example/", &pair),
+            Err(CredentialError::Unavailable)
+        );
+    }
+    #[test]
+    fn concurrent_native_mutations_release_the_os_gate_before_waking_local_waiters() {
+        let root = tempfile::tempdir().unwrap();
+        let mut vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
+        vault.gate = Some(root.path().join("shared"));
+        let threads: Vec<_> = (0..8)
+            .map(|worker| {
+                let vault = vault.clone();
+                std::thread::spawn(move || {
+                    for item in 0..64 {
+                        let controller = format!("https://worker{worker}.example/{item}/");
+                        let pair = Credentials::new("user", "secret").unwrap();
+                        assert!(vault.save_if_absent(&controller, &pair).unwrap());
+                        vault.delete(&controller).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for worker in threads {
+            worker.join().unwrap();
+        }
+    }
+    #[test]
+    fn unreadable_existing_entry_is_not_overwritten() {
+        use keyring_core::api::CredentialStoreApi;
+        let store = keyring_core::mock::Store::new().unwrap();
+        let vault = CredentialVault::with_store(store.clone());
+        let pair = Credentials::new("user", "secret").unwrap();
+        vault.save("https://failed.example/", &pair).unwrap();
+        let entry = store
+            .search(&std::collections::HashMap::from([("service", SERVICE)]))
+            .unwrap()
+            .pop()
+            .unwrap();
+        entry
+            .as_any()
+            .downcast_ref::<keyring_core::mock::Cred>()
+            .unwrap()
+            .set_error(Error::PlatformFailure(Box::new(std::io::Error::other(
+                "private",
+            ))));
+        assert_eq!(
+            vault.save_if_absent("https://failed.example/", &pair),
             Err(CredentialError::Unavailable)
         );
     }

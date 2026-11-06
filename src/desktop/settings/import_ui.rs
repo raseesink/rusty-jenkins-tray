@@ -149,8 +149,17 @@ impl ImportUi {
             ui.label(if self.locked {"Restart the application before editing settings."} else {"Import is saving in the background. Accepted writes will finish before the app quits."});
         } else {
             let label = ui.label("Source file path");
-            ui.add_enabled(!self.busy(), egui::TextEdit::singleline(&mut self.path))
-                .labelled_by(label.id);
+            if ui
+                .add_enabled(
+                    !self.busy(),
+                    egui::TextEdit::singleline(&mut self.path).desired_width(f32::INFINITY),
+                )
+                .labelled_by(label.id)
+                .changed()
+            {
+                // Confirmation always refers to the source visibly inspected above.
+                self.preview = None;
+            }
         }
         let mut confirm = false;
         if let Some(preview) = &self.preview {
