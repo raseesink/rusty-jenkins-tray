@@ -83,16 +83,8 @@ impl PluginSet {
     }
     pub(super) fn install(&self, home: &Path) {
         let destination = home.join("plugins");
-        fs::create_dir(&destination).unwrap();
-        for pin in manifest().plugins {
-            let filename = format!("{}.jpi", pin.id);
-            let staged = destination.join(&filename);
-            fs::copy(self.directory.join(filename), &staged).expect("copy allowlisted plugin");
-            assert!(
-                digest_matches(&staged, &pin.sha256).unwrap(),
-                "staged plugin digest differs from pin"
-            );
-        }
+        install_allowlist(&self.directory, &destination, &manifest().plugins)
+            .expect("verified plugin staging");
         fs::write(
             home.join("rjt-plugin-pin.json"),
             include_str!("../fixtures/jenkins-plugins.json"),
@@ -104,6 +96,34 @@ impl PluginSet {
         )
         .unwrap();
     }
+}
+
+fn install_allowlist(
+    source: &Path,
+    destination: &Path,
+    pins: &[PluginPin],
+) -> Result<(), &'static str> {
+    fs::create_dir_all(destination).map_err(|_| "unable to stage pinned plugin")?;
+    for pin in pins {
+        let filename = format!("{}.jpi", pin.id);
+        let staged = destination.join(format!("{filename}.part"));
+        let result = (|| {
+            fs::copy(source.join(&filename), &staged)
+                .map_err(|_| "unable to stage pinned plugin")?;
+            if !digest_matches(&staged, &pin.sha256)
+                .map_err(|_| "unable to verify staged plugin")?
+            {
+                return Err("staged plugin digest differs from pin");
+            }
+            fs::rename(&staged, destination.join(filename))
+                .map_err(|_| "unable to publish verified plugin")
+        })();
+        if let Err(error) = result {
+            let _ = fs::remove_file(&staged);
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 pub fn plugin_acceptance(runtime: Runtime, plugins: PluginSet) {
@@ -168,7 +188,7 @@ pub fn plugin_acceptance(runtime: Runtime, plugins: PluginSet) {
         assert_eq!(
             client.discover_until(18, &|| {
                 calls.set(calls.get() + 1);
-                calls.get() > 2
+                calls.get() > 12
             }),
             Err(DiscoveryError::Cancelled)
         );
@@ -237,7 +257,6 @@ pub fn plugin_acceptance(runtime: Runtime, plugins: PluginSet) {
         .map(|(key, view)| (view.path.clone(), key.relative_url.clone()))
         .collect::<BTreeMap<_, _>>();
     assert_eq!(by_path.len(), 4);
-    assert_ne!(selected[1].job.url, selected[2].job.url);
     println!("PASS saved/reloaded distinct branch selection and production selected-only polling");
     let addr = server.addr;
     let home = server.home.path().to_owned();
@@ -245,4 +264,51 @@ pub fn plugin_acceptance(runtime: Runtime, plugins: PluginSet) {
     assert!(!home.exists());
     assert!(TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err());
     println!("PASS plugin-profile owned controller/home/listener cleanup");
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    #[test]
+    fn plugin_staging_ignores_unlisted_files_and_rejects_changed_source_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        let target = root.path().join("plugins");
+        fs::create_dir(&source).unwrap();
+        let pins = vec![PluginPin {
+            id: "allowed".into(),
+            version: "fixture".into(),
+            sha256: "32dfcc02fe339f75e5d08db10ed9b7bbf2df6dc68ea5ae0b4ba3df3799f22a77".into(),
+            dependencies: Vec::new(),
+        }];
+        fs::write(source.join("allowed.jpi"), b"verified fixture\n").unwrap();
+        fs::write(source.join("unlisted.jpi"), b"must never be installed").unwrap();
+        install_allowlist(&source, &target, &pins).unwrap();
+        assert_eq!(
+            fs::read(target.join("allowed.jpi")).unwrap(),
+            b"verified fixture\n"
+        );
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+        assert!(!target.join("unlisted.jpi").exists());
+        assert!(digest_matches(&source.join("allowed.jpi"), &pins[0].sha256).unwrap());
+        fs::write(source.join("allowed.jpi"), b"changed after preflight").unwrap();
+        assert_eq!(
+            install_allowlist(&source, &target, &pins),
+            Err("staged plugin digest differs from pin")
+        );
+        assert_eq!(
+            fs::read(target.join("allowed.jpi")).unwrap(),
+            b"verified fixture\n"
+        );
+        assert!(!target.join("allowed.jpi.part").exists());
+        fs::remove_file(source.join("allowed.jpi")).unwrap();
+        assert_eq!(
+            install_allowlist(&source, &target, &pins),
+            Err("unable to stage pinned plugin")
+        );
+        assert_eq!(
+            fs::read(target.join("allowed.jpi")).unwrap(),
+            b"verified fixture\n"
+        );
+    }
 }

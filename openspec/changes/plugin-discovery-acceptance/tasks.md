@@ -7,5 +7,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Run formatting, strict Clippy, default/full tests, real core/plugin acceptance, native smoke and 100% production line/function/region coverage; retain concise execution evidence.
-- [ ] 2.2 Review plugin allowlisting, dependency/version checks, independent identity assertions, core-profile isolation and cleanup; fix findings, rerun affected checks, record review, then sync/archive.
+- [x] 2.1 Run formatting, strict Clippy, default/full tests, real core/plugin acceptance, native smoke and 100% production line/function/region coverage; retain concise execution evidence.
+- [x] 2.2 Review plugin allowlisting, dependency/version checks, independent identity assertions, core-profile isolation and cleanup; fix findings, rerun affected checks, record review, then sync/archive.
