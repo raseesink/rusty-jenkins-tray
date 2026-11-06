@@ -445,6 +445,18 @@ fn instance_admission_precedes_settings_and_keeps_ownership_across_launch() {
 #[test]
 fn ownership_failures_are_explicit_and_smoke_ignores_real_instance_ownership() {
     assert_eq!(
+        run_with_directory(
+            LaunchOptions {
+                require_bundle: true,
+                background: true,
+                ..Default::default()
+            },
+            None,
+            &mut |_, _| panic!("invalid bundle reached services")
+        ),
+        Err(DesktopError::Bundle)
+    );
+    assert_eq!(
         run_with_directory(LaunchOptions::default(), None, &mut |_, _| panic!(
             "missing OS settings location reached services"
         )),

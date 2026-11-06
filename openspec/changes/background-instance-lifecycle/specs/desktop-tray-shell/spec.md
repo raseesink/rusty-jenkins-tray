@@ -10,3 +10,7 @@ The executable SHALL accept --background to create its normal monitoring session
 #### Scenario: Background native smoke
 - **WHEN** fixture smoke runs with --background
 - **THEN** it verifies initial hidden state and later visible captures and shutdown without accessing user configuration, credentials or instance locks
+
+#### Scenario: Required bundle identity is unavailable
+- **WHEN** a background launch requires a bundle identity that the executable does not have
+- **THEN** startup SHALL reject it before acquiring settings ownership or returning a successful duplicate exit

@@ -38,6 +38,13 @@ impl InstanceGuard {
             .file_name()
             .ok_or(InstanceError)?
             .to_os_string();
+        if name
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(".instance.lock")
+        {
+            return Err(InstanceError);
+        }
         name.push(".instance.lock");
         let artifact = configuration.with_file_name(name);
         match fs::symlink_metadata(&artifact) {

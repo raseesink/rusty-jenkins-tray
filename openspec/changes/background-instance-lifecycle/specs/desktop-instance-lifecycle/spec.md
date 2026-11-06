@@ -22,6 +22,10 @@ Ownership SHALL remain held through the native event loop and service teardown, 
 - **WHEN** the owning process terminates without application cleanup
 - **THEN** a later launch can acquire the same target without removing a marker or trusting a stored PID
 
+#### Scenario: Another settings target names an ownership artifact
+- **WHEN** a configuration target resolves to a filename ending in .instance.lock, ignoring ASCII case
+- **THEN** startup SHALL reject that reserved target before creating another ownership artifact or permitting a settings writer to replace the live lock inode
+
 ### Requirement: Distinguish duplicate background and interactive launches
 A duplicate background launch SHALL exit successfully without accessing services or modifying settings. A duplicate interactive launch SHALL fail with an already-running message directing the user to the existing tray. Neither duplicate mode SHALL shut down, retarget or otherwise change the owning session. Smoke mode SHALL use fixture-only services and SHALL NOT acquire or mutate real instance ownership artifacts.
 

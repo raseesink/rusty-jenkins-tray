@@ -225,3 +225,56 @@ fn roots_and_unwritable_artifacts_fail_without_configuration_changes() {
         assert!(matches!(InstanceGuard::acquire(&alias), Err(InstanceError)));
     }
 }
+
+#[test]
+fn ownership_artifacts_cannot_be_configuration_targets_of_another_session() {
+    use rusty_jenkins_tray::config::ConfigStore;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let artifact = path.with_file_name("settings.json.instance.lock");
+    // A settings writer targeting this path would replace the inode locked by the first session.
+    let mut store = ConfigStore::open(&artifact).unwrap();
+    store
+        .update(|configuration| configuration.set_refresh_interval_seconds(20))
+        .unwrap();
+    let _owner = InstanceGuard::acquire(&path).unwrap().unwrap();
+    assert!(
+        matches!(InstanceGuard::acquire(&artifact), Err(InstanceError)),
+        "ownership artifacts must not admit a second configuration writer"
+    );
+    assert!(InstanceGuard::acquire(&path).unwrap().is_none());
+    assert!(matches!(
+        InstanceGuard::acquire(&directory.path().join("another.INSTANCE.LOCK")),
+        Err(InstanceError)
+    ));
+    #[cfg(unix)]
+    {
+        let alias = directory.path().join("alias.json");
+        std::os::unix::fs::symlink(&artifact, &alias).unwrap();
+        assert!(matches!(InstanceGuard::acquire(&alias), Err(InstanceError)));
+    }
+}
+
+#[test]
+fn bundle_requirement_is_checked_before_duplicate_exit_or_ownership_creation() {
+    for occupied in [true, false] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let _owner = occupied.then(|| InstanceGuard::acquire(&path).unwrap().unwrap());
+        let output = Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+            .args(["--background", "--require-bundle", "--config"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            !output.status.success(),
+            "an unbundled duplicate must still fail its bundle requirement"
+        );
+        assert!(String::from_utf8(output.stderr).unwrap().contains("bundle"));
+        assert_eq!(
+            path.with_file_name("settings.json.instance.lock").exists(),
+            occupied
+        );
+        assert!(!path.exists());
+    }
+}

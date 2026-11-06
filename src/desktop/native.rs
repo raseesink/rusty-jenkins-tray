@@ -452,6 +452,9 @@ fn run_with_directory(
     directory: Option<PathBuf>,
     launch: &mut dyn FnMut(eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
 ) -> Result<(), DesktopError> {
+    if options.require_bundle {
+        verify_bundle(crate::bundle::application_identifier().as_deref())?;
+    }
     let _instance = if options.smoke {
         None
     } else {

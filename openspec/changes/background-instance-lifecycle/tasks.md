@@ -10,4 +10,4 @@
 
 ## 3. Review and completion
 
-- [ ] 3.1 Review locking identity/lifetime, duplicate admission and hidden-window behavior, reproduce/fix findings with regressions, record evidence, then sync and archive only after all gates pass.
+- [x] 3.1 Review locking identity/lifetime, duplicate admission and hidden-window behavior, reproduce/fix findings with regressions, record evidence, then sync and archive only after all gates pass.
