@@ -12,4 +12,4 @@
 
 - [x] 3.1 Run formatting, strict all-feature Clippy and the full native coverage gate with 100% lines/functions/regions; capture and inspect a native About preview without real user settings.
 - [x] 3.2 Review privacy, boundedness and lifecycle behavior; fix findings with regression tests, record evidence and repeat affected checks.
-- [ ] 3.3 Sync and strictly validate the completed specification, archive the change, and update the roadmap with the next cycle and outstanding platform limits.
+- [x] 3.3 Sync and strictly validate the completed specification, archive the change, and update the roadmap with the next cycle and outstanding platform limits.
