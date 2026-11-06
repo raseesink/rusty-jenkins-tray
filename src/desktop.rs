@@ -1026,10 +1026,10 @@ impl Desktop {
         for key in queue_requests {
             let _ = self.begin_cancel_queue(&key);
         }
-        let mut refresh = shortcuts.refresh;
+        let mut refresh_clicked = false;
         for action in actions {
             if action == Action::Refresh {
-                refresh = true;
+                refresh_clicked = true;
             } else {
                 self.action(action, &ctx);
             }
@@ -1044,10 +1044,16 @@ impl Desktop {
             self.abort_confirmation = None;
             self.queue_confirmation = None;
         }
-        if self.keyboard_allowed(&ctx) {
-            if refresh {
-                self.action(Action::Refresh, &ctx);
-            }
+        let shortcut_allowed = self.keyboard_allowed(&ctx);
+        if (refresh_clicked || (shortcuts.refresh && shortcut_allowed))
+            && self.visible
+            && !self.settings_open
+            && !self.about_open
+            && !self.quitting
+        {
+            self.action(Action::Refresh, &ctx);
+        }
+        if shortcut_allowed {
             let search_id = egui::Id::unique(keyboard::SEARCH_ID);
             if shortcuts.find {
                 ctx.memory_mut(|memory| memory.request_focus(search_id));

@@ -6,5 +6,5 @@
 
 ## 2. Validation and review
 
-- [ ] 2.1 Document shortcuts, run formatting and strict Clippy, full tests, 100% production lines/functions/regions and native smoke; retain and inspect native light/dark fixture captures.
-- [ ] 2.2 Review input consumption, modifier semantics, navigation precedence and lifecycle interactions; fix findings, rerun affected checks and record the review before spec sync/archive.
+- [x] 2.1 Document shortcuts, run formatting and strict Clippy, full tests, 100% production lines/functions/regions and native smoke; retain and inspect native light/dark fixture captures.
+- [x] 2.2 Review input consumption, modifier semantics, navigation precedence and lifecycle interactions; fix findings, rerun affected checks and record the review before spec sync/archive.

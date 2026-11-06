@@ -4691,39 +4691,43 @@ fn saved_acknowledgement_can_be_cleared_while_stale_and_errors_are_visible() {
 
 #[test]
 fn temporary_build_acknowledgement_can_clear_without_saving_and_failed_project_save_preserves_it() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("settings.json");
-    let (desktop, monitor, _) = removal_desktop(&path);
-    let key = desktop
-        .report
-        .as_ref()
-        .unwrap()
-        .jobs
-        .keys()
-        .next()
-        .unwrap()
-        .clone();
-    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
-    h.state_mut().alerts = Some(rusty_jenkins_tray::alerts::AlertService::spawn(Box::new(
-        FakeAlerts(std::sync::Arc::new(std::sync::Mutex::new(
-            AlertState::default(),
-        ))),
-    )));
-    h.get_by_label("Acknowledge build").click();
-    h.run();
-    let bytes = std::fs::read(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir(&path).unwrap();
-    assert!(h.state_mut().acknowledge_project(&key, true).is_err());
-    assert_eq!(h.state().status().result, BuildResult::Successful);
-    h.run();
-    h.get_by_label("Clear acknowledgement").click();
-    h.run();
-    assert_eq!(h.state().status().result, BuildResult::Failed);
-    assert_eq!(monitor.borrow().refreshes, 0);
-    assert!(path.is_dir());
-    std::fs::remove_dir(&path).unwrap();
-    std::fs::write(&path, bytes).unwrap();
+    for alerts_available in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let (desktop, monitor, _) = removal_desktop(&path);
+        let key = desktop
+            .report
+            .as_ref()
+            .unwrap()
+            .jobs
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        if alerts_available {
+            h.state_mut().alerts = Some(rusty_jenkins_tray::alerts::AlertService::spawn(Box::new(
+                FakeAlerts(std::sync::Arc::new(std::sync::Mutex::new(
+                    AlertState::default(),
+                ))),
+            )));
+        }
+        h.get_by_label("Acknowledge build").click();
+        h.run();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(h.state_mut().acknowledge_project(&key, true).is_err());
+        assert_eq!(h.state().status().result, BuildResult::Successful);
+        h.run();
+        h.get_by_label("Clear acknowledgement").click();
+        h.run();
+        assert_eq!(h.state().status().result, BuildResult::Failed);
+        assert_eq!(monitor.borrow().refreshes, 0);
+        assert!(path.is_dir());
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
 }
 
 #[test]

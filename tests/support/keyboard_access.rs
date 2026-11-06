@@ -182,8 +182,16 @@ fn existing_and_new_job_dialogs_prevent_monitor_shortcuts() {
             h.state_mut().tick(&egui::Context::default(), 0);
             h.run();
             if dialog == "options" {
-                // Render the real editor even without a credential backend.
-                h.state_mut().builds.as_mut().unwrap().options.open = true;
+                let vault = rusty_jenkins_tray::credentials::CredentialVault::with_store(
+                    keyring_core::mock::Store::new().unwrap(),
+                );
+                h.state_mut().builds.as_mut().unwrap().options.attach(
+                    rusty_jenkins_tray::desktop::authentication::CommandWorker::spawn(Box::new(
+                        vault,
+                    )),
+                );
+                h.run();
+                h.get_by_label("Build options").click_accesskit();
             } else if new {
                 h.get_by_label(if dialog == "abort" {
                     "Abort build"
@@ -221,4 +229,65 @@ fn existing_and_new_job_dialogs_prevent_monitor_shortcuts() {
             let _ = release.send(());
         }
     }
+}
+
+#[test]
+fn refresh_button_remains_operable_while_job_dialog_owns_shortcuts() {
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    h.state_mut().builds.as_mut().unwrap().options.open = true;
+    h.run();
+    h.get_by_label("Refresh").click_accesskit();
+    h.input_mut()
+        .events
+        .push(event(egui::Key::F5, egui::Modifiers::NONE, true, false));
+    h.run();
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert!(h.query_by_label("Close build options").is_some());
+    assert!(started.try_recv().is_err());
+    let _ = release.send(());
+}
+
+#[test]
+fn modified_find_escape_and_mixed_primary_modifiers_do_not_change_search() {
+    let (mut h, monitor) = harness();
+    h.state_mut().search = "API".into();
+    h.run();
+    for modifiers in [
+        egui::Modifiers::NONE,
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+        egui::Modifiers {
+            ctrl: true,
+            mac_cmd: true,
+            command: true,
+            ..Default::default()
+        },
+    ] {
+        h.input_mut()
+            .events
+            .push(event(egui::Key::F, modifiers, true, false));
+        h.run();
+        assert!(!h.get_by_label("Search jobs").is_focused());
+    }
+    h.key_press_modifiers(primary_modifiers()[0], egui::Key::F);
+    h.run();
+    for modifiers in [
+        egui::Modifiers::CTRL,
+        egui::Modifiers::SHIFT,
+        egui::Modifiers::ALT,
+    ] {
+        h.input_mut()
+            .events
+            .push(event(egui::Key::Escape, modifiers, true, false));
+        h.run();
+        assert_eq!(h.state().search, "API");
+    }
+    h.input_mut().events.extend([
+        event(egui::Key::Escape, egui::Modifiers::NONE, true, false),
+        event(egui::Key::F, primary_modifiers()[0], true, false),
+    ]);
+    h.run();
+    assert_eq!(h.state().search, "API");
+    assert!(h.get_by_label("Search jobs").is_focused());
+    assert_eq!(monitor.borrow().refreshes, 0);
 }
