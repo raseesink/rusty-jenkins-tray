@@ -7,5 +7,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Run formatting, strict Clippy, default/full tests, real Jenkins acceptance, native smoke and 100% production line/function/region coverage; retain logs and a concise reviewable report.
-- [ ] 2.2 Review ownership, process-tree cleanup, secret redaction and real-outcome assertions; fix findings, repeat affected checks, record the review, then sync/archive.
+- [x] 2.1 Run formatting, strict Clippy, default/full tests, real Jenkins acceptance, native smoke and 100% production line/function/region coverage; retain logs and a concise reviewable report.
+- [x] 2.2 Review ownership, process-tree cleanup, secret redaction and real-outcome assertions; fix findings, repeat affected checks, record the review, then sync/archive.

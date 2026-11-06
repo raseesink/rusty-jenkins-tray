@@ -65,8 +65,9 @@ or pull-request events. Workflow configuration is not evidence of execution.
 Requests have finite timeouts; readiness is limited to 120 seconds and each
 observation stage to 45 seconds. Build writes are not retried by the harness.
 The owned Unix process group or Windows process tree is terminated and the Java
-child reaped on unwind; temporary state is removed. The final test intentionally
+child reaped on unwind; temporary state is removed. The final test deliberately starts another long-running build, then intentionally
 unwinds its controller owner and asserts that the home and listener are gone.
+On Unix it also verifies the active shell child and owned process group disappear.
 The fixed intentional panic diagnostic is expected, caught test behavior.
 
 Only fixed pass stages are retained in the report. Raw controller logs, generated

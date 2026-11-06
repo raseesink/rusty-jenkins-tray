@@ -29,7 +29,7 @@ boolean windows = hudson.Functions.isWindows()
     job.setDisplayName(kind + ' ' + nonce)
     String command
     if (kind == 'running') {
-        command = windows ? '@echo fixture-running\r\nping -n 121 127.0.0.1 >NUL\r\n' : 'echo fixture-running\nsleep 120\n'
+        command = windows ? '@echo fixture-running\r\nping -n 121 127.0.0.1 >NUL\r\n' : 'echo $$ > rjt-owned-shell.pid\necho fixture-running\nsleep 120\n'
     } else {
         command = windows ? '@echo fixture\r\nexit /b ' + (kind == 'failure' ? '1' : '0') + '\r\n' : 'echo fixture\nexit ' + (kind == 'failure' ? '1' : '0') + '\n'
     }

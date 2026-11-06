@@ -40,4 +40,6 @@ export PATH="$CARGO_HOME/bin:$PATH"
 
 Coverage has no project-source exclusions. Line, region, and function coverage are enforced; this is not a branch-coverage claim. CI runs the same checks on macOS and Windows; configured jobs are not evidence of successful remote execution.
 
+For explicit real-controller verification, see [disposable Jenkins acceptance](docs/live-jenkins.md). It requires a verified local Java/WAR runtime and creates only an owned loopback controller; ordinary tests never launch Jenkins.
+
 Each feature follows OpenSpec explore → propose → proposal commit → apply with failing tests first → implementation commit → review/fixes → review commit → sync/archive → archive commit.

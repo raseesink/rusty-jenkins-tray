@@ -503,6 +503,43 @@ pub fn acceptance(runtime: Runtime) {
     );
     println!("PASS anonymous observed-ID queue cancellation and subsequent absence");
 
+    // Review probe: failure must clean an actively running build process, not
+    // only an idle Java controller after all builds finished.
+    #[cfg(unix)]
+    let shell_pid_file = server
+        .home
+        .path()
+        .join("workspace/rjt-running/rjt-owned-shell.pid");
+    #[cfg(unix)]
+    let _ = fs::remove_file(&shell_pid_file);
+    authenticated
+        .trigger_build(&server.job("running"))
+        .expect("active cleanup fixture submission");
+    observe("active build before cleanup", || {
+        authenticated
+            .snapshot(&server.job("running"))
+            .unwrap()
+            .last_build
+            .filter(|build| build.number > running.number && build.building == Some(true))
+    });
+    #[cfg(unix)]
+    let shell_pid: u32 = observe("owned build child PID", || {
+        fs::read_to_string(&shell_pid_file)
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+    });
+    #[cfg(unix)]
+    assert!(
+        process_exists(shell_pid),
+        "owned build child must be live before cleanup"
+    );
+    #[cfg(unix)]
+    let group_pid = server.child.id();
+    #[cfg(unix)]
+    assert!(
+        process_group_exists(group_pid),
+        "owned process group must exist before cleanup"
+    );
     let addr = server.addr;
     let home = server.home.path().to_owned();
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -515,5 +552,33 @@ pub fn acceptance(runtime: Runtime) {
         TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err(),
         "owned listener must be closed after unwind"
     );
-    println!("PASS assertion-unwind process/home/listener cleanup");
+    #[cfg(unix)]
+    observe("owned build child removal", || {
+        (!process_exists(shell_pid)).then_some(())
+    });
+    #[cfg(unix)]
+    observe("owned process group removal", || {
+        (!process_group_exists(group_pid)).then_some(())
+    });
+    println!("PASS active-build assertion-unwind process/home/listener cleanup");
+}
+
+#[cfg(unix)]
+fn process_exists(pid: u32) -> bool {
+    Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(unix)]
+fn process_group_exists(pid: u32) -> bool {
+    Command::new("/bin/kill")
+        .args(["-0", "--", &format!("-{pid}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
