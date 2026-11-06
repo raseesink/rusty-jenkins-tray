@@ -161,3 +161,12 @@ their alias with the existing stale indicator; a newer snapshot without one fall
 back to raw. Legacy JSON import can apply the flag through its explicit preference
 replacement choice; stored legacy project display-name text is ignored in favor
 of live snapshot metadata.
+
+## Monitor keyboard shortcuts
+
+On the visible monitor, press **F5** or **Command+R** (macOS) / **Ctrl+R**
+(Windows) to refresh. **Command+F** / **Ctrl+F** focuses Search jobs without
+changing its query. **Escape** clears a focused search and releases focus.
+Hover Refresh or Search jobs for shortcut hints. Held keys do not repeat these
+commands. Settings, About, job dialogs, hidden/unfocused windows and shutdown
+retain keyboard ownership; same-frame navigation takes precedence.

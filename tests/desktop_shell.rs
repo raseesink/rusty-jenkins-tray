@@ -21,6 +21,9 @@ mod project_display_names_desktop;
 #[path = "support/settings_restart.rs"]
 mod settings_restart;
 
+#[path = "support/keyboard_access.rs"]
+mod keyboard_access;
+
 type VerifyRefresh = Box<dyn Fn(&Configuration)>;
 
 #[derive(Default)]

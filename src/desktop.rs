@@ -18,6 +18,7 @@ pub mod build_options;
 pub mod builds;
 pub mod details;
 pub mod instance;
+mod keyboard;
 pub mod login_controls;
 mod names;
 mod native;
@@ -657,6 +658,11 @@ impl Desktop {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         presentation::apply(ui, self.dark);
+        let shortcuts = if self.keyboard_allowed(&ctx) {
+            keyboard::collect(&ctx)
+        } else {
+            keyboard::Intent::default()
+        };
         if self.about_open {
             self.show_about(ui);
             return;
@@ -759,7 +765,7 @@ impl Desktop {
                         ("Quit", Action::Quit),
                     ] {
                         let response = if action == Action::Refresh {
-                            presentation::refresh(ui)
+                            presentation::refresh(ui).on_hover_text(format!("Refresh (F5 or {})", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::R))))
                         } else {
                             ui.button(label)
                         };
@@ -778,10 +784,12 @@ impl Desktop {
                     let label = ui.label("Search jobs");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.search)
+                            .id(egui::Id::unique(keyboard::SEARCH_ID))
                             .hint_text("Project or folder name")
                             .desired_width(320.0),
                     )
-                    .labelled_by(label.id);
+                    .labelled_by(label.id)
+                    .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
                 });
                 let query = self.search.to_lowercase();
                 let mut count = 0;
@@ -1018,8 +1026,13 @@ impl Desktop {
         for key in queue_requests {
             let _ = self.begin_cancel_queue(&key);
         }
+        let mut refresh = shortcuts.refresh;
         for action in actions {
-            self.action(action, &ctx);
+            if action == Action::Refresh {
+                refresh = true;
+            } else {
+                self.action(action, &ctx);
+            }
         }
         if update_requested && !self.settings_open && self.visible && !self.quitting {
             self.updates.request();
@@ -1030,6 +1043,18 @@ impl Desktop {
         if self.settings_open || !self.visible || self.quitting {
             self.abort_confirmation = None;
             self.queue_confirmation = None;
+        }
+        if self.keyboard_allowed(&ctx) {
+            if refresh {
+                self.action(Action::Refresh, &ctx);
+            }
+            let search_id = egui::Id::unique(keyboard::SEARCH_ID);
+            if shortcuts.find {
+                ctx.memory_mut(|memory| memory.request_focus(search_id));
+            } else if shortcuts.clear {
+                self.search.clear();
+                ctx.memory_mut(|memory| memory.surrender_focus(search_id));
+            }
         }
         self.show_abort_confirmation(&ctx);
         self.show_queue_confirmation(&ctx);
