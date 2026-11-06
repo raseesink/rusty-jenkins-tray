@@ -76,6 +76,13 @@ struct Backend {
     panic: bool,
 }
 impl BuildSource for Backend {
+    fn cancel_queue(
+        &self,
+        key: &JobKey,
+        id: u64,
+    ) -> Result<(), rusty_jenkins_tray::desktop::builds::BuildError> {
+        self.abort(key, id)
+    }
     fn trigger(&self, _: &JobKey) -> Result<(), BuildError> {
         Err(BuildError::InvalidJob)
     }

@@ -11,7 +11,7 @@ Resource URLs must stay on the configured HTTP(S) origin and under its context d
 
 The JSON API uses explicit tree filters. Missing builds stay absent; missing optional build metadata is represented by `Option`, rather than fabricated values. Unknown fields and job classes are retained/tolerated for plugin compatibility.
 
-Queue snapshots request `queueItem[id,stuck]`. The optional `id` retains exact unsigned 64-bit integers, including zero; missing/null IDs remain absent and incompatible values produce `InvalidPayload`. Identity does not change health, running state or history. An ID is an observation that can become stale, not evidence of cancellation eligibility or success. The client cancellation boundary is implemented below; desktop confirmation and action-worker integration remain pending.
+Queue snapshots request `queueItem[id,stuck]`. The optional `id` retains exact unsigned 64-bit integers, including zero; missing/null IDs remain absent and incompatible values produce `InvalidPayload`. Identity does not change health, running state or history. An ID is an observation that can become stale, not evidence of cancellation eligibility or success. The client cancellation boundary is implemented below; [desktop confirmation](desktop.md#cancel-an-observed-queued-build) checks current eligibility and uses the shared action worker.
 
 Errors are closed variants: InvalidUrl, InvalidTimeout, Http(status), Transport, InvalidPayload, BodyTooLarge. Transport covers initialization, connection, TLS, truncated response, and timeout failures. Errors contain no URLs, credentials, or server response text. Responses are limited to four MiB; redirects are reported as HTTP failures so tokens cannot follow them to another server.
 
@@ -33,7 +33,7 @@ Each HTTP operation has the existing positive timeout (10 seconds in the desktop
 
 The same controller API-token or anonymous crumb/session rules, bounded preparation, timeout, TLS verification and no-retry policy apply. Only HTTP 204 acknowledges cancellation, matching [Jenkins Queue.doCancelItem](https://github.com/jenkinsci/jenkins/blob/master/core/src/main/java/hudson/model/Queue.java). A 404 remains `Http(404)`: the item may have left the queue or be unreadable, so it does not prove cancellation. Other statuses, including 200/202 and redirects, remain HTTP failures; redirects are never followed. POST timeout/response loss remains `Uncertain` without replay. No fallback can stop a build or cancel a replacement item, and no monitored state is rewritten by the client.
 
-This API is exercised with loopback fixtures. Live Jenkins cancellation, desktop confirmation/shared action admission and Windows runtime verification remain outstanding.
+This API and the desktop source adapter are exercised with loopback fixtures. Desktop confirmation/shared action admission have widget and worker tests; live Jenkins cancellation and Windows runtime verification remain outstanding.
 
 ## Build investigation metadata
 

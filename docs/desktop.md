@@ -53,7 +53,7 @@ Buttons support keyboard activation. Navigation preserves controller context and
 
 Use **Run build** on a monitored job to submit its standard Jenkins build action. Submission resolves current controller credentials on a background thread. Only one submission can be in progress; the interface stays responsive and Quit waits for it to finish. Accepted requests show **Build queued.** and refresh monitoring; this does not imply the build started or succeeded. Results remain attached to the original job/controller even if selection changes.
 
-A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads. Parameter forms, per-project build tokens/cause and queue cancellation are not implemented yet.
+A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads. Parameter forms remain pending; project build options and queue cancellation are described below.
 
 ## Desktop alerts
 
@@ -92,3 +92,13 @@ The application sends one POST to the captured numbered build's `/stop` endpoint
 Run build and abort share one background action slot, and pending build-option saves also block admission. Closing/cancelling the prompt, hiding the app, Settings navigation, deselection or Quit discard an undispatched confirmation. Once dispatched, the target and operation number are retained through selection changes and responsive Quit. Cancel refresh affects monitoring only.
 
 Accepted requests show **Abort request accepted for build #N. Check Jenkins for completion.** and request fresh monitoring. The message does not claim final aborted state; interruption is asynchronous. HTTP 200/202/204 acknowledge the request; a 302/303 only acknowledges when its single Location header resolves exactly to the job or captured build directory, without following it. Other responses remain explicit redacted failures; a lost POST response is uncertain and never automatically retried. See [Jenkins abort behavior](https://www.jenkins.io/doc/book/using/aborting-a-build/) and the [actual fixture confirmation](screenshots/build-abort-confirmation.png). Live Jenkins and Windows runtime validation remain outstanding.
+
+## Cancel an observed queued build
+
+Use **Cancel queued build**, review the exact job/controller and queue ID, then activate **Confirm cancellation**. **Keep queued** or the prompt's close button dismisses it without a request. Queue cancellation requires a healthy monitor, a selected job in the latest accepted non-cancelled report, no read error and an explicit ID from 1 through 9223372036854775807. A job can have a running build and another queued item; cancellation only addresses that queue ID and never stops the running build. Stuck state, status color and acknowledgement do not determine eligibility.
+
+If the current observation changes or disappears, the prompt keeps the captured ID and disables Confirm. Cancel and choose the current item deliberately. Opening abort or queue cancellation replaces the other prompt. Hide, Settings navigation, deselection and Quit discard undispatched confirmation. Long identities scroll so controls remain reachable.
+
+Run, abort and queue cancellation share one background action slot; pending build-option writes also block admission. Dispatched cancellation retains its original controller/job/ID through later selection changes and responsive Quit. It uses controller credentials and anonymous crumb/session preparation, without loading project build options. No monitoring cancellation, refresh or settings change automatically repeats the POST.
+
+HTTP 204 shows **Cancellation request accepted for queue item #N. Check Jenkins for completion.** and requests a fresh monitoring revision. Raw queue/build observations remain unchanged until a new report. HTTP 404 explains that the captured item is no longer available or readable; it does not prove cancellation. Other failures and unknown outcomes advise checking Jenkins before retrying. See the [native fixture confirmation](screenshots/queue-cancellation-confirmation.png) and [client contract](jenkins-client.md#queue-cancellation). Live Jenkins effects and Windows runtime remain unverified.

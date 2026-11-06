@@ -18,6 +18,7 @@ pub enum BuildError {
     Stopped,
     InvalidJob,
     NotRunning,
+    NotQueued,
     Client(ClientError),
     Trigger(TriggerError),
     Worker,
@@ -29,6 +30,7 @@ impl std::fmt::Display for BuildError {
             Self::NotSelected | Self::InvalidJob=>"This job is no longer available for submission.",
             Self::Stopped=>"Build submission has stopped.",
             Self::NotRunning=>"The observed running build changed or is unavailable. Cancel and choose a current build.",
+            Self::NotQueued=>"The observed queue item changed or is unavailable. Cancel and choose a current item.",
             Self::Client(_)=>"Unable to authenticate or prepare the build request. Check Jenkins before trying again.",
             Self::Worker | Self::Trigger(TriggerError::Uncertain)=>"Build request outcome is unknown. Check Jenkins before trying again.",
             Self::Trigger(_)=>"Build request failed or was rejected. Check Jenkins before trying again.",
@@ -39,11 +41,78 @@ impl std::error::Error for BuildError {}
 pub trait BuildSource: Send + Sync {
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError>;
     fn abort(&self, key: &JobKey, number: u64) -> Result<(), BuildError>;
+    fn cancel_queue(&self, key: &JobKey, id: u64) -> Result<(), BuildError>;
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BuildOperation {
     Run,
     Abort(u64),
+    CancelQueue(u64),
+}
+impl BuildOperation {
+    pub(super) fn pending_message(self) -> String {
+        match self {
+            Self::Run => "Submitting build…".into(),
+            Self::Abort(number) => format!("Requesting abort for build #{number}…"),
+            Self::CancelQueue(id) => format!("Requesting cancellation for queue item #{id}…"),
+        }
+    }
+    pub(super) fn success_message(self) -> String {
+        match self {
+            Self::Run => "Build queued.".into(),
+            Self::Abort(number) => {
+                format!("Abort request accepted for build #{number}. Check Jenkins for completion.")
+            }
+            Self::CancelQueue(id) => format!(
+                "Cancellation request accepted for queue item #{id}. Check Jenkins for completion."
+            ),
+        }
+    }
+    pub(super) fn error_message(self, error: BuildError) -> String {
+        match self {
+            Self::Run => error.to_string(),
+            Self::Abort(number) => format!("Abort request for build #{number}: {error}"),
+            Self::CancelQueue(id) => {
+                if error == BuildError::Trigger(TriggerError::Http(404)) {
+                    format!(
+                        "Queue item #{id} is no longer available or readable. Check Jenkins before trying again."
+                    )
+                } else {
+                    format!("Cancellation request for queue item #{id}: {error}")
+                }
+            }
+        }
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QueueTarget {
+    key: JobKey,
+    id: u64,
+}
+impl QueueTarget {
+    pub fn observed(report: &crate::polling::PollReport, key: &JobKey) -> Option<Self> {
+        if report.cancelled {
+            return None;
+        }
+        let view = report.jobs.get(key)?;
+        if view.error.is_some() {
+            return None;
+        }
+        let id = view.snapshot.as_ref()?.queue_item.as_ref()?.id?;
+        if id == 0 || id > i64::MAX as u64 {
+            return None;
+        }
+        Some(Self {
+            key: key.clone(),
+            id,
+        })
+    }
+    pub fn key(&self) -> &JobKey {
+        &self.key
+    }
+    pub fn id(&self) -> u64 {
+        self.id
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AbortTarget {
@@ -84,6 +153,14 @@ impl JenkinsBuildSource {
     }
 }
 impl BuildSource for JenkinsBuildSource {
+    fn cancel_queue(&self, key: &JobKey, id: u64) -> Result<(), BuildError> {
+        super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
+        self.vault
+            .client(&key.controller, Duration::from_secs(10))
+            .map_err(BuildError::Client)?
+            .cancel_queue_item(id)
+            .map_err(BuildError::Trigger)
+    }
     fn abort(&self, key: &JobKey, number: u64) -> Result<(), BuildError> {
         let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
         self.vault
@@ -156,6 +233,17 @@ impl BuildActions {
             configuration,
         )
     }
+    pub fn request_cancel_queue(
+        &mut self,
+        target: QueueTarget,
+        configuration: &Configuration,
+    ) -> Result<(), BuildError> {
+        self.request_action(
+            target.key,
+            BuildOperation::CancelQueue(target.id),
+            configuration,
+        )
+    }
     fn request_action(
         &mut self,
         key: JobKey,
@@ -183,6 +271,7 @@ impl BuildActions {
             thread::spawn(move || match operation {
                 BuildOperation::Run => source.trigger(&target),
                 BuildOperation::Abort(number) => source.abort(&target, number),
+                BuildOperation::CancelQueue(id) => source.cancel_queue(&target, id),
             }),
         ));
         self.last = None;

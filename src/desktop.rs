@@ -18,6 +18,7 @@ pub mod details;
 mod native;
 pub mod navigation;
 pub mod projects;
+mod queue;
 pub mod settings;
 pub use native::{LaunchOptions, WorkerMonitor, run};
 
@@ -99,6 +100,7 @@ pub struct Desktop {
     tray_available: bool,
     last_frame: Option<(BuildStatus, u64)>,
     abort_confirmation: Option<builds::AbortTarget>,
+    queue_confirmation: Option<builds::QueueTarget>,
 }
 impl Desktop {
     pub fn new(
@@ -108,6 +110,7 @@ impl Desktop {
     ) -> Self {
         Self {
             abort_confirmation: None,
+            queue_confirmation: None,
             configuration,
             monitor,
             tray,
@@ -160,6 +163,7 @@ impl Desktop {
             Action::Hide => {
                 if self.tray_available {
                     self.abort_confirmation = None;
+                    self.queue_confirmation = None;
                     if let Some(builds) = &mut self.builds {
                         builds.options.close();
                     }
@@ -177,6 +181,7 @@ impl Desktop {
             Action::Cancel => self.monitor.cancel(),
             Action::Quit => {
                 self.abort_confirmation = None;
+                self.queue_confirmation = None;
                 self.quitting = true;
                 self.monitor.stop();
                 if let Some(alerts) = &mut self.alerts {
@@ -223,6 +228,7 @@ impl Desktop {
         if !builds.can_submit() {
             return Err(builds::BuildError::Busy);
         }
+        self.queue_confirmation = None;
         self.abort_confirmation = Some(
             self.abort_target(key)
                 .ok_or(builds::BuildError::NotRunning)?,
@@ -274,6 +280,7 @@ impl Desktop {
         }
         if cancel || !open {
             self.abort_confirmation = None;
+            self.queue_confirmation = None;
         }
     }
     pub fn tick(&mut self, ctx: &egui::Context, elapsed_ms: u64) {
@@ -441,6 +448,15 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        if self.queue_confirmation.as_ref().is_some_and(|target| {
+            !self
+                .configuration
+                .servers()
+                .get(&target.key().controller)
+                .is_some_and(|server| server.selected.contains_key(&target.key().relative_url))
+        }) {
+            self.queue_confirmation = None;
+        }
         if self.abort_confirmation.as_ref().is_some_and(|target| {
             !self
                 .configuration
@@ -449,6 +465,7 @@ impl Desktop {
                 .is_some_and(|s| s.selected.contains_key(&target.key().relative_url))
         }) {
             self.abort_confirmation = None;
+            self.queue_confirmation = None;
         }
         if let Some(builds) = &mut self.builds
             && builds.options.target().is_some_and(|key| {
@@ -517,6 +534,7 @@ impl Desktop {
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
         if self.settings_open {
             self.abort_confirmation = None;
+            self.queue_confirmation = None;
             if let Some(builds) = &mut self.builds {
                 builds.options.close();
             }
@@ -552,6 +570,7 @@ impl Desktop {
         let mut actions = Vec::new();
         let mut build_requests = Vec::new();
         let mut abort_requests = Vec::new();
+        let mut queue_requests = Vec::new();
         let mut options_requests = Vec::new();
         let mut stop_requests = Vec::new();
         egui::CentralPanel::default()
@@ -664,16 +683,19 @@ impl Desktop {
                                                 }
                                                 if ui.add_enabled(builds.can_submit() && !self.quitting && self.abort_target(key).is_some(), egui::Button::new("Abort build"))
                                                     .on_hover_text("Requires a current observed running build. You will confirm its exact build number.").clicked() { abort_requests.push(key.clone()); }
+                                                if ui.add_enabled(builds.can_submit() && !self.quitting && self.queue_target(key).is_some(), egui::Button::new("Cancel queued build"))
+                                                    .on_hover_text("Requires a current observed queue item. You will confirm its exact queue ID.").clicked() { queue_requests.push(key.clone()); }
                                                 });
                                                 if builds.pending_key() == Some(key) {
-                                                    match builds.pending_operation() { Some(builds::BuildOperation::Abort(number)) => { ui.label(format!("Requesting abort for build #{number}…")); }, _=>{ui.label("Submitting build…");} }
+                                                    ui.label(builds.pending_operation().unwrap_or(builds::BuildOperation::Run).pending_message());
                                                 }
                                                 if let Some((target, result)) = &builds.last
                                                     && target == key
                                                 {
+                                                    let operation = builds.last_operation.unwrap_or(builds::BuildOperation::Run);
                                                     match result {
-                                                        Ok(()) => { if let Some(builds::BuildOperation::Abort(number)) = builds.last_operation {ui.label(format!("Abort request accepted for build #{number}. Check Jenkins for completion."));}else{ui.label("Build queued.");} }
-                                                        Err(error) => { let text = if let Some(builds::BuildOperation::Abort(number)) = builds.last_operation { format!("Abort request for build #{number}: {error}") } else { error.to_string() };ui.colored_label(Color32::from_rgb(220, 60, 60), text); }
+                                                        Ok(()) => { ui.label(operation.success_message()); }
+                                                        Err(error) => { ui.colored_label(Color32::from_rgb(220, 60, 60), operation.error_message(*error)); }
                                                     }
                                                 }
                                             }
@@ -811,10 +833,18 @@ impl Desktop {
         for key in abort_requests {
             let _ = self.begin_abort(&key);
         }
-        self.show_abort_confirmation(&ctx);
+        for key in queue_requests {
+            let _ = self.begin_cancel_queue(&key);
+        }
         for action in actions {
             self.action(action, &ctx);
         }
+        if self.settings_open || !self.visible || self.quitting {
+            self.abort_confirmation = None;
+            self.queue_confirmation = None;
+        }
+        self.show_abort_confirmation(&ctx);
+        self.show_queue_confirmation(&ctx);
     }
 }
 fn status_color(result: BuildResult) -> Color32 {

@@ -1,5 +1,12 @@
 # Validation record
 
+## Desktop queue cancellation
+
+- TDD red: tests failed for missing queue target/worker/source and desktop confirmation APIs before production implementation.
+- Pure and worker tests verify positive signed-64-bit eligibility, independent running/stuck/result state, healthy report requirements, captured controller/job/ID, shared busy/stopped/selection guards, panic redaction and completion after selection changes/Quit. Loopback source tests verify controller-only credentials, vault failure before network and no project-options reads, exact controller cancellation path and typed HTTP failures.
+- Actual widget tests verify keyboard/mouse confirmation, changed/missing/error/cancelled/unsupported observations, monitor failure, mutual abort/queue prompt replacement, close/hide/Settings/deselection/Quit dismissal, long-identity scrolling, operation-specific pending/result/404 feedback, unchanged raw observations, success refresh and responsive shutdown. The real fixture-window capture is `docs/screenshots/queue-cancellation-confirmation.png`; its non-network preview used no user settings or vault and its temporary source was removed.
+- Clean full coverage gate: 281 passing executions, including three explicit macOS native smoke executions; 7241/7241 production regions, 520/520 functions and 4800/4800 lines (100% each), without source exclusions. Formatting, strict all-target/all-feature Clippy and strict change validation pass. Branch coverage is not measured. Live Jenkins and Windows runtime remain unverified.
+
 ## Queue cancellation client
 
 - TDD red: loopback tests failed to compile for the missing cancellation API and invalid-ID variant, before production changes.

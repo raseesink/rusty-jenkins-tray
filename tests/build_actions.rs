@@ -41,6 +41,13 @@ struct Gated {
     result: Result<(), BuildError>,
 }
 impl BuildSource for Gated {
+    fn cancel_queue(
+        &self,
+        key: &JobKey,
+        id: u64,
+    ) -> Result<(), rusty_jenkins_tray::desktop::builds::BuildError> {
+        self.abort(key, id)
+    }
     fn abort(&self, key: &JobKey, _: u64) -> Result<(), BuildError> {
         self.trigger(key)
     }
@@ -122,6 +129,13 @@ fn failure_shutdown_and_drop_finish_accepted_work() {
 }
 struct Panics;
 impl BuildSource for Panics {
+    fn cancel_queue(
+        &self,
+        key: &JobKey,
+        id: u64,
+    ) -> Result<(), rusty_jenkins_tray::desktop::builds::BuildError> {
+        self.abort(key, id)
+    }
     fn abort(&self, key: &JobKey, _: u64) -> Result<(), BuildError> {
         self.trigger(key)
     }

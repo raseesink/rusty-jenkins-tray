@@ -804,3 +804,79 @@ fn abort_rejects_ambiguous_multiple_location_headers_without_following_any_of_th
         }
     }
 }
+
+#[test]
+fn queue_source_uses_only_controller_credentials_and_stops_before_network_on_vault_failure() {
+    use keyring_core::api::CredentialStoreApi;
+    use rusty_jenkins_tray::{
+        credentials::{
+            BUILD_OPTIONS_SERVICE, BuildOptions, ClientError, CredentialError, CredentialVault,
+            Credentials, SERVICE, build_options_identity,
+        },
+        desktop::builds::{BuildError, BuildSource, JenkinsBuildSource},
+        polling::JobKey,
+    };
+    let s = Server::new(vec![
+        response(204, "", ""),
+        response(403, "", "secret-body"),
+    ]);
+    let store = keyring_core::mock::Store::new().unwrap();
+    let vault = CredentialVault::with_store(store.clone());
+    let key = JobKey {
+        controller: s.base.clone(),
+        relative_url: "job/team/job/branch%2Fmain/".into(),
+    };
+    vault
+        .save(&s.base, &Credentials::new("user", "api-token").unwrap())
+        .unwrap();
+    vault
+        .save_build_options(
+            &build_options_identity(&key.controller, &key.relative_url).unwrap(),
+            &BuildOptions::new("job-secret", "cause").unwrap(),
+        )
+        .unwrap();
+    let options = store
+        .search(&std::collections::HashMap::from([(
+            "service",
+            BUILD_OPTIONS_SERVICE,
+        )]))
+        .unwrap()
+        .pop()
+        .unwrap();
+    options.set_secret(b"corrupt build-only options").unwrap();
+    let credential = store
+        .search(&std::collections::HashMap::from([("service", SERVICE)]))
+        .unwrap()
+        .pop()
+        .unwrap();
+    credential
+        .as_any()
+        .downcast_ref::<keyring_core::mock::Cred>()
+        .unwrap()
+        .set_error(keyring_core::Error::PlatformFailure(Box::new(
+            std::io::Error::other("private-token"),
+        )));
+    let source = JenkinsBuildSource::new(vault);
+    assert_eq!(
+        source.cancel_queue(&key, 42),
+        Err(BuildError::Client(ClientError::Credentials(
+            CredentialError::Unavailable
+        )))
+    );
+    assert!(s.requests().is_empty());
+    source.cancel_queue(&key, 42).unwrap();
+    assert_eq!(s.requests().len(), 1);
+    assert!(!s.requests()[0].contains("job-secret") && !s.requests()[0].contains("cause="));
+    assert!(s.requests()[0].starts_with("POST /jenkins/queue/cancelItem?id=42 HTTP/1.1\r\n"));
+    assert_eq!(
+        source.cancel_queue(&key, 42),
+        Err(BuildError::Trigger(TriggerError::Http(403)))
+    );
+    assert_eq!(s.requests().len(), 2);
+    let mut invalid = key;
+    invalid.relative_url = "../outside/".into();
+    assert_eq!(
+        source.cancel_queue(&invalid, 42),
+        Err(BuildError::InvalidJob)
+    );
+}

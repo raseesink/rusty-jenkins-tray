@@ -1573,6 +1573,13 @@ struct GatedBuild {
     result: Result<(), rusty_jenkins_tray::desktop::builds::BuildError>,
 }
 impl rusty_jenkins_tray::desktop::builds::BuildSource for GatedBuild {
+    fn cancel_queue(
+        &self,
+        key: &JobKey,
+        id: u64,
+    ) -> Result<(), rusty_jenkins_tray::desktop::builds::BuildError> {
+        self.abort(key, id)
+    }
     fn abort(
         &self,
         key: &JobKey,
@@ -2560,6 +2567,10 @@ fn options_mutation_blocks_build_and_retarget_then_quit_waits_responsively() {
     let mut other = key.clone();
     other.relative_url = "job/other/".into();
     assert!(!editor.bind(other));
+    assert_eq!(
+        h.state_mut().begin_cancel_queue(&key),
+        Err(BuildError::Busy)
+    );
     assert_eq!(h.state_mut().request_build(key), Err(BuildError::Busy));
     assert!(build_started.try_recv().is_err());
     monitor.borrow_mut().finished = true;
@@ -3051,4 +3062,526 @@ fn failed_monitoring_cannot_confirm_an_abort_from_an_old_cached_running_snapshot
         "failed monitoring must not enable abort from a cached snapshot"
     );
     assert_eq!(confirmed, Err(BuildError::NotRunning));
+}
+
+fn queued_update(number: u64) -> WorkerUpdate {
+    let mut report = running_update(42);
+    report
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .queue_item = Some(rusty_jenkins_tray::jenkins::QueueItem {
+        id: Some(number),
+        stuck: false,
+    });
+    report
+}
+#[test]
+fn queue_and_abort_prompts_replace_each_other_and_queue_ids_are_validated_in_widgets() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, monitor, started, _) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    monitor.borrow_mut().updates = vec![queued_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.state_mut().begin_abort(&key).unwrap();
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.run();
+    assert!(h.query_by_label("Cancel queue item #42?").is_some());
+    assert!(h.query_by_label("Confirm abort").is_none());
+    assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
+    h.state_mut().begin_abort(&key).unwrap();
+    h.run();
+    assert!(h.query_by_label("Confirm cancellation").is_none());
+    assert!(h.query_by_label("Abort build #42?").is_some());
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    h.get_by_label("Cancel abort").click();
+    h.run();
+    for id in [0, i64::MAX as u64 + 1, u64::MAX] {
+        monitor.borrow_mut().updates = vec![queued_update(id)];
+        h.state_mut().tick(&egui::Context::default(), 125);
+        h.run();
+        assert!(
+            h.get_by_label("Cancel queued build")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert_eq!(
+            h.state_mut().begin_cancel_queue(&key),
+            Err(BuildError::NotQueued)
+        );
+    }
+    monitor.borrow_mut().updates = vec![queued_update(i64::MAX as u64)];
+    h.state_mut().tick(&egui::Context::default(), 250);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.run();
+    assert!(
+        h.query_by_label("Cancel queue item #9223372036854775807?")
+            .is_some()
+    );
+    h.get_by_label("Keep queued").click();
+    h.run();
+    assert!(started.try_recv().is_err());
+}
+#[test]
+fn queue_cancellation_confirmation_captures_number_and_revalidates_changed_or_stale_reports() {
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    monitor.borrow_mut().updates = vec![queued_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.run();
+    h.get_by_label("Cancel queued build").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert!(h.query_by_label("Cancel queue item #42?").is_some());
+    assert!(started.try_recv().is_err());
+    monitor.borrow_mut().updates = vec![queued_update(43)];
+    h.state_mut().tick(&egui::Context::default(), 125);
+    h.run();
+    assert!(
+        h.get_by_label("Confirm cancellation")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(h.query_by_label("Cancel queue item #42?").is_some());
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(rusty_jenkins_tray::desktop::builds::BuildError::NotQueued)
+    );
+    assert!(started.try_recv().is_err());
+    h.run();
+    h.get_by_label("Cancel queued build").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Cancel queue item #43?").is_some());
+    h.get_by_label("Keep queued").click();
+    h.run();
+    assert!(started.try_recv().is_err());
+    h.get_by_label("Cancel queued build").click_accesskit();
+    h.run();
+    h.get_by_label("Confirm cancellation").focus();
+    h.run();
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+    assert_eq!(
+        h.state().builds.as_ref().unwrap().pending_operation(),
+        Some(rusty_jenkins_tray::desktop::builds::BuildOperation::CancelQueue(43))
+    );
+    assert!(
+        h.query_by_label("Requesting cancellation for queue item #43…")
+            .is_some()
+    );
+    assert!(h.get_by_label("Run build").accesskit_node().is_disabled());
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 250);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(
+        h.query_by_label(
+            "Cancellation request accepted for queue item #43. Check Jenkins for completion."
+        )
+        .is_some()
+    );
+    assert!(h.query_by_label("Build queued.").is_none());
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert_eq!(
+        h.state()
+            .report
+            .as_ref()
+            .unwrap()
+            .jobs
+            .values()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .last_build
+            .as_ref()
+            .unwrap()
+            .building,
+        Some(true)
+    );
+}
+
+#[test]
+fn queue_cancellation_admission_and_dismissal_never_dispatch_unobserved_stale_or_hidden_work() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let (mut desktop, _, _) = setup(config());
+    assert_eq!(desktop.begin_cancel_queue(&key), Err(BuildError::Stopped));
+    assert_eq!(desktop.confirm_cancel_queue(), Err(BuildError::NotQueued));
+    let (mut h, monitor, started, _release) = build_harness(Ok(()));
+    assert_eq!(
+        h.state_mut().begin_cancel_queue(&key),
+        Err(BuildError::NotQueued)
+    );
+    h.run();
+    assert!(
+        h.get_by_label("Cancel queued build")
+            .accesskit_node()
+            .is_disabled()
+    );
+    for mode in 0..3 {
+        let mut report = queued_update(42);
+        match mode {
+            0 => report.report.cancelled = true,
+            1 => {
+                report.report.jobs.values_mut().next().unwrap().error =
+                    Some(rusty_jenkins_tray::polling::PollError::Read(
+                        rusty_jenkins_tray::jenkins::ReadError::Transport,
+                    ))
+            }
+            _ => {
+                report
+                    .report
+                    .jobs
+                    .values_mut()
+                    .next()
+                    .unwrap()
+                    .snapshot
+                    .as_mut()
+                    .unwrap()
+                    .queue_item = None
+            }
+        }
+        monitor.borrow_mut().updates = vec![report];
+        h.state_mut().tick(&egui::Context::default(), 125);
+        h.run();
+        assert!(
+            h.get_by_label("Cancel queued build")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert_eq!(
+            h.state_mut().begin_cancel_queue(&key),
+            Err(BuildError::NotQueued)
+        );
+    }
+    monitor.borrow_mut().updates = vec![queued_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 250);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.run();
+    h.get_by_label("Close window").click();
+    h.run();
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.state_mut()
+        .action(Action::Hide, &egui::Context::default());
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.state_mut().settings_open = true;
+    h.run();
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    h.state_mut().settings_open = false;
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.state_mut()
+        .configuration
+        .clear_selected(&key.controller)
+        .unwrap();
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    assert_eq!(
+        h.state_mut().begin_cancel_queue(&key),
+        Err(BuildError::Stopped)
+    );
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::Stopped)
+    );
+    assert!(started.try_recv().is_err());
+}
+
+#[test]
+fn dispatched_queue_cancellation_survives_report_changes_and_quit_without_queued_build_feedback() {
+    use rusty_jenkins_tray::{
+        desktop::builds::{BuildError, BuildOperation},
+        jenkins::TriggerError,
+    };
+    for (result, quitting) in [
+        (Ok(()), false),
+        (Ok(()), true),
+        (Err(BuildError::Trigger(TriggerError::Uncertain)), false),
+        (Err(BuildError::Trigger(TriggerError::Http(404))), false),
+    ] {
+        let (mut h, monitor, started, release) = build_harness(result);
+        let key = update(0).report.jobs.pop_first().unwrap().0;
+        monitor.borrow_mut().updates = vec![queued_update(42)];
+        h.state_mut().tick(&egui::Context::default(), 0);
+        h.state_mut().begin_cancel_queue(&key).unwrap();
+        h.state_mut().confirm_cancel_queue().unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            h.state_mut().begin_cancel_queue(&key),
+            Err(BuildError::Busy)
+        );
+        monitor.borrow_mut().updates = vec![queued_update(43)];
+        h.state_mut().tick(&egui::Context::default(), 125);
+        h.run();
+        assert!(
+            h.query_by_label("Requesting cancellation for queue item #42…")
+                .is_some()
+        );
+        if quitting {
+            monitor.borrow_mut().finished = true;
+            h.state_mut()
+                .action(Action::Quit, &egui::Context::default());
+            h.state_mut().tick(&egui::Context::default(), 250);
+            assert!(!h.state().closed);
+        }
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            h.state_mut().tick(&egui::Context::default(), 375);
+            std::thread::yield_now();
+        }
+        h.run();
+        assert_eq!(
+            h.state().builds.as_ref().unwrap().last_operation,
+            Some(BuildOperation::CancelQueue(42))
+        );
+        assert!(h.query_by_label("Build queued.").is_none());
+        if quitting {
+            assert!(h.state().closed);
+            assert_eq!(monitor.borrow().refreshes, 0);
+        } else if result.is_ok() {
+            assert!(
+                h.query_by_label(
+                    "Cancellation request accepted for queue item #42. Check Jenkins for completion."
+                )
+                .is_some()
+            );
+            assert_eq!(monitor.borrow().refreshes, 1);
+        } else if result == Err(BuildError::Trigger(TriggerError::Http(404))) {
+            assert!(h.query_by_label("Queue item #42 is no longer available or readable. Check Jenkins before trying again.").is_some());
+            assert_eq!(monitor.borrow().refreshes, 0);
+        } else {
+            assert!(
+                h.query_by_label_contains("Cancellation request for queue item #42:")
+                    .is_some()
+            );
+            assert_eq!(monitor.borrow().refreshes, 0);
+        }
+    }
+}
+
+#[test]
+fn queue_cancellation_confirmation_cancels_on_durable_removal_and_disables_while_another_action_runs()
+ {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    monitor.borrow_mut().updates = vec![queued_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.state_mut().request_build(key.clone()).unwrap();
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    h.run();
+    assert!(
+        h.get_by_label("Confirm cancellation")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        h.query_by_label("Build actions are unavailable or busy.")
+            .is_some()
+    );
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 125);
+        std::thread::yield_now();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    h.state_mut()
+        .stop_monitoring(&key, &egui::Context::default())
+        .unwrap();
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    h.run();
+    assert!(h.query_by_label("Confirm cancellation").is_none());
+}
+
+#[test]
+fn queue_cancellation_requires_a_report_and_keeps_long_confirmation_cancel_reachable() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, _, started, _) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    h.state_mut().report = None;
+    assert_eq!(
+        h.state_mut().begin_cancel_queue(&key),
+        Err(BuildError::NotQueued)
+    );
+    h.state_mut().report = Some(queued_update(42).report);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.state_mut().builds = None;
+    h.run();
+    assert!(
+        h.get_by_label("Confirm cancellation")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::Stopped)
+    );
+    assert!(started.try_recv().is_err());
+    let (mut h, _, started, _) = build_harness(Ok(()));
+    let mut c = Configuration::default();
+    let controller = c.add_server("https://ci.example/", "CI").unwrap();
+    let relative = format!("job/{}/", "long-identity-".repeat(150));
+    c.set_selected(
+        &controller,
+        &[DiscoveredJob {
+            path: vec!["Long job".into()],
+            job: JobEntry {
+                name: "Long job".into(),
+                url: format!("{controller}{relative}"),
+                class: None,
+                color: None,
+            },
+        }],
+        true,
+    )
+    .unwrap();
+    let key = JobKey {
+        controller,
+        relative_url: relative,
+    };
+    let mut report = queued_update(42).report;
+    let (_, view) = report.jobs.pop_first().unwrap();
+    report.jobs.insert(key.clone(), view);
+    h.state_mut().configuration = c;
+    h.state_mut().report = Some(report);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    h.set_size(egui::vec2(640., 420.));
+    h.run();
+    h.get_by_label("Keep queued").scroll_to_me();
+    h.run();
+    h.get_by_label("Keep queued").click();
+    h.run();
+    assert_eq!(
+        h.state_mut().confirm_cancel_queue(),
+        Err(BuildError::NotQueued)
+    );
+    assert!(started.try_recv().is_err());
+}
+
+#[test]
+fn same_frame_navigation_hide_or_quit_takes_precedence_over_queue_cancellation_confirmation() {
+    for action in ["Settings", "Hide to tray", "Quit"] {
+        let (mut h, monitor, _started, release) = build_harness(Ok(()));
+        let key = update(0).report.jobs.pop_first().unwrap().0;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+        store
+            .update(|c| {
+                *c = config();
+                Ok(())
+            })
+            .unwrap();
+        h.state_mut().settings =
+            Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+        monitor.borrow_mut().updates = vec![queued_update(42)];
+        h.state_mut().tick(&egui::Context::default(), 0);
+        h.state_mut().begin_cancel_queue(&key).unwrap();
+        h.run();
+        h.get_by_label(action).click_accesskit();
+        h.get_by_label("Confirm cancellation").click_accesskit();
+        h.run();
+        match action {
+            "Settings" => assert!(h.state().settings_open),
+            "Hide to tray" => assert!(!h.state().visible),
+            _ => assert!(!h.state().builds.as_ref().unwrap().can_submit()),
+        }
+        assert!(h.query_by_label("Confirm cancellation").is_none());
+        let dispatched = h.state().builds.as_ref().unwrap().pending_key().is_some();
+        let _ = release.send(());
+        assert!(
+            !dispatched,
+            "{action} must discard undispatched confirmation before a same-frame confirm can submit"
+        );
+    }
+}
+
+#[test]
+fn failed_monitoring_cannot_confirm_an_queue_cancellation_from_an_old_cached_running_snapshot() {
+    use rusty_jenkins_tray::desktop::builds::BuildError;
+    let (mut h, monitor, _started, release) = build_harness(Ok(()));
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    monitor.borrow_mut().updates = vec![queued_update(42)];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.state_mut().begin_cancel_queue(&key).unwrap();
+    monitor.borrow_mut().fail = true;
+    h.state_mut().tick(&egui::Context::default(), 125);
+    h.run();
+    let disabled = h
+        .get_by_label("Cancel queued build")
+        .accesskit_node()
+        .is_disabled();
+    let confirmed = h.state_mut().confirm_cancel_queue();
+    let _ = release.send(());
+    assert!(
+        disabled,
+        "failed monitoring must not enable queue_cancellation from a cached snapshot"
+    );
+    assert_eq!(confirmed, Err(BuildError::NotQueued));
 }
