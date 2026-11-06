@@ -5,6 +5,7 @@ pub mod bundle;
 pub mod config;
 pub mod credentials;
 pub mod desktop;
+pub mod diagnostics;
 pub mod jenkins;
 pub mod login;
 pub mod notifications;

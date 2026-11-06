@@ -3043,7 +3043,7 @@ fn abort_requires_a_report_and_keeps_long_confirmation_cancel_reachable() {
 
 #[test]
 fn same_frame_navigation_hide_or_quit_takes_precedence_over_abort_confirmation() {
-    for action in ["Settings", "Hide to tray", "Quit"] {
+    for action in ["Settings", "About", "Hide to tray", "Quit"] {
         let (mut h, monitor, _started, release) = build_harness(Ok(()));
         let key = update(0).report.jobs.pop_first().unwrap().0;
         let dir = tempfile::tempdir().unwrap();
@@ -3066,6 +3066,7 @@ fn same_frame_navigation_hide_or_quit_takes_precedence_over_abort_confirmation()
         h.run();
         match action {
             "Settings" => assert!(h.state().settings_open),
+            "About" => assert!(h.query_by_label("Copy support report").is_some()),
             "Hide to tray" => assert!(!h.state().visible),
             _ => assert!(!h.state().builds.as_ref().unwrap().can_submit()),
         }
@@ -3562,7 +3563,7 @@ fn queue_cancellation_requires_a_report_and_keeps_long_confirmation_dismissal_re
 
 #[test]
 fn same_frame_navigation_hide_or_quit_takes_precedence_over_queue_cancellation_confirmation() {
-    for action in ["Settings", "Hide to tray", "Quit"] {
+    for action in ["Settings", "About", "Hide to tray", "Quit"] {
         let (mut h, monitor, _started, release) = build_harness(Ok(()));
         let key = update(0).report.jobs.pop_first().unwrap().0;
         let dir = tempfile::tempdir().unwrap();
@@ -3585,6 +3586,7 @@ fn same_frame_navigation_hide_or_quit_takes_precedence_over_queue_cancellation_c
         h.run();
         match action {
             "Settings" => assert!(h.state().settings_open),
+            "About" => assert!(h.query_by_label("Copy support report").is_some()),
             "Hide to tray" => assert!(!h.state().visible),
             _ => assert!(!h.state().builds.as_ref().unwrap().can_submit()),
         }
@@ -3882,4 +3884,178 @@ fn unavailable_login_service_does_not_block_quit() {
     desktop.action(Action::Quit, &ctx);
     desktop.tick(&ctx, 0);
     assert!(desktop.closed);
+}
+
+#[test]
+fn support_history_filters_revisions_and_never_includes_private_job_data() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    desktop.action(Action::Refresh, &ctx);
+    monitor.borrow_mut().updates = vec![update(0)];
+    desktop.tick(&ctx, 0);
+    assert!(!desktop.support_report().contains("report:"));
+    let mut report = update(1);
+    report.report.cancelled = true;
+    report.report.jobs.values_mut().next().unwrap().error =
+        Some(rusty_jenkins_tray::polling::PollError::Cancelled);
+    monitor.borrow_mut().updates = vec![report];
+    tray.borrow_mut().fail = true;
+    desktop.tick(&ctx, 125);
+    desktop.action(Action::Cancel, &ctx);
+    monitor.borrow_mut().fail = true;
+    tray.borrow_mut().fail = true;
+    desktop.tick(&ctx, 250);
+    desktop.action(Action::Refresh, &ctx);
+    desktop.tick(&ctx, 375);
+    desktop.action(Action::Quit, &ctx);
+    desktop.action(Action::Quit, &ctx);
+    let support = desktop.support_report();
+    assert!(support.contains("Servers: 1\nSelected jobs: 1"));
+    assert!(support.contains("report: jobs=1 errors=1 cancelled=true"));
+    for fixed in [
+        "session started",
+        "refresh requested",
+        "cancel requested",
+        "worker failed",
+        "tray failed",
+        "quit requested",
+    ] {
+        assert_eq!(support.matches(fixed).count(), 1, "{fixed}: {support}");
+    }
+    for secret in [
+        "https://",
+        "ci.example",
+        "job/api",
+        "Production CI",
+        "Platform / API",
+        "API",
+    ] {
+        assert!(!support.contains(secret));
+    }
+}
+
+fn about_harness(desktop: Desktop) -> Harness<'static, (Desktop, Vec<String>)> {
+    Harness::builder()
+        .with_size(egui::vec2(640.0, 420.0))
+        .build_ui_state(
+            |ui, state: &mut (Desktop, Vec<String>)| {
+                state.0.show(ui);
+                ui.ctx().output_mut(|output| {
+                    for command in &output.commands {
+                        if let egui::OutputCommand::CopyText(text) = command {
+                            state.1.push(text.clone());
+                        }
+                    }
+                });
+            },
+            (desktop, Vec::new()),
+        )
+}
+
+#[test]
+fn about_metadata_explicit_copy_and_monitoring_continue_at_minimum_window_size() {
+    let (desktop, monitor, _) = setup(config());
+    let mut h = about_harness(desktop);
+    h.get_by_label("About").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Rusty Jenkins Tray").is_some());
+    assert!(
+        h.query_by_label(&format!("Version: {}", env!("CARGO_PKG_VERSION")))
+            .is_some()
+    );
+    assert!(h.query_by_label("License: MIT").is_some());
+    assert!(
+        h.query_by_label(&format!(
+            "Platform: {} / {}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ))
+        .is_some()
+    );
+    assert!(h.state().1.is_empty());
+    monitor.borrow_mut().updates = vec![update(0)];
+    h.state_mut().0.tick(&egui::Context::default(), 0);
+    h.run();
+    h.get_by_label("Copy support report").click_accesskit();
+    h.run();
+    assert_eq!(h.state().1, vec![h.state().0.support_report()]);
+    assert!(h.query_by_label("Copy requested.").is_some());
+    h.get_by_label("Back").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Search jobs").is_some());
+    assert!(h.state().0.report.is_some());
+    assert_eq!(monitor.borrow().stops, 0);
+    h.get_by_label("About").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Copy requested.").is_none());
+    h.state_mut()
+        .0
+        .action(Action::Hide, &egui::Context::default());
+    h.state_mut()
+        .0
+        .action(Action::Open, &egui::Context::default());
+    h.run();
+    assert!(h.query_by_label("Search jobs").is_some());
+    h.get_by_label("About").click_accesskit();
+    h.run();
+    h.state_mut()
+        .0
+        .action(Action::Quit, &egui::Context::default());
+    h.run();
+    assert!(h.query_by_label("Copy support report").is_none());
+}
+
+#[test]
+fn about_returns_to_settings_and_discards_sensitive_drafts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = rusty_jenkins_tray::config::ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            *c = config();
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, _, _) = setup(config());
+    desktop.settings = Some(
+        rusty_jenkins_tray::desktop::settings::ControllerSettings::open(
+            &directory.path().join("settings.json"),
+        )
+        .unwrap(),
+    );
+    desktop.settings_open = true;
+    desktop
+        .settings
+        .as_mut()
+        .unwrap()
+        .select("https://ci.example/");
+    desktop.settings.as_mut().unwrap().request_remove();
+    desktop
+        .settings
+        .as_mut()
+        .unwrap()
+        .authentication
+        .token
+        .push_str("private-token");
+    let mut h = about_harness(desktop);
+    h.get_by_label("About").click_accesskit();
+    h.run();
+    assert!(
+        h.state()
+            .0
+            .settings
+            .as_ref()
+            .unwrap()
+            .authentication
+            .token
+            .is_empty()
+    );
+    h.get_by_label("Back").click_accesskit();
+    h.run();
+    assert!(h.state().0.settings_open);
+    assert_eq!(
+        h.state_mut().0.settings.as_mut().unwrap().confirm_remove(),
+        Ok(false)
+    );
+    assert!(h.query_by_label("Back to monitor").is_some());
 }

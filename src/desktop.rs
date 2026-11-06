@@ -3,6 +3,7 @@
 use crate::{
     BuildResult, BuildStatus,
     config::{ConfigStore, Configuration},
+    diagnostics::{Event, Journal},
     notifications::{Notification, NotificationState},
     polling::{PollReport, WorkerError, WorkerUpdate},
     tray,
@@ -10,6 +11,7 @@ use crate::{
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{collections::VecDeque, path::Path, time::Duration};
 
+mod about;
 mod alert_controls;
 pub mod authentication;
 pub mod build_options;
@@ -108,6 +110,9 @@ pub struct Desktop {
     last_frame: Option<(BuildStatus, u64)>,
     abort_confirmation: Option<builds::AbortTarget>,
     queue_confirmation: Option<builds::QueueTarget>,
+    journal: Journal,
+    about_open: bool,
+    copy_requested: bool,
 }
 impl Desktop {
     pub fn new(
@@ -116,6 +121,9 @@ impl Desktop {
         tray: Box<dyn Tray>,
     ) -> Self {
         Self {
+            journal: Journal::default(),
+            about_open: false,
+            copy_requested: false,
             abort_confirmation: None,
             queue_confirmation: None,
             configuration,
@@ -155,6 +163,9 @@ impl Desktop {
         }
     }
     fn monitoring_failed(&mut self) {
+        if !self.worker_failed {
+            self.journal.record(Event::WorkerFailed);
+        }
         self.worker_failed = true;
         self.error = Some(DesktopError::Worker);
     }
@@ -170,27 +181,26 @@ impl Desktop {
             }
             Action::Hide => {
                 if self.tray_available {
-                    self.abort_confirmation = None;
-                    self.queue_confirmation = None;
-                    if let Some(builds) = &mut self.builds {
-                        builds.options.close();
-                    }
-                    if let Some(settings) = &mut self.settings {
-                        settings.authentication.clear_draft();
-                    }
-                    if let Some(login) = &mut self.login {
-                        login.dismiss();
-                    }
+                    self.dismiss_transient();
+                    self.about_open = false;
                     self.visible = false;
                     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                 }
             }
             Action::Refresh => match self.monitor.refresh(&self.configuration) {
-                Ok(id) => self.expected = id,
+                Ok(id) => {
+                    self.expected = id;
+                    self.journal.record(Event::RefreshRequested);
+                }
                 Err(_) => self.monitoring_failed(),
             },
-            Action::Cancel => self.monitor.cancel(),
+            Action::Cancel => {
+                self.journal.record(Event::CancelRequested);
+                self.monitor.cancel();
+            }
             Action::Quit => {
+                self.about_open = false;
+                self.journal.record(Event::QuitRequested);
                 self.abort_confirmation = None;
                 self.queue_confirmation = None;
                 self.quitting = true;
@@ -387,6 +397,16 @@ impl Desktop {
                 Ok(updates) => {
                     for update in updates {
                         if update.request_id == self.expected {
+                            self.journal.record(Event::Report {
+                                jobs: update.report.jobs.len(),
+                                errors: update
+                                    .report
+                                    .jobs
+                                    .values()
+                                    .filter(|job| job.error.is_some())
+                                    .count(),
+                                cancelled: update.report.cancelled,
+                            });
                             let events = self
                                 .policy
                                 .observe(&update.report, self.configuration.notifications());
@@ -427,6 +447,7 @@ impl Desktop {
         };
         if self.tray_available && self.last_frame != Some((status, frame)) {
             if self.tray.update(status, elapsed_ms).is_err() {
+                self.journal.record(Event::TrayFailed);
                 self.tray_available = false;
                 self.error = Some(DesktopError::Tray);
                 self.visible = true;
@@ -560,6 +581,10 @@ impl Desktop {
             egui::Theme::Light
         });
         ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+        if self.about_open {
+            self.show_about(ui);
+            return;
+        }
         if self.settings_open {
             self.abort_confirmation = None;
             self.queue_confirmation = None;
@@ -579,6 +604,7 @@ impl Desktop {
                             settings.authentication.clear_draft();
                         }
                     }
+                    self.about_button(ui);
                     self.show_monitoring_state(ui);
                     if let Some(settings) = &mut self.settings {
                         egui::ScrollArea::vertical()
@@ -629,6 +655,7 @@ impl Desktop {
                             .strong(),
                     );
                     ui.checkbox(&mut self.dark, "Dark theme");
+                    self.about_button(ui);
                     if ui
                         .add_enabled(self.settings.is_some(), egui::Button::new("Settings"))
                         .clicked()

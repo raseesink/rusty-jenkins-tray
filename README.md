@@ -8,6 +8,8 @@ A signed [macOS development app bundle and unsigned Windows x64 portable ZIP](do
 
 Settings includes explicit [launch-at-login controls](docs/startup.md) for the macOS app bundle and Windows executable. Registration is never enabled automatically.
 
+[About and session diagnostics](docs/diagnostics.md) identify the running build and let you explicitly copy a bounded report containing metadata, counts and fixed operational events. History stays in memory.
+
 ```sh
 cargo run --locked
 cargo run --locked -- --config /path/to/settings.json

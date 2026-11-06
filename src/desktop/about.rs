@@ -1,0 +1,66 @@
+use super::*;
+
+impl Desktop {
+    pub fn support_report(&self) -> String {
+        self.journal.report(
+            self.configuration.servers().len(),
+            self.configuration
+                .servers()
+                .values()
+                .map(|s| s.selected.len())
+                .sum(),
+        )
+    }
+
+    pub(super) fn dismiss_transient(&mut self) {
+        self.abort_confirmation = None;
+        self.queue_confirmation = None;
+        if let Some(builds) = &mut self.builds {
+            builds.options.close();
+        }
+        if let Some(settings) = &mut self.settings {
+            settings.cancel_remove();
+            settings.authentication.clear_draft();
+        }
+        if let Some(login) = &mut self.login {
+            login.dismiss();
+        }
+    }
+
+    pub(super) fn about_button(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .add_enabled(!self.quitting, egui::Button::new("About"))
+            .clicked()
+        {
+            self.dismiss_transient();
+            self.copy_requested = false;
+            self.about_open = true;
+        }
+    }
+
+    pub(super) fn show_about(&mut self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
+            .show(ui, |ui| {
+                if ui.button("Back").clicked() {
+                    self.about_open = false;
+                }
+                egui::ScrollArea::vertical().id_salt("about_page").show(ui, |ui| {
+                    for line in crate::diagnostics::metadata().lines() {
+                        ui.label(RichText::new(line).strong());
+                    }
+                    ui.separator();
+                    ui.heading("Session diagnostics");
+                    ui.label("The support report includes platform, version, aggregate counts and up to 64 recent refresh and worker/tray events.");
+                    ui.label("It excludes addresses, names, paths, credentials and server responses. History stays in memory and resets on exit; startup failures are not retained.");
+                    if ui.button("Copy support report").clicked() {
+                        ui.ctx().copy_text(self.support_report());
+                        self.copy_requested = true;
+                    }
+                    if self.copy_requested {
+                        ui.label("Copy requested.");
+                    }
+                });
+            });
+    }
+}
