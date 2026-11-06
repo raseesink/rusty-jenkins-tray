@@ -17,6 +17,8 @@ fn command_line_and_native_event_decoding() {
     }
     for (id, expected) in [
         ("open", Some(Action::Open)),
+        ("settings", Some(Action::Settings)),
+        ("about", Some(Action::About)),
         ("hide", Some(Action::Hide)),
         ("refresh", Some(Action::Refresh)),
         ("quit", Some(Action::Quit)),
@@ -563,4 +565,21 @@ fn admitted_startup_records_preparation_and_window_outcomes_without_private_text
         }),
         Ok(())
     );
+}
+
+#[test]
+fn tray_menu_has_recognizable_pages_and_settings_requires_storage() {
+    for available in [false, true] {
+        assert_eq!(
+            tray_menu(available),
+            [
+                ("open", "Open Jenkins", true),
+                ("settings", "Settings", available),
+                ("about", "About", true),
+                ("hide", "Hide window", true),
+                ("refresh", "Refresh", true),
+                ("quit", "Quit", true),
+            ]
+        );
+    }
 }

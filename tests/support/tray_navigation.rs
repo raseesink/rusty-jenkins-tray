@@ -1,0 +1,194 @@
+use super::*;
+
+#[test]
+fn tray_pages_reveal_existing_session_preserve_drafts_and_return_to_origin() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let (mut desktop, monitor, tray) = removal_desktop(&path);
+    desktop.search = "API".into();
+    desktop.settings.as_mut().unwrap().name = "Unsent server draft".into();
+    let bytes = std::fs::read(&path).unwrap();
+    let report = desktop.report.clone();
+    let ctx = egui::Context::default();
+    desktop.action(Action::Hide, &ctx);
+    tray.borrow_mut().actions.push(Action::Settings);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| desktop.tick(ui.ctx(), 0));
+    assert!(desktop.visible && desktop.settings_open);
+    let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(commands.contains(&egui::ViewportCommand::Visible(true)));
+    assert!(commands.contains(&egui::ViewportCommand::Focus));
+    output.textures_delta.clear();
+    let mut h = Harness::new_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    assert!(h.query_by_label("Save server").is_some());
+    h.state_mut().action(Action::About, &ctx);
+    h.run();
+    assert!(h.query_by_label("Session diagnostics").is_some());
+    h.get_by_label("Back").click();
+    h.run();
+    assert!(h.query_by_label("Save server").is_some());
+    h.state_mut().action(Action::About, &ctx);
+    h.run();
+    h.state_mut().action(Action::Settings, &ctx);
+    h.run();
+    assert!(h.query_by_label("Session diagnostics").is_none());
+    h.get_by_label("Back to monitor").click();
+    h.run();
+    h.state_mut().action(Action::About, &ctx);
+    h.run();
+    h.get_by_label("Back").click();
+    h.run();
+    assert!(h.query_by_label("Search jobs").is_some());
+    assert_eq!(
+        h.state().settings.as_ref().unwrap().name,
+        "Unsent server draft"
+    );
+    assert_eq!(h.state().search, "API");
+    assert_eq!(h.state().report, report);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn unavailable_settings_and_shutdown_do_not_open_an_unusable_page() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    desktop.action(Action::Hide, &ctx);
+    tray.borrow_mut().actions.push(Action::Settings);
+    desktop.tick(&ctx, 0);
+    assert!(desktop.visible && !desktop.settings_open);
+    let mut h = Harness::new_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    assert!(h.query_by_label("Search jobs").is_some());
+    h.state_mut().action(Action::Hide, &ctx);
+    h.state_mut().action(Action::About, &ctx);
+    h.run();
+    assert!(h.state().visible);
+    assert!(h.query_by_label("Session diagnostics").is_some());
+    h.state_mut().action(Action::Settings, &ctx);
+    h.run();
+    assert!(h.query_by_label("Session diagnostics").is_some());
+    h.state_mut().action(Action::Hide, &ctx);
+    h.state_mut().action(Action::Quit, &ctx);
+    h.state_mut().action(Action::Settings, &ctx);
+    h.state_mut().action(Action::About, &ctx);
+    h.run();
+    assert!(!h.state().visible);
+    assert!(!h.state().settings_open);
+    assert!(h.query_by_label("Session diagnostics").is_none());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(monitor.borrow().stops, 1);
+}
+
+fn attach_settings(h: &mut Harness<Desktop>, path: &Path) {
+    rusty_jenkins_tray::config::ConfigStore::open(path)
+        .unwrap()
+        .update(|c| {
+            *c = h.state().configuration.clone();
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(path).unwrap());
+}
+#[test]
+fn accepted_build_survives_navigation_while_sensitive_and_unsent_state_is_dismissed() {
+    for destination in [Action::Settings, Action::About] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let (mut h, monitor, started, release) = build_harness(Ok(()));
+        attach_settings(&mut h, &path);
+        let key = update(0).report.jobs.pop_first().unwrap().0;
+        h.state_mut().request_build(key.clone()).unwrap();
+        assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
+        let s = h.state_mut().settings.as_mut().unwrap();
+        s.select(&key.controller);
+        s.request_remove();
+        s.authentication.token.push_str("private-draft");
+        let options = &mut h.state_mut().builds.as_mut().unwrap().options;
+        options.open = true;
+        options.token.push_str("private-build-token");
+        options.cause.push_str("unsent-cause");
+        h.state_mut().action(destination, &egui::Context::default());
+        h.run();
+        assert!(
+            h.state()
+                .settings
+                .as_ref()
+                .unwrap()
+                .authentication
+                .token
+                .is_empty()
+        );
+        let builds = h.state().builds.as_ref().unwrap();
+        assert!(
+            !builds.options.open
+                && builds.options.token.is_empty()
+                && builds.options.cause.is_empty()
+        );
+        assert_eq!(builds.pending_key(), Some(&key));
+        assert_eq!(monitor.borrow().refreshes, 0);
+        assert!(h.query_by_label("Confirm removal").is_none());
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while h.state().builds.as_ref().unwrap().pending_key().is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            h.state_mut().tick(&egui::Context::default(), 0);
+            std::thread::yield_now();
+        }
+        assert_eq!(h.state().builds.as_ref().unwrap().last, Some((key, Ok(()))));
+        assert_eq!(monitor.borrow().refreshes, 1);
+    }
+}
+
+#[test]
+fn settings_navigation_wins_over_same_frame_new_monitor_actions() {
+    for label in [
+        "Run build",
+        "Stop monitoring",
+        "Abort build",
+        "Cancel queued build",
+        "Build options",
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let (mut h, monitor, started, release) = build_harness(Ok(()));
+        attach_settings(&mut h, &path);
+        let vault = rusty_jenkins_tray::credentials::CredentialVault::with_store(
+            keyring_core::mock::Store::new().unwrap(),
+        );
+        h.state_mut().builds.as_mut().unwrap().options.attach(
+            rusty_jenkins_tray::desktop::authentication::CommandWorker::spawn(Box::new(vault)),
+        );
+        monitor.borrow_mut().updates.push(queued_update(42));
+        h.state_mut().tick(&egui::Context::default(), 0);
+        h.run();
+        let bytes = std::fs::read(&path).unwrap();
+        h.get_by_label("Settings").click_accesskit();
+        h.get_by_label(label).click_accesskit();
+        h.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::F5,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+        assert!(h.state().settings_open);
+        assert!(started.try_recv().is_err(), "{label}");
+        assert_eq!(monitor.borrow().refreshes, 0, "{label}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(
+            h.state()
+                .builds
+                .as_ref()
+                .unwrap()
+                .options
+                .target()
+                .is_none()
+        );
+        h.get_by_label("Back to monitor").click();
+        h.run();
+        assert!(h.query_by_label("Confirm abort").is_none());
+        assert!(h.query_by_label("Confirm cancellation").is_none());
+        let _ = release.send(());
+    }
+}

@@ -118,17 +118,22 @@ impl Monitoring for WorkerMonitor {
 struct NativeTray {
     icon: TrayIcon,
 }
+fn tray_menu(settings_available: bool) -> [(&'static str, &'static str, bool); 6] {
+    [
+        ("open", "Open Jenkins", true),
+        ("settings", "Settings", settings_available),
+        ("about", "About", true),
+        ("hide", "Hide window", true),
+        ("refresh", "Refresh", true),
+        ("quit", "Quit", true),
+    ]
+}
 impl NativeTray {
-    fn create() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+    fn create(settings_available: bool) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let menu = Menu::new();
-        for (id, label) in [
-            ("open", "Open Jenkins"),
-            ("hide", "Hide window"),
-            ("refresh", "Refresh"),
-            ("quit", "Quit"),
-        ] {
+        for (id, label, enabled) in tray_menu(settings_available) {
             // Fresh, unique items on a new menu cannot violate menu ownership.
-            menu.append(&MenuItem::with_id(id, label, true, None))
+            menu.append(&MenuItem::with_id(id, label, enabled, None))
                 .expect("new menu owns each unique item once");
         }
         TrayIconBuilder::new()
@@ -143,6 +148,8 @@ impl NativeTray {
 fn menu_action(event: MenuEvent) -> Option<Action> {
     match event.id.as_ref() {
         "open" => Some(Action::Open),
+        "settings" => Some(Action::Settings),
+        "about" => Some(Action::About),
         "hide" => Some(Action::Hide),
         "refresh" => Some(Action::Refresh),
         "quit" => Some(Action::Quit),
@@ -518,7 +525,7 @@ fn run_with_directory(
         let result = launch(
             native_options,
             Box::new(move |_| {
-                NativeTray::create().map(|tray| {
+                NativeTray::create(settings.is_some()).map(|tray| {
                     let mut desktop =
                         Desktop::new(configuration, Box::new(monitor), Box::new(tray));
                     desktop.visible = !options.background;

@@ -224,6 +224,19 @@ fn hidden_success_publishes_and_quit_waits_for_accepted_commit() {
         assert!(!desktop.closed);
         assert!(!desktop.visible);
         assert!(desktop.settings.as_ref().unwrap().import.busy());
+        if !quit {
+            for destination in [
+                crate::desktop::Action::About,
+                crate::desktop::Action::Settings,
+            ] {
+                desktop.action(destination, &ctx);
+                assert!(desktop.visible && desktop.settings_open);
+                assert!(desktop.settings.as_ref().unwrap().import.busy());
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| desktop.show(ui));
+                output.textures_delta.clear();
+                assert!(desktop.settings.as_ref().unwrap().import.committing());
+            }
+        }
         if quit {
             desktop.action(crate::desktop::Action::Quit, &ctx);
             desktop.tick(&ctx, 1);
@@ -324,10 +337,8 @@ fn real_widget_actions_cover_inspection_failure_success_and_cancel() {
 #[test]
 fn format_choice_is_unavailable_during_owned_inspection_and_commit() {
     use crate::legacy_import::SourceFormat;
-    use egui_kittest::{
-        Harness,
-        kittest::{NodeT, Queryable},
-    };
+    use egui_kittest::kittest::NodeT;
+    use egui_kittest::{Harness, kittest::Queryable};
     for commit in [false, true] {
         let (_root, mut s) = settings();
         let release = blocked(&mut s, commit);
@@ -415,4 +426,63 @@ fn changing_formats_discards_captured_candidates_and_properties_notices_are_revi
     finish(h.state_mut());
     h.run();
     assert_eq!(h.state().configuration().servers().len(), 1);
+}
+
+#[test]
+fn uncertain_import_retains_settings_and_error_when_either_page_is_requested() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let (_root, mut s) = settings();
+    s.store.suspend();
+    s.import.committing = true;
+    s.import.opened = true;
+    s.import.error = Some(Error::Worker);
+    let mut desktop = crate::desktop::Desktop::new(
+        Configuration::default(),
+        Box::new(FinishedMonitor),
+        Box::new(NoTray),
+    );
+    desktop.settings = Some(s);
+    let mut h = Harness::new_ui_state(|ui, d: &mut crate::desktop::Desktop| d.show(ui), desktop);
+    for destination in [
+        crate::desktop::Action::About,
+        crate::desktop::Action::Settings,
+    ] {
+        h.state_mut().action(destination, &egui::Context::default());
+        h.run();
+        assert!(h.state().visible && h.state().settings_open);
+        assert!(h.query_by_label("Session diagnostics").is_none());
+        assert_eq!(
+            h.state().settings.as_ref().unwrap().import.error,
+            Some(Error::Worker)
+        );
+        assert!(h.state().settings.as_ref().unwrap().import.committing());
+    }
+    h.get_by_label("About").click();
+    h.run();
+    assert!(h.state().settings_open);
+    assert!(h.query_by_label("Session diagnostics").is_none());
+}
+
+#[test]
+fn ordinary_page_navigation_discards_uncommitted_import_inspection() {
+    for destination in [
+        crate::desktop::Action::Settings,
+        crate::desktop::Action::About,
+    ] {
+        let (root, mut s) = settings();
+        let release = blocked(&mut s, false);
+        let mut desktop = crate::desktop::Desktop::new(
+            Configuration::default(),
+            Box::new(FinishedMonitor),
+            Box::new(NoTray),
+        );
+        desktop.settings = Some(s);
+        desktop.action(destination, &egui::Context::default());
+        let s = desktop.settings.as_mut().unwrap();
+        assert!(!s.import.opened);
+        release.send(()).unwrap();
+        finish(s);
+        assert!(s.import.preview.is_none());
+        assert!(!root.path().join("settings.json").exists());
+    }
 }

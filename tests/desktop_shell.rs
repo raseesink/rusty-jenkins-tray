@@ -24,6 +24,9 @@ mod settings_restart;
 #[path = "support/keyboard_access.rs"]
 mod keyboard_access;
 
+#[path = "support/tray_navigation.rs"]
+mod tray_navigation;
+
 type VerifyRefresh = Box<dyn Fn(&Configuration)>;
 
 #[derive(Default)]
@@ -1319,6 +1322,19 @@ fn credential_completion_refreshes_hidden_settings_and_quit_waits_for_mutation()
     settings.request_remove();
     assert!(settings.confirm_remove().is_err());
     desktop.settings = Some(settings);
+    for destination in [Action::About, Action::Settings] {
+        desktop.action(destination, &egui::Context::default());
+        assert!(desktop.settings.as_ref().unwrap().authentication.busy());
+        assert!(
+            desktop
+                .settings
+                .as_ref()
+                .unwrap()
+                .authentication
+                .token
+                .is_empty()
+        );
+    }
     release.send(()).unwrap();
     let ctx = egui::Context::default();
     let deadline = std::time::Instant::now() + Duration::from_secs(3);

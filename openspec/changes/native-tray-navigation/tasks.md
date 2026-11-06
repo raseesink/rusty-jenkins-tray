@@ -1,7 +1,7 @@
 ## 1. Tray and shared page navigation
 
-- [ ] 1.1 Write failing menu/event and desktop tests for Settings/About reveal/focus, page/Back routing, unavailable store and no-refresh/state preservation; implement menu entries and shared button/tray actions until tests pass.
-- [ ] 1.2 Write failing active/uncertain-import, sensitive draft/unsent dialog, accepted build/credential completion and shutdown regressions; implement guarded navigation without dropping accepted work, and prove same-frame Settings navigation suppresses new monitor actions.
+- [x] 1.1 Write failing menu/event and desktop tests for Settings/About reveal/focus, page/Back routing, unavailable store and no-refresh/state preservation; implement menu entries and shared button/tray actions until tests pass.
+- [x] 1.2 Write failing active/uncertain-import, sensitive draft/unsent dialog, accepted build/credential completion and shutdown regressions; implement guarded navigation without dropping accepted work, and prove same-frame Settings navigation suppresses new monitor actions.
 
 ## 2. Verification and review
 

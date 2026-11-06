@@ -63,6 +63,8 @@ impl std::error::Error for DesktopError {}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
     Open,
+    Settings,
+    About,
     Hide,
     Refresh,
     Cancel,
@@ -188,6 +190,7 @@ impl Desktop {
                 ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd(ViewportCommand::Focus);
             }
+            Action::Settings | Action::About => self.navigate_page(action, ctx),
             Action::Hide => {
                 if self.tray_available {
                     self.dismiss_transient();
@@ -756,7 +759,7 @@ impl Desktop {
                         .add_enabled(self.settings.is_some(), egui::Button::new("Settings"))
                         .clicked()
                     {
-                        self.settings_open = true;
+                        self.action(Action::Settings, &ctx);
                     }
                     for (label, action) in [
                         ("Refresh", Action::Refresh),
@@ -1005,7 +1008,7 @@ impl Desktop {
                     }
                 }
             });
-        if self.about_open {
+        if self.about_open || self.settings_open {
             return;
         }
         for key in stop_requests {

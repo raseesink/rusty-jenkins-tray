@@ -28,14 +28,36 @@ impl Desktop {
         }
     }
 
+    pub(super) fn navigate_page(&mut self, destination: Action, ctx: &egui::Context) {
+        self.action(Action::Open, ctx);
+        if destination == Action::Settings && self.settings.is_none() {
+            return;
+        }
+        if self
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.import.committing())
+        {
+            self.settings_open = true;
+            self.about_open = false;
+            return;
+        }
+        self.dismiss_transient();
+        if destination == Action::Settings {
+            self.settings_open = true;
+            self.about_open = false;
+        } else {
+            self.copy_requested = false;
+            self.about_open = true;
+        }
+    }
+
     pub(super) fn about_button(&mut self, ui: &mut egui::Ui) {
         if ui
             .add_enabled(!self.quitting, egui::Button::new("About"))
             .clicked()
         {
-            self.dismiss_transient();
-            self.copy_requested = false;
-            self.about_open = true;
+            self.action(Action::About, ui.ctx());
         }
     }
 
