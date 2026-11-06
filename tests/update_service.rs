@@ -99,6 +99,34 @@ fn automatic_policy_preserves_manual_admission_and_pending_completion() {
 }
 
 #[test]
+fn disabling_does_not_cancel_accepted_work_or_remove_its_authenticated_offer() {
+    struct Gate(Mutex<mpsc::Receiver<()>>, mpsc::Sender<bool>);
+    impl CheckSource for Gate {
+        fn check(&self, cancelled: &AtomicBool) -> Outcome {
+            self.0
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap();
+            self.1.send(cancelled.load(Ordering::Acquire)).unwrap();
+            Ok(Some(release()))
+        }
+    }
+    let (resume, blocked) = mpsc::channel();
+    let (observed, token) = mpsc::channel();
+    let mut service = UpdateService::new(Arc::new(Gate(Mutex::new(blocked), observed)));
+    assert!(service.request());
+    service.set_automatic(false);
+    resume.send(()).unwrap();
+    finish(&mut service, 1, 1500);
+    assert!(!token.recv_timeout(Duration::from_secs(2)).unwrap());
+    assert_eq!(service.state(), State::Available);
+    assert_eq!(service.version().unwrap().to_string(), "1.0.0");
+    service.tick(Duration::from_secs(10000), 1500);
+    assert_eq!(service.state(), State::Available);
+}
+
+#[test]
 fn startup_hourly_and_manual_checks_share_one_completion_relative_slot() {
     let (mut service, calls, tx) = setup();
     assert_eq!(service.state(), State::Idle);

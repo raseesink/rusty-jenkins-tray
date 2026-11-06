@@ -6,7 +6,7 @@
 ## 2. Desktop and verification
 
 - [x] 2.1 Add Settings checkbox and About policy explanation; verify keyboard saves, restart, failed-save rollback, navigation priority, and no Jenkins refresh/alert invalidation for a sole preference change.
-- [ ] 2.2 Document policy and downgrade limits; pass formatting, strict clippy and complete 100% production line/function/region coverage including native macOS smoke.
+- [x] 2.2 Document policy and downgrade limits; pass formatting, strict clippy and complete 100% production line/function/region coverage including native macOS smoke.
 
 ## 3. Review and finalization
 

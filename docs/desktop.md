@@ -133,3 +133,7 @@ The save/restart regression drives the production desktop widgets, quits, and re
 The monitor places its title and health together, with no tagline row. Warm stone light surfaces and slate dark surfaces distinguish job cards from the page. Rounded outlined controls retain their labels; Refresh uses a teal primary fill and an explicit keyboard focus ring. Search and toolbar controls wrap at narrower widths. Status remains text as well as color. Error text uses the selected theme palette across monitor and settings pages.
 
 Actual native macOS fixture captures: [light](screenshots/desktop-light.png) and [dark](screenshots/desktop-dark.png). These verify macOS presentation; Windows native appearance remains to be checked on a Windows host.
+
+## Automatic update checks
+
+In Settings, **Automatically check for updates** controls startup/hourly release checks and saves immediately. Turning it off keeps manual checks available and lets an accepted check finish. Save failures retain the previous policy. About shows the selected policy independently of the publisher configuration. See [update checks](updates.md#automatic-check-preference).
