@@ -166,7 +166,7 @@ impl ControllerSettings {
             ui.label("Loading projects…");
         }
         if let Some(error) = self.discovery_error {
-            ui.colored_label(egui::Color32::from_rgb(220, 60, 60), error.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
         ui.horizontal(|ui| {
             let label = ui.label("Search projects");

@@ -127,3 +127,9 @@ Portable tests exercise paste events in both server fields and verify that the n
 A normal `cargo run --locked` uses the standard OS configuration location, regardless of the repository's working directory. A `--config PATH` override uses that target instead; restarting with a different target opens a different configuration. Relative overrides are relative to the launch working directory, so use an absolute override if you change directories between runs. Smoke mode uses temporary in-memory fixture configuration and does not save real settings. See [configuration](configuration.md) for the file format.
 
 The save/restart regression drives the production desktop widgets, quits, and reopens settings in separate processes using isolated default/explicit configuration targets and changed working directories. It verifies persistence and visibility in Settings without changing user files. It does not automate physical input into a running `cargo run` window; that native input path remains outside this headless regression.
+
+## Compact desktop appearance
+
+The monitor places its title and health together, with no tagline row. Warm stone light surfaces and slate dark surfaces distinguish job cards from the page. Rounded outlined controls retain their labels; Refresh uses a teal primary fill and an explicit keyboard focus ring. Search and toolbar controls wrap at narrower widths. Status remains text as well as color. Error text uses the selected theme palette across monitor and settings pages.
+
+Actual native macOS fixture captures: [light](screenshots/desktop-light.png) and [dark](screenshots/desktop-dark.png). These verify macOS presentation; Windows native appearance remains to be checked on a Windows host.

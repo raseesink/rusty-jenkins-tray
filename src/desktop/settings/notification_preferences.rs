@@ -67,7 +67,7 @@ impl ControllerSettings {
         }
         if let Some(error) = self.notification_error {
             ui.colored_label(
-                egui::Color32::from_rgb(220, 60, 60),
+                ui.visuals().error_fg_color,
                 SettingsError::Configuration(error).to_string(),
             );
         }

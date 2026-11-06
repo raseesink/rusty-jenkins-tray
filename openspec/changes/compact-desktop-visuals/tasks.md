@@ -5,5 +5,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Run fmt, strict clippy and full 100% production line/function/region coverage including native smoke; inspect and retain actual light/dark window screenshots.
-- [ ] 2.2 Review contrast, action routing, focus and layout, fix findings with regressions, document limits and commit review evidence; sync/archive and reassess remaining parity.
+- [x] 2.1 Run fmt, strict clippy and full 100% production line/function/region coverage including native smoke; inspect and retain actual light/dark window screenshots.
+- [x] 2.2 Review contrast, action routing, focus and layout, fix findings with regressions, document limits and commit review evidence; sync/archive and reassess remaining parity.

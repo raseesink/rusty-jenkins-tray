@@ -76,9 +76,72 @@ pub(super) fn apply(ui: &mut egui::Ui, dark: bool) {
 }
 
 pub(super) fn refresh(ui: &mut egui::Ui) -> egui::Response {
-    ui.add(
+    let response = ui.add(
         egui::Button::new(RichText::new("Refresh").color(Color32::WHITE).strong())
-            .fill(Color32::from_rgb(25, 105, 92))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(58, 139, 120))),
-    )
+            .fill(Color32::from_rgb(25, 105, 92)),
+    );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(2.0),
+            9,
+            Stroke::new(2.0, ui.visuals().text_color()),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BuildResult, desktop::status_color};
+
+    fn luminance(color: Color32) -> f64 {
+        let channel = |value: u8| {
+            let value = f64::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+
+    fn readable(foreground: Color32, background: Color32) {
+        let a = luminance(foreground);
+        let b = luminance(background);
+        let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(
+            ratio >= 4.5,
+            "contrast {ratio:.2}: {foreground:?} on {background:?}"
+        );
+    }
+
+    #[test]
+    fn both_themes_keep_text_status_and_primary_action_readable() {
+        let ctx = egui::Context::default();
+        for dark in [false, true] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                apply(ui, dark);
+                let v = ui.visuals();
+                assert_ne!(v.panel_fill, v.faint_bg_color);
+                for background in [v.panel_fill, v.faint_bg_color, v.text_edit_bg_color()] {
+                    for foreground in [v.text_color(), v.weak_text_color(), v.error_fg_color] {
+                        readable(foreground, background);
+                    }
+                    for result in [
+                        BuildResult::Unknown,
+                        BuildResult::Successful,
+                        BuildResult::Unstable,
+                        BuildResult::Failed,
+                    ] {
+                        readable(status_color(result, dark), background);
+                    }
+                }
+                readable(Color32::WHITE, Color32::from_rgb(25, 105, 92));
+            });
+            output.textures_delta.clear();
+        }
+    }
 }

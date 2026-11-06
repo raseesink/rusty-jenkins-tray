@@ -231,7 +231,7 @@ impl BuildOptionsEditor {
                 }
             });
             if ui.button("Close build options").clicked() { self.close(); }
-            if let Some(error) = self.error { ui.colored_label(egui::Color32::from_rgb(220,60,60), error.to_string()); }
+            if let Some(error) = self.error { ui.colored_label(ui.visuals().error_fg_color, error.to_string()); }
         });
         if !open {
             self.close();

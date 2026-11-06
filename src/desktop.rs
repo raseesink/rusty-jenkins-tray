@@ -545,22 +545,22 @@ impl Desktop {
             && !options.open
             && let Some(error) = options.error
         {
-            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
         if let Some(error) = self.removal_error {
             ui.colored_label(
-                Color32::from_rgb(220, 60, 60),
+                ui.visuals().error_fg_color,
                 format!("Unable to stop monitoring. {error}"),
             );
         }
         if let Some(error) = self.alerts.as_ref().and_then(|alerts| alerts.error) {
-            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
         if let Some(error) = self.login.as_ref().and_then(login_controls::Panel::error) {
-            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
         if let Some(error) = self.error {
-            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
         if !self.settings_open
             && let Some(error) = self
@@ -568,7 +568,7 @@ impl Desktop {
                 .as_ref()
                 .and_then(|settings| settings.authentication.error)
         {
-            ui.colored_label(Color32::from_rgb(220, 60, 60), error.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
         if self.quitting {
             ui.label("Stopping monitoring…");
@@ -762,7 +762,7 @@ impl Desktop {
                                                     let operation = builds.last_operation.unwrap_or(builds::BuildOperation::Run);
                                                     match result {
                                                         Ok(()) => { ui.label(operation.success_message()); }
-                                                        Err(error) => { ui.colored_label(Color32::from_rgb(220, 60, 60), operation.error_message(*error)); }
+                                                        Err(error) => { ui.colored_label(ui.visuals().error_fg_color, operation.error_message(*error)); }
                                                     }
                                                 }
                                             }

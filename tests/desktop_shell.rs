@@ -299,6 +299,9 @@ fn compact_header_retains_theme_and_keyboard_controls_at_narrow_width() {
             .with_size([width, 680.0])
             .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
         assert!(h.query_by_label("Your builds, at a glance.").is_none());
+        if width == 960.0 {
+            assert!(h.get_by_label("Search jobs").rect().top() < 140.0);
+        }
         for label in [
             "Refresh",
             "Cancel refresh",
@@ -311,6 +314,16 @@ fn compact_header_retains_theme_and_keyboard_controls_at_narrow_width() {
         h.get_by_label("Refresh").focus();
         h.run();
         assert!(h.get_by_label("Refresh").is_focused());
+        let button = h.get_by_label("Refresh").rect();
+        assert!(
+            h.output().shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(rect)
+                if rect.fill == egui::Color32::TRANSPARENT
+                    && rect.stroke.width >= 2.0
+                    && rect.rect.contains_rect(button.expand(1.0)))
+            }),
+            "keyboard focus must have a visible outer ring"
+        );
         h.key_press(egui::Key::Enter);
         h.run();
         assert_eq!(monitor.borrow().refreshes, 1);

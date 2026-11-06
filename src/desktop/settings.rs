@@ -266,7 +266,7 @@ impl ControllerSettings {
                 });
             }
             if let Some(error) = self.error {
-                right.colored_label(egui::Color32::from_rgb(220, 60, 60), error.to_string());
+                right.colored_label(right.visuals().error_fg_color, error.to_string());
             }
         });
         self.authentication.show(ui);
