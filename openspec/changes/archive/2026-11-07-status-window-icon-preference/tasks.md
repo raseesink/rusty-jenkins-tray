@@ -9,4 +9,4 @@
 ## 3. Verification and review
 
 - [x] 3.1 Document native presentation limits, exercise current full/native macOS smoke, and pass formatting, strict Clippy and unchanged 100% production line/function/region coverage; record Windows visual verification as unproven until actually executed.
-- [ ] 3.2 Review state caching, rollback, import preview/replacement and side-effect isolation; fix findings with regressions and commit review, then sync/archive and commit this change independently of publisher verification.
+- [x] 3.2 Review state caching, rollback, import preview/replacement and side-effect isolation; fix findings with regressions and commit review, then sync/archive and commit this change independently of publisher verification.
