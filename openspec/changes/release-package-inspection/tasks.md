@@ -5,5 +5,5 @@
 
 ## 2. Evidence and review
 
-- [ ] 2.1 Document the inspection contract and limits; run actual generated macOS bundle/ditto archive inspection, formatting, strict Clippy, full/native suite and 100% production line/function/region coverage.
-- [ ] 2.2 Review path/header ambiguity, control/resource bounds, metadata identity, snapshot ownership and producer compatibility; fix findings with regressions, retain review, sync/archive and commit each phase.
+- [x] 2.1 Document the inspection contract and limits; run actual generated macOS bundle/ditto archive inspection, formatting, strict Clippy, full/native suite and 100% production line/function/region coverage.
+- [x] 2.2 Review path/header ambiguity, control/resource bounds, metadata identity, snapshot ownership and producer compatibility; fix findings with regressions, retain review, sync/archive and commit each phase.

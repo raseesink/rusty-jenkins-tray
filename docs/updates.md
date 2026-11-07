@@ -151,7 +151,9 @@ bytes. macOS packages must contain `Rusty Jenkins Tray.app`, its expected main
 executable and scalar XML Info.plist, matching app ID, executable, package type
 and both version values. The main Mach-O must have execute permissions and include
 the requested arm64/x64 architecture. App resources/signature data and validated
-ditto AppleDouble paths may be present. Binary/nested plist documents and arbitrary
+ditto AppleDouble paths may be present, confined to the exact app-root component.
+The plist must be one complete document with a `plist` root, and universal CPU
+headers must agree with their embedded images. Binary/nested plist documents and arbitrary
 external app layouts are outside this product package contract.
 
 The returned summary contains target, version, entry count and expanded-byte
@@ -160,3 +162,9 @@ trust, notarization, Windows loader behavior or permission to install a later
 reopened file. Future extraction/installation must inspect its own private input
 again and perform platform verification. The desktop download action still
 reports byte publication only; this inspection API is not yet an install action.
+
+Trusted host integrations may use `inspect_package_with_storage` with an
+`InspectionStorage` adapter. It must create private owned temporary storage and
+open only the exact snapshot path published there. Ordinary callers use the
+default native adapter; downloaded metadata never selects storage or readers.
+The shared engine retains the same verification, limits and control checks.

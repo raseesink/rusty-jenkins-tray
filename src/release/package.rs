@@ -92,15 +92,45 @@ impl VerifiedRelease {
         now: &mut dyn FnMut() -> u64,
         cancelled: &AtomicBool,
     ) -> Result<PackageSummary, InspectionError> {
+        self.inspect_package_with_storage(input, now, cancelled, &mut NativeInspectionStorage)
+    }
+    /// Trusted host storage only. Metadata must never choose this adapter.
+    pub fn inspect_package_with_storage(
+        &self,
+        input: &mut dyn Read,
+        now: &mut dyn FnMut() -> u64,
+        cancelled: &AtomicBool,
+        storage: &mut dyn InspectionStorage,
+    ) -> Result<PackageSummary, InspectionError> {
         control(self, now, cancelled)?;
-        let private = tempfile::tempdir()?;
+        let private = storage.directory()?;
         let path = private.path().join("archive.zip");
         self.publish_artifact(input, &path, now, cancelled)?;
-        inspect_archive(self, File::open(path)?, now, cancelled)
+        let mut snapshot = storage.open(&path)?;
+        inspect_archive(self, snapshot.as_mut(), now, cancelled)
     }
 }
 
-fn preflight(reader: &mut (impl Read + Seek)) -> Result<(), InspectionError> {
+pub trait PackageReader: Read + Seek {}
+impl<T: Read + Seek> PackageReader for T {}
+
+/// Must create private owned storage and read only the exact published snapshot path.
+/// Implementations are trusted application code, like ArtifactStorage, never package input.
+pub trait InspectionStorage {
+    fn directory(&mut self) -> io::Result<tempfile::TempDir>;
+    fn open(&mut self, path: &std::path::Path) -> io::Result<Box<dyn PackageReader>>;
+}
+pub struct NativeInspectionStorage;
+impl InspectionStorage for NativeInspectionStorage {
+    fn directory(&mut self) -> io::Result<tempfile::TempDir> {
+        tempfile::tempdir()
+    }
+    fn open(&mut self, path: &std::path::Path) -> io::Result<Box<dyn PackageReader>> {
+        File::open(path).map(|file| Box::new(file) as Box<dyn PackageReader>)
+    }
+}
+
+fn preflight(reader: &mut dyn PackageReader) -> Result<(), InspectionError> {
     let length = reader.seek(SeekFrom::End(0))?;
     let tail_len = length.min(65557) as usize;
     reader.seek(SeekFrom::End(-(tail_len as i64)))?;
@@ -168,12 +198,11 @@ fn path_name(raw: &[u8], directory: bool) -> Result<String, InspectionError> {
 
 fn inspect_archive(
     release: &VerifiedRelease,
-    reader: impl Read + Seek,
+    reader: &mut dyn PackageReader,
     now: &mut dyn FnMut() -> u64,
     cancelled: &AtomicBool,
 ) -> Result<PackageSummary, InspectionError> {
-    let mut reader = reader;
-    preflight(&mut reader)?;
+    preflight(reader)?;
     let mut zip = ZipArchive::with_config(
         Config {
             archive_offset: ArchiveOffset::Known(0),
@@ -231,7 +260,11 @@ fn inspect_archive(
                 let app = name == MAC_ROOT
                     || name.starts_with(&format!("{MAC_ROOT}/Contents/"))
                     || name == format!("{MAC_ROOT}/Contents");
-                let apple = name == "__MACOSX" || name.starts_with(&format!("__MACOSX/{MAC_ROOT}"));
+                let apple_root = format!("__MACOSX/{MAC_ROOT}");
+                let apple = name == "__MACOSX"
+                    || name == apple_root
+                    || name == format!("__MACOSX/._{MAC_ROOT}")
+                    || name.starts_with(&format!("{apple_root}/"));
                 if !app && !apple {
                     return Err(InspectionError::Layout);
                 }
@@ -244,9 +277,6 @@ fn inspect_archive(
             }
         }
         let declared = entry.size();
-        expanded = expanded
-            .checked_add(declared)
-            .ok_or(InspectionError::Limit)?;
         let maximum = if is_exe {
             MAX_EXECUTABLE
         } else if is_info {
@@ -254,7 +284,12 @@ fn inspect_archive(
         } else {
             MAX_EXPANDED
         };
-        if expanded > MAX_EXPANDED || declared > maximum {
+        if declared > maximum {
+            return Err(InspectionError::Limit);
+        }
+        // Each admitted size and the preceding total are at most 1 GiB.
+        expanded += declared;
+        if expanded > MAX_EXPANDED {
             return Err(InspectionError::Limit);
         }
         drop(entry);
@@ -308,7 +343,7 @@ fn inspect_archive(
     })
 }
 fn consume(
-    input: &mut dyn Read,
+    input: &mut zip::read::ZipFile<'_, &mut dyn PackageReader>,
     size: u64,
     retain: bool,
     release: &VerifiedRelease,
@@ -328,9 +363,7 @@ fn consume(
             Err(e) => return Err(e.into()),
         };
         count += read as u64;
-        if count > size {
-            return Err(InspectionError::Limit);
-        }
+        // ZipFile's CRC reader rejects output beyond its declared uncompressed size.
         if retain {
             bytes.extend_from_slice(&scratch[..read]);
         }
@@ -395,11 +428,53 @@ enum Scalar {
     #[serde(rename = "false")]
     False,
 }
+fn validate_plist_document(identity: &[u8]) -> Result<(), InspectionError> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_reader(identity);
+    let mut depth = 0usize;
+    let mut started = false;
+    loop {
+        match reader.read_event().map_err(|_| InspectionError::Identity)? {
+            Event::Start(tag) => {
+                if depth == 0 {
+                    if started || tag.name().as_ref() != b"plist" {
+                        return Err(InspectionError::Identity);
+                    }
+                    started = true;
+                }
+                depth += 1;
+                if depth > 3 {
+                    return Err(InspectionError::Identity);
+                }
+            }
+            Event::End(_) => {
+                // Reader rejects unmatched/mismatched ends before yielding an End event.
+                depth -= 1;
+            }
+            Event::Empty(_) | Event::CData(_) | Event::GeneralRef(_) if depth == 0 => {
+                return Err(InspectionError::Identity);
+            }
+            Event::Text(text) if depth == 0 && !text.iter().all(u8::is_ascii_whitespace) => {
+                return Err(InspectionError::Identity);
+            }
+            Event::Decl(_) | Event::DocType(_) if started => {
+                return Err(InspectionError::Identity);
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if !started || depth != 0 {
+        return Err(InspectionError::Identity);
+    }
+    Ok(())
+}
 fn mac_identity(
     release: &VerifiedRelease,
     identity: &[u8],
     executable: &[u8],
 ) -> Result<(), InspectionError> {
+    validate_plist_document(identity)?;
     let plist: Plist =
         quick_xml::de::from_reader(identity).map_err(|_| InspectionError::Identity)?;
     if plist.version != "1.0" {
@@ -454,77 +529,5 @@ fn mac_identity(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn generated_scalar_plist_values_parse_in_order() {
-        let parsed: Result<Plist, _> = quick_xml::de::from_str(
-            "<plist version=\"1.0\"><dict><key>name</key><string>app</string><key>enabled</key><true/></dict></plist>",
-        );
-        assert!(parsed.is_ok(), "{}", parsed.err().unwrap());
-    }
-
-    #[test]
-    fn interrupted_failed_and_mismatched_streams_cannot_become_success() {
-        use std::io::Cursor;
-        let release = VerifiedRelease {
-            version: "1.0.0".parse().unwrap(),
-            target: Target::WindowsX64,
-            url: "https://release.example/app.zip".parse().unwrap(),
-            size: 3,
-            sha256: [0; 32],
-            published_at: 1000,
-            expires_at: 2000,
-        };
-        let cancelled = AtomicBool::new(false);
-        struct Interrupted(bool);
-        impl Read for Interrupted {
-            fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-                if !self.0 {
-                    self.0 = true;
-                    return Err(io::ErrorKind::Interrupted.into());
-                }
-                output[0] = b'x';
-                Ok(1)
-            }
-        }
-        assert_eq!(
-            consume(
-                &mut Interrupted(false),
-                2,
-                false,
-                &release,
-                &mut || 1500,
-                &cancelled
-            ),
-            Err(InspectionError::Limit)
-        );
-        assert_eq!(
-            consume(
-                &mut Cursor::new(b"short"),
-                6,
-                true,
-                &release,
-                &mut || 1500,
-                &cancelled
-            ),
-            Err(InspectionError::Archive)
-        );
-        struct Broken;
-        impl Read for Broken {
-            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-                Err(io::Error::other("private-input-marker"))
-            }
-        }
-        impl Seek for Broken {
-            fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
-                Err(io::Error::other("private-input-marker"))
-            }
-        }
-        assert_eq!(preflight(&mut Broken), Err(InspectionError::Io));
-        assert_eq!(
-            consume(&mut Broken, 3, true, &release, &mut || 1500, &cancelled),
-            Err(InspectionError::Io)
-        );
-    }
-}
+#[path = "../../tests/support/package_inspector.rs"]
+mod tests;

@@ -36,3 +36,7 @@ Windows packages SHALL contain only the fixed portable root, executable, manifes
 #### Scenario: Actual generated macOS app
 - **WHEN** the locally generated app bundle is archived with ditto and inspected against synthetic signed metadata
 - **THEN** its actual layout passes on macOS without claiming public signing or Windows runtime execution
+
+#### Scenario: Misleading metadata or universal headers
+- **WHEN** a macOS package uses a lookalike AppleDouble app root, an incorrect or trailing plist document, or a universal CPU header inconsistent with its embedded image
+- **THEN** inspection rejects the package rather than reporting the requested application or architecture

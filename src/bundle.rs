@@ -98,12 +98,12 @@ fn executable(bytes: &[u8]) -> bool {
             .and_then(|fat| fat.arches())
             .is_ok_and(|arches| {
                 !arches.is_empty()
-                    && arches
-                        .iter()
-                        .all(|arch| supported_executable(arch.slice(bytes)) == Some(true))
+                    && arches.iter().all(|arch| {
+                        supported_executable(arch.slice(bytes), Some(arch.cputype)) == Some(true)
+                    })
             })
     } else {
-        supported_executable(bytes) == Some(true)
+        supported_executable(bytes, None) == Some(true)
     }
 }
 pub(crate) fn executable_for(bytes: &[u8], cpu: u32) -> bool {
@@ -124,7 +124,7 @@ pub(crate) fn executable_for(bytes: &[u8], cpu: u32) -> bool {
             .is_some_and(|header| header.cputype == cpu)
     }
 }
-fn supported_executable(bytes: &[u8]) -> Option<bool> {
+fn supported_executable(bytes: &[u8], expected_cpu: Option<u32>) -> Option<bool> {
     use goblin::mach::{
         cputype, header,
         load_command::{CommandVariant, LoadCommandHeader},
@@ -136,6 +136,7 @@ fn supported_executable(bytes: &[u8]) -> Option<bool> {
     let header = bytes.pread_with::<header::Header>(0, context).ok()?;
     if !context.container.is_big()
         || header.filetype != header::MH_EXECUTE
+        || expected_cpu.is_some_and(|cpu| cpu != header.cputype)
         || !matches!(
             header.cputype,
             cputype::CPU_TYPE_ARM64 | cputype::CPU_TYPE_X86_64

@@ -104,6 +104,31 @@ fn valid_both_platform_packages_and_requested_architecture() {
     let mut universal = entries;
     universal[1].1 = macho::fat(&universal[1].1);
     assert!(inspect(&zip(&universal), Target::MacArm64).is_ok());
+    let arm = macho::thin();
+    let mut intel = arm.clone();
+    intel[4..8].copy_from_slice(&0x01000007u32.to_le_bytes());
+    let mut fat = Vec::new();
+    for word in [
+        0xcafebabeu32,
+        2,
+        0x0100000c,
+        0,
+        48,
+        arm.len() as u32,
+        0,
+        0x01000007,
+        0,
+        48 + arm.len() as u32,
+        intel.len() as u32,
+        0,
+    ] {
+        fat.extend_from_slice(&word.to_be_bytes());
+    }
+    fat.extend_from_slice(&arm);
+    fat.extend_from_slice(&intel);
+    universal[1].1 = fat;
+    assert!(inspect(&zip(&universal), Target::MacArm64).is_ok());
+    assert!(inspect(&zip(&universal), Target::MacX64).is_ok());
 }
 
 #[test]
@@ -156,6 +181,7 @@ fn unsafe_alias_and_parent_names_are_rejected_as_whole_packages() {
         "/absolute",
         "C:/drive",
         "a\\b",
+        "a/b\\",
         "a//b",
         "a/./b",
         "a/../b",
@@ -401,4 +427,315 @@ fn bounded_declarations_missing_entries_and_scalar_ambiguities_are_explicit() {
         assert!(!message.is_empty());
         assert!(!message.contains("private-input-marker"));
     }
+}
+
+#[test]
+fn review_declared_expansion_and_raw_name_bounds_precede_body_reads() {
+    let mut entries = mac();
+    entries.push((
+        "Rusty Jenkins Tray.app/Contents/Resources/huge".into(),
+        vec![],
+        0o644,
+    ));
+    for (name, size) in [
+        (
+            "Rusty Jenkins Tray.app/Contents/Resources/huge",
+            1024 * 1024 * 1024u32,
+        ),
+        (
+            "Rusty Jenkins Tray.app/Contents/MacOS/rusty-jenkins-tray",
+            256 * 1024 * 1024 + 1,
+        ),
+    ] {
+        let mut bytes = zip(&entries);
+        let mut parsed = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let entry = parsed.by_name(name).unwrap();
+        let local = entry.header_start() as usize;
+        let central = entry.central_header_start() as usize;
+        drop(entry);
+        drop(parsed);
+        bytes[local + 22..local + 26].copy_from_slice(&size.to_le_bytes());
+        bytes[central + 24..central + 28].copy_from_slice(&size.to_le_bytes());
+        assert_eq!(
+            inspect(&bytes, Target::MacArm64),
+            Err(InspectionError::Limit)
+        );
+    }
+    let mut bytes = zip(&mac());
+    let central = bytes.windows(4).position(|p| p == b"PK\x01\x02").unwrap();
+    bytes[30] = 0xff;
+    bytes[central + 46] = 0xff;
+    assert_eq!(
+        inspect(&bytes, Target::MacArm64),
+        Err(InspectionError::Layout)
+    );
+    let mut entries = mac();
+    entries.push((
+        format!(
+            "Rusty Jenkins Tray.app/Contents/Resources/{}",
+            "x".repeat(1024)
+        ),
+        vec![],
+        0o644,
+    ));
+    assert_eq!(
+        inspect(&zip(&entries), Target::MacArm64),
+        Err(InspectionError::Layout)
+    );
+    // CRC can match the available data while its declared uncompressed size is wrong.
+    for size in [1023u32, 1025] {
+        let mut bytes = zip(&windows());
+        let central = bytes.windows(4).position(|p| p == b"PK\x01\x02").unwrap();
+        bytes[22..26].copy_from_slice(&size.to_le_bytes());
+        bytes[central + 24..central + 28].copy_from_slice(&size.to_le_bytes());
+        assert!(inspect(&bytes, Target::WindowsX64).is_err());
+    }
+}
+
+#[test]
+fn review_appledouble_root_must_end_at_a_path_component() {
+    let mut entries = mac();
+    entries.push((
+        "__MACOSX/Rusty Jenkins Tray.app-lookalike/._data".into(),
+        vec![],
+        0o644,
+    ));
+    assert_eq!(
+        inspect(&zip(&entries), Target::MacArm64),
+        Err(InspectionError::Layout)
+    );
+}
+
+#[test]
+fn review_plist_root_and_complete_document_are_required() {
+    for mode in 0..2 {
+        let mut entries = mac();
+        let mut text = String::from_utf8(entries[2].1.clone()).unwrap();
+        if mode == 0 {
+            text = text
+                .replace("<plist ", "<wrong ")
+                .replace("</plist>", "</wrong>");
+        } else {
+            text.push_str("<plist version=\"1.0\"><dict/></plist>");
+        }
+        entries[2].1 = text.into_bytes();
+        assert_eq!(
+            inspect(&zip(&entries), Target::MacArm64),
+            Err(InspectionError::Identity)
+        );
+    }
+    for text in [
+        "<plist/>",
+        "",
+        "<plist><dict></wrong></plist>",
+        "<plist><dict><string><nested></nested></string></dict></plist>",
+        "<plist><dict>",
+        "outside",
+        "<![CDATA[outside]]>",
+        "&amp;",
+    ] {
+        let mut entries = mac();
+        entries[2].1 = text.as_bytes().to_vec();
+        assert_eq!(
+            inspect(&zip(&entries), Target::MacArm64),
+            Err(InspectionError::Identity)
+        );
+    }
+    let mut entries = mac();
+    entries[2].1.extend_from_slice(b"<!DOCTYPE plist>");
+    assert_eq!(
+        inspect(&zip(&entries), Target::MacArm64),
+        Err(InspectionError::Identity)
+    );
+    let mut entries = mac();
+    entries[2].1.extend_from_slice(b"<?xml version=\"1.0\"?>");
+    assert_eq!(
+        inspect(&zip(&entries), Target::MacArm64),
+        Err(InspectionError::Identity)
+    );
+}
+
+#[test]
+fn review_directory_mode_cannot_disagree_with_the_entry_name() {
+    let mut bytes = zip(&windows());
+    let central = bytes.windows(4).position(|b| b == b"PK\x01\x02").unwrap();
+    bytes[central + 38..central + 42].copy_from_slice(&(0o040755u32 << 16).to_le_bytes());
+    assert_eq!(
+        inspect(&bytes, Target::WindowsX64),
+        Err(InspectionError::Layout)
+    );
+}
+
+#[test]
+fn review_shipping_entry_point_handles_every_snapshot_read_and_storage_failure() {
+    use rusty_jenkins_tray::release::package::{
+        InspectionStorage, NativeInspectionStorage, PackageReader,
+    };
+    use std::{
+        cell::{Cell, RefCell},
+        io::{self, Read, Seek, SeekFrom},
+        path::{Path, PathBuf},
+        rc::Rc,
+    };
+    struct Fault {
+        inner: Cursor<Vec<u8>>,
+        calls: Rc<Cell<usize>>,
+        at: usize,
+        interrupted: bool,
+    }
+    impl Fault {
+        fn check(&self) -> io::Result<()> {
+            self.calls.set(self.calls.get() + 1);
+            if self.calls.get() == self.at {
+                if self.interrupted {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                Err(io::Error::other("private-input-marker"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Read for Fault {
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            self.check()?;
+            self.inner.read(b)
+        }
+    }
+    impl Seek for Fault {
+        fn seek(&mut self, p: SeekFrom) -> io::Result<u64> {
+            self.check()?;
+            self.inner.seek(p)
+        }
+    }
+    struct Storage {
+        mode: u8,
+        at: usize,
+        calls: Rc<Cell<usize>>,
+        created: Rc<RefCell<Option<PathBuf>>>,
+        interrupted: bool,
+    }
+    impl InspectionStorage for Storage {
+        fn directory(&mut self) -> io::Result<tempfile::TempDir> {
+            if self.mode == 1 {
+                return Err(io::Error::other("private-input-marker"));
+            }
+            let home = tempfile::tempdir()?;
+            *self.created.borrow_mut() = Some(home.path().to_owned());
+            Ok(home)
+        }
+        fn open(&mut self, path: &Path) -> io::Result<Box<dyn PackageReader>> {
+            if self.mode == 2 {
+                return Err(io::Error::other("private-input-marker"));
+            }
+            Ok(Box::new(Fault {
+                inner: Cursor::new(std::fs::read(path)?),
+                calls: self.calls.clone(),
+                at: self.at,
+                interrupted: self.interrupted,
+            }))
+        }
+    }
+    let bytes = zip(&windows());
+    let release = signed(&bytes, Target::WindowsX64);
+    let cancelled = AtomicBool::new(false);
+    let calls = Rc::new(Cell::new(0));
+    let created = Rc::new(RefCell::new(None));
+    let mut storage = Storage {
+        mode: 0,
+        at: 0,
+        calls: calls.clone(),
+        created: created.clone(),
+        interrupted: false,
+    };
+    let summary = release
+        .inspect_package_with_storage(
+            &mut Cursor::new(&bytes),
+            &mut || 1500,
+            &cancelled,
+            &mut storage,
+        )
+        .unwrap();
+    let count = calls.get();
+    assert!(!created.borrow().as_ref().unwrap().exists());
+    for mode in [1, 2] {
+        storage.mode = mode;
+        assert_eq!(
+            release.inspect_package_with_storage(
+                &mut Cursor::new(&bytes),
+                &mut || 1500,
+                &cancelled,
+                &mut storage
+            ),
+            Err(InspectionError::Io)
+        );
+        assert!(!created.borrow().as_ref().unwrap().exists());
+    }
+    storage.mode = 0;
+    for (at, interrupted) in (1..=count).flat_map(|at| [(at, false), (at, true)]) {
+        calls.set(0);
+        storage.at = at;
+        storage.interrupted = interrupted;
+        let outcome = release.inspect_package_with_storage(
+            &mut Cursor::new(&bytes),
+            &mut || 1500,
+            &cancelled,
+            &mut storage,
+        );
+        if let Ok(value) = outcome {
+            assert_eq!(value, summary);
+        } else {
+            assert!(
+                !outcome
+                    .unwrap_err()
+                    .to_string()
+                    .contains("private-input-marker")
+            );
+        }
+        assert!(!created.borrow().as_ref().unwrap().exists());
+    }
+    let mut checks = 0;
+    release
+        .inspect_package(
+            &mut Cursor::new(&bytes),
+            &mut || {
+                checks += 1;
+                1500
+            },
+            &cancelled,
+        )
+        .unwrap();
+    for expire_at in 1..=checks {
+        let mut observed = 0;
+        assert_eq!(
+            release.inspect_package(
+                &mut Cursor::new(&bytes),
+                &mut || {
+                    observed += 1;
+                    if observed == expire_at { 2000 } else { 1500 }
+                },
+                &cancelled
+            ),
+            Err(InspectionError::Artifact(
+                rusty_jenkins_tray::release::artifact::ArtifactError::Freshness
+            ))
+        );
+    }
+    assert!(
+        NativeInspectionStorage
+            .open(Path::new("/nonexistent-package-fixture/archive.zip"))
+            .is_err()
+    );
+}
+
+#[test]
+fn review_universal_slice_cpu_must_match_its_fat_header() {
+    let mut entries = mac();
+    let mut x86 = macho::thin();
+    x86[4..8].copy_from_slice(&0x01000007u32.to_le_bytes());
+    entries[1].1 = macho::fat(&x86); // wrapper advertises arm64, payload is x64
+    assert_eq!(
+        inspect(&zip(&entries), Target::MacArm64),
+        Err(InspectionError::Executable)
+    );
 }
