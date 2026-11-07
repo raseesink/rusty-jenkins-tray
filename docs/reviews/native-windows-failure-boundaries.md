@@ -72,3 +72,28 @@ pass under instrumentation outside the sandbox. Strict Clippy passes. Native OS
 request acceptance does not prove visible notification delivery. No additional
 findings arose in this checkpoint. All three boundary implementation tasks are
 complete; clean full/native coverage and final review/archive remain open.
+
+## Native credential deletion issue discovered during final validation
+
+Both current-code instrumented desktop smokes pass. The parallel native credential
+smoke failed after successful deletion: a fresh read still returned the generated
+build-options entry (`credentials_native.rs`, final absence assertion). An isolated
+run of that unchanged test passed. Five additional unchanged parallel native
+suite runs failed three times, including the worker-managed credential final
+absence assertion once. Three serial-suite runs passed without changing the code
+or assertions. Logs are retained under ignored `target/windows-credential-probe-*`
+and `target/windows-credential-serial-*` files.
+
+The pinned windows-native-keyring-store documentation warns about ordering and
+busy-thread behavior; its implementation forwards get/delete directly to native
+credential calls. This is supporting context, not a proven diagnosis of these
+failures. The vault serializes cooperating mutations but reads are not under that
+guard. It remains unproven whether read coordination, persistence semantics or
+another native effect explains the observed readback. No secret values were
+printed. All tests use unique generated fixture identities and cleanup guards.
+
+Do not turn the native gate green by changing only test scheduling or retrying the
+assertion. Investigate deletion/readback and production coordination with a
+regression before claiming reliable native deletion. This issue is distinct from
+the alert/registry operation extraction; the complete change stays open while
+final validation continues. The current full instrumented suite is still running.
