@@ -103,3 +103,23 @@ failures, and FileStore file-open failure. No native adapter or source exclusion
 was introduced. These remaining failure paths must be exercised before final
 validation, spec synchronization and archive; passing vault-focused coverage alone
 does not satisfy the project-wide requirement.
+
+## Remaining failure-path validation
+
+Added a closed command-receiver test proving discovery send failure returns Closed,
+and a real Windows sharing-denial test proving FileStore file-open failure is
+Storage rather than absence, with input bytes retained. Added a small private
+ownership-path boundary to test each absolute/parent/metadata/canonical/open
+failure deterministically. The tests first failed against the missing boundary,
+then passed with it. They assert the complete operation prefix, fixed error,
+unchanged settings bytes and no admitted lock artifact. Malformed adapter paths
+also exercise the existing filename guards; no validation was deleted.
+
+Review compared the native wrapper with the prior calls: absolute path conversion,
+parent creation, symlink and following metadata, canonicalization and nontruncating
+read/write/create open options are unchanged. Actual OS locking, explicit unlock,
+reserved names and resolved-file admission are unchanged and outside the private
+fault selector. It adds no public injection point, dependency or global switch.
+All three focused instrumented tests, all 11 real instance lifecycle integration
+tests, formatting and strict Clippy pass. No additional findings arose. Recollect
+clean full/native coverage for this changed source before evaluating thresholds.
