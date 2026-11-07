@@ -15,6 +15,10 @@ About SHALL offer Download verified archive only for a currently offered authent
 - **WHEN** the chosen output already exists or appears during transfer
 - **THEN** it remains unchanged and the download reports failure without replacing it
 
+#### Scenario: Leave About and activate Download in one frame
+- **WHEN** Back and an undispatched Download action are activated in the same input frame
+- **THEN** About closes and no new archive transfer starts
+
 ### Requirement: Verify bytes on an owned background worker
 Download SHALL use the existing isolated bounded HTTPS transport and exact signed size/SHA-256, freshness, cancellation and non-replacing private staging contract. Client construction, network/file work and synchronization SHALL run on one owned background worker. Pending, saved and failed states SHALL identify the captured version/destination locally, while error messages SHALL exclude remote URLs, credentials, backend/panic text and response bodies. Success SHALL mean verified bytes were published, not ZIP safety, OS signing or installation; no links, extraction or execution SHALL follow automatically.
 

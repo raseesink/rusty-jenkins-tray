@@ -120,5 +120,6 @@ the destination before retrying; no request is replayed automatically.
 
 There is no automatic archive download: checking alone and opening About do not
 start a transfer. Unconfigured builds and fixture smoke cannot offer a release.
+Back takes precedence over a new download action in the same input frame.
 A real publisher feed/key, platform signature validation and installation/public
 release delivery still require separate work.

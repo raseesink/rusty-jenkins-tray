@@ -67,6 +67,7 @@ impl Desktop {
             .show(ui, |ui| {
                 if ui.button("Back").clicked() {
                     self.about_open = false;
+                    return;
                 }
                 egui::ScrollArea::vertical().id_salt("about_page").show(ui, |ui| {
                     ui.label(typography::heading(ui, "Rusty Jenkins Tray", 26.0));

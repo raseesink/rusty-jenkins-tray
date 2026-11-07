@@ -238,3 +238,42 @@ fn quit_waits_for_owned_download_and_rejects_late_admission() {
     assert!(desktop.closed);
     assert_eq!(desktop.downloads.state(), State::Stopped);
 }
+
+#[test]
+fn leaving_about_wins_over_same_frame_new_download() {
+    use std::sync::atomic::AtomicUsize;
+    struct Count(Arc<AtomicUsize>);
+    impl DownloadSource for Count {
+        fn download(&self, _: &VerifiedRelease, _: &Path, _: &AtomicBool) -> Result<(), Error> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    let (mut desktop, _) = configured();
+    let root = tempfile::tempdir().unwrap();
+    desktop.download_destination = root.path().join("chosen.zip").display().to_string();
+    let calls = Arc::new(AtomicUsize::new(0));
+    desktop.downloads = DownloadService::new(Arc::new(Count(calls.clone())));
+    desktop.action(Action::About, &egui::Context::default());
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    let events: Vec<_> = ["Back", "Download verified archive"]
+        .into_iter()
+        .map(|name| {
+            let (target_node, target_tree) = h.get_by_label(name).accesskit_node().locate();
+            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                target_node,
+                target_tree,
+                action: egui::accesskit::Action::Click,
+                data: None,
+            })
+        })
+        .collect();
+    h.input_mut().events.extend(events);
+    h.step();
+    h.run();
+    wait_download(h.state_mut());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(h.state().downloads.state(), State::Idle);
+}

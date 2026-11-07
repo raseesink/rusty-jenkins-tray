@@ -11,4 +11,4 @@
 ## 3. Verification and review
 
 - [x] 3.1 Run formatting, strict Clippy, default/full tests and native/100% production line/function/region coverage gates.
-- [ ] 3.2 Review admission, capture/freshness, cancellation/publication races, path handling, shutdown and feedback; fix findings, repeat affected checks, document review, sync/archive with separate commits.
+- [x] 3.2 Review admission, capture/freshness, cancellation/publication races, path handling, shutdown and feedback; fix findings, repeat affected checks, document review, sync/archive with separate commits.
