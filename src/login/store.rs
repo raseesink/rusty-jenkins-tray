@@ -23,7 +23,24 @@ impl Store for FileStore {
         match fs::symlink_metadata(&self.path) {
             Ok(meta) if !meta.is_file() || meta.len() > MAX_ENTRY => return Err(Error::Storage),
             Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                // Windows also reports NotFound when a parent component is a file.
+                // Only a genuinely missing entry beneath directory ancestors is absent.
+                for ancestor in self.path.ancestors().skip(1) {
+                    let ancestor = if ancestor.as_os_str().is_empty() {
+                        std::path::Path::new(".")
+                    } else {
+                        ancestor
+                    };
+                    match fs::metadata(ancestor) {
+                        Ok(meta) if meta.is_dir() => return Ok(None),
+                        Ok(_) => return Err(Error::Storage),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                return Err(Error::Storage);
+            }
             Err(e) => return Err(e.into()),
         }
         let mut file = fs::File::open(&self.path)?;

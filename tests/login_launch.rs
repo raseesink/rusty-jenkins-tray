@@ -306,6 +306,14 @@ fn file_storage_refuses_unsafe_content_and_global_mutations_serialize() {
     fs::remove_dir(&path).unwrap();
     let parent = dir.path().join("file");
     fs::write(&parent, b"fixture").unwrap();
+    assert_eq!(
+        FileStore::new(dir.path().join("missing/nested/entry")).read(),
+        Ok(None)
+    );
+    assert_eq!(
+        FileStore::new(parent.join("missing/nested/entry")).read(),
+        Err(Error::Storage)
+    );
     let broken = FileStore::new(parent.join("entry"));
     assert!(broken.read().is_err());
     assert!(broken.write(Some("value")).is_err());

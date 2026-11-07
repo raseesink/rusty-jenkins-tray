@@ -105,3 +105,26 @@ Two further targets currently fail: login file storage treats a non-directory
 parent as absent on Windows, and repeated configuration replacement fails under
 concurrent reading. Diagnose and fix these before claiming the full gate. A full
 instrumented Windows run has started; coverage remains unproven.
+
+## Storage failure diagnosis and correction
+
+The ordinary no-fail-fast suite has finished: its failing targets were the old
+desktop configuration fixture, login file storage and concurrent configuration
+replacement. The desktop fixture correction passed separately as recorded above.
+
+Windows maps a path beneath a regular-file parent to `NotFound`, unlike Unix's
+`NotADirectory`. FileStore now checks the first existing ancestor before reporting
+absence: it must be a directory. Missing nested directories still report absent;
+existing file ancestors and other storage errors remain failures. Added nested
+missing/file-parent regressions and the original failing case now pass in all 12
+login-launch tests. Formatting and strict Clippy pass again. This changes neither
+registry registration nor automatic launch policy.
+
+A standalone ignored-workspace probe reproduced the configuration failure using
+the pinned atomicwrites dependency directly: an atomic replacement concurrent
+with `fs::read` failed at iteration 6 with Windows error 5 (`AccessDenied`). Thus
+the failed repeated-replacement test is not merely a JSON decoding assertion.
+The write path needs further investigation and regression validation before this
+Windows quality gate can pass. Do not weaken the concurrent-reader guarantee or
+claim full coverage based on the focused storage fix. The live instrumented run
+began before that fix and therefore cannot establish its coverage.
