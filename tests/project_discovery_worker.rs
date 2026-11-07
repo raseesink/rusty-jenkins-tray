@@ -1,6 +1,6 @@
 use rusty_jenkins_tray::{
     desktop::projects::{DiscoverySource, DiscoveryWorker, ProjectsError},
-    jenkins::{DiscoveredJob, DiscoveryError},
+    jenkins::{DiscoveredJob, DiscoveryError, ReadError},
     polling::WorkerError,
 };
 use std::{
@@ -89,4 +89,13 @@ fn panic_and_errors_remain_typed_and_redacted() {
     ] {
         assert!(!error.to_string().contains("private"));
     }
+}
+
+#[test]
+fn discovery_read_failures_have_fixed_recoverable_feedback() {
+    let error = ProjectsError::Discovery(DiscoveryError::Read(ReadError::Transport));
+    assert_eq!(
+        error.to_string(),
+        "Unable to load the complete project list. Try reloading projects."
+    );
 }

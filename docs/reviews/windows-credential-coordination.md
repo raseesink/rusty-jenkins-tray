@@ -85,3 +85,21 @@ Jenkins HTTP requests; error handling and zeroization are unchanged. No addition
 findings arose in this checkpoint. Finite native success is evidence for the fix,
 not proof about external writers or all OS conditions. Clean full coverage/native
 validation and spec sync/archive remain pending.
+
+## Clean Windows validation checkpoint
+
+The clean all-target/all-feature instrumented Windows suite completes with exit 0
+after the coordination and discovery teardown fixes. Current instrumented native
+desktop foreground/background smoke and all four credential smoke/contention tests
+also pass. The Windows native-alerts integration target has no ignored tests; no
+visible notification-presentation claim follows from its invocation.
+
+Added an explicit fixed-message regression for ordinary discovery read failures;
+all three discovery-worker integration tests pass under instrumentation. Formatting
+and strict Clippy pass. The overall threshold check still fails: 100% functions,
+99.99% lines (one missed) and 99.91% regions (12 missed). Aggregated missing-region
+locations are discovery request-channel closure, instance path/open metadata
+failures, and FileStore file-open failure. No native adapter or source exclusion
+was introduced. These remaining failure paths must be exercised before final
+validation, spec synchronization and archive; passing vault-focused coverage alone
+does not satisfy the project-wide requirement.
