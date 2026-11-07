@@ -145,7 +145,7 @@ fn duplicate_executable_exits_before_parsing_configuration_or_opening_native_ser
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
     fs::write(&path, b"invalid secret configuration").unwrap();
-    let _guard = InstanceGuard::acquire(&path).unwrap().unwrap();
+    let guard = InstanceGuard::acquire(&path).unwrap().unwrap();
     for background in [false, true] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"));
         command.arg("--config").arg(&path);
@@ -153,14 +153,11 @@ fn duplicate_executable_exits_before_parsing_configuration_or_opening_native_ser
             command.arg("--background");
         }
         let output = command.output().unwrap();
-        assert_eq!(output.status.success(), background);
+        assert!(output.status.success());
         let error = String::from_utf8(output.stderr).unwrap();
         assert!(!error.contains("secret"));
-        if background {
-            assert!(error.is_empty());
-        } else {
-            assert!(error.contains("already running") && error.contains("tray"));
-        }
+        assert!(error.is_empty());
+        assert_eq!(guard.take_open_request().unwrap(), !background);
     }
     assert_eq!(fs::read(&path).unwrap(), b"invalid secret configuration");
     let blocked = directory.path().join("blocked.json");

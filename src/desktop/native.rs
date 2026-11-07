@@ -216,6 +216,7 @@ fn install_icon(
 
 struct NativeApp {
     desktop: Desktop,
+    activation: Option<Arc<super::instance::InstanceGuard>>,
     epoch: Instant,
     smoke: bool,
     background: bool,
@@ -225,6 +226,19 @@ struct NativeApp {
 }
 impl eframe::App for NativeApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if !self.desktop.quitting
+            && let Some(owner) = &self.activation
+        {
+            match owner.take_open_request() {
+                Ok(true) => self.desktop.action(Action::Open, ctx),
+                Ok(false) => {}
+                Err(_) => {
+                    self.activation = None;
+                    self.desktop.action(Action::Open, ctx);
+                    self.desktop.error = Some(DesktopError::Activation);
+                }
+            }
+        }
         let ms = self.epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
         if self.smoke && self.background && self.phase == 0 && !self.desktop.visible {
             self.smoke_flags.fetch_or(64, Ordering::Relaxed);
@@ -526,13 +540,14 @@ fn run_with_directory(
         match super::instance::InstanceGuard::acquire(&path).map_err(|_| DesktopError::Instance)? {
             Some(guard) => {
                 options.configuration = Some(guard.configuration_path().to_owned());
-                Some(guard)
+                Some(Arc::new(guard))
             }
             None => {
                 return if options.background {
                     Ok(())
                 } else {
-                    Err(DesktopError::AlreadyRunning)
+                    super::instance::InstanceGuard::request_open(&path)
+                        .map_err(|_| DesktopError::Activation)
                 };
             }
         }
@@ -564,6 +579,7 @@ fn run_with_directory(
             crate::release::service::UpdateService::packaged()
         };
         let app_flags = flags.clone();
+        let activation = instance.clone();
         let native_options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_inner_size([960.0, 680.0])
@@ -586,6 +602,7 @@ fn run_with_directory(
                     desktop.updates = updates;
                     Box::new(NativeApp {
                         desktop,
+                        activation,
                         epoch: Instant::now(),
                         smoke: options.smoke,
                         background: options.background,

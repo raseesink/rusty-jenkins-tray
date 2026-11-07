@@ -1,4 +1,5 @@
 //! Cooperating session ownership; retain the OS handle, never delete a live lock inode.
+mod activation;
 use std::{
     fs::{self, File, TryLockError},
     io,
@@ -79,7 +80,10 @@ impl InstanceGuard {
             .ok_or(InstanceError)?
             .to_os_string();
         let folded = name.to_string_lossy().to_ascii_lowercase();
-        if folded.ends_with(".instance.lock") || folded.ends_with(".startup-journal") {
+        if folded.ends_with(".instance.lock")
+            || folded.ends_with(".startup-journal")
+            || folded.ends_with(".instance.open")
+        {
             return Err(InstanceError);
         }
         name.push(".instance.lock");

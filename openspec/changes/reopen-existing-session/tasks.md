@@ -1,7 +1,7 @@
 ## 1. Scoped reveal handoff
 
-- [ ] 1.1 Write failing mailbox/cross-process tests for coalescing, distinct/aliased targets, reserved suffix, invalid artifacts, filesystem failures and owner exit; implement guarded request submission and consumption until they pass.
-- [ ] 1.2 Write failing native startup/logic tests for duplicate foreground submission, silent background duplicates, hidden-owner Open, failure-only reveal, shutdown suppression and retained ownership/state; implement native wiring without changing smoke isolation until they pass.
+- [x] 1.1 Write failing mailbox/cross-process tests for coalescing, distinct/aliased targets, reserved suffix, invalid artifacts, filesystem failures and owner exit; implement guarded request submission and consumption until they pass.
+- [x] 1.2 Write failing native startup/logic tests for duplicate foreground submission, silent background duplicates, hidden-owner Open, failure-only reveal, shutdown suppression and retained ownership/state; implement native wiring without changing smoke isolation until they pass.
 
 ## 2. Quality and review
 

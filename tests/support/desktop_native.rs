@@ -240,6 +240,7 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     monitor.stop();
     monitor.join().unwrap();
     let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+        activation: None,
         background: false,
         desktop: Desktop::new(configuration, Box::new(monitor), Box::new(TestTray)),
         epoch: Instant::now(),
@@ -305,6 +306,85 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     output.textures_delta.clear();
     assert_eq!(flags.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn native_owner_consumes_reveal_once_preserves_state_and_ignores_it_after_quit() {
+    use super::super::instance::InstanceGuard;
+    for failed in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let owner = Arc::new(InstanceGuard::acquire(&path).unwrap().unwrap());
+        let (configuration, monitor, _, _, _) = prepare(&LaunchOptions {
+            smoke: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut desktop = Desktop::new(configuration, Box::new(monitor), Box::new(TestTray));
+        desktop.visible = false;
+        desktop.search = "Retained query".into();
+        let observed = owner.clone();
+        let smoke_output = root.path().to_owned();
+        let mut h = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+            desktop,
+            activation: Some(owner),
+            epoch: Instant::now(),
+            smoke: false,
+            background: true,
+            smoke_output,
+            phase: 0,
+            smoke_flags: Arc::new(AtomicU32::new(0)),
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while h.state().desktop.report.is_none() {
+            assert!(Instant::now() < deadline);
+            h.step();
+        }
+        let report = h.state().desktop.report.clone();
+        let revision = h.state().desktop.expected;
+        if failed {
+            std::fs::write(
+                path.with_file_name("settings.json.instance.open"),
+                "retained conflict",
+            )
+            .unwrap();
+        } else {
+            InstanceGuard::request_open(&path).unwrap();
+        }
+        h.step();
+        assert!(h.state().desktop.visible);
+        assert_eq!(h.state().desktop.search, "Retained query");
+        assert_eq!(h.state().desktop.report, report);
+        assert_eq!(h.state().desktop.expected, revision);
+        assert!(InstanceGuard::acquire(&path).unwrap().is_none());
+        h.state_mut().desktop.visible = false;
+        h.step();
+        assert!(
+            !h.state().desktop.visible,
+            "consumption or error does not repeat focus"
+        );
+        if failed {
+            assert_eq!(h.state().desktop.error, Some(DesktopError::Activation));
+            assert!(h.state().activation.is_none());
+            assert_eq!(
+                std::fs::read_to_string(path.with_file_name("settings.json.instance.open"))
+                    .unwrap(),
+                "retained conflict"
+            );
+        } else {
+            h.state_mut()
+                .desktop
+                .action(Action::Quit, &egui::Context::default());
+            InstanceGuard::request_open(&path).unwrap();
+            h.step();
+            assert!(!h.state().desktop.visible);
+            assert!(
+                observed.take_open_request().unwrap(),
+                "Quit never consumes or acts on reveal"
+            );
+        }
+    }
+    assert!(DesktopError::Activation.to_string().contains("reopen"));
+}
 #[test]
 fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
     for background in [false, true] {
@@ -330,6 +410,7 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
         desktop.report = Some(initial.report);
         desktop.visible = !background;
         let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+            activation: None,
             background,
             desktop,
             epoch: Instant::now(),
@@ -510,16 +591,34 @@ fn instance_admission_precedes_settings_and_keeps_ownership_across_launch() {
             ..Default::default()
         };
         let result = run_with(options, &mut |_, _| panic!("duplicate launched services"));
+        assert_eq!(result, Ok(()));
+        assert_eq!(held.take_open_request().unwrap(), !background);
+    }
+    assert!(DesktopError::AlreadyRunning.to_string().contains("tray"));
+    let marker = path.with_file_name("settings.json.instance.open");
+    std::fs::write(&marker, "retained conflict").unwrap();
+    for background in [false, true] {
         assert_eq!(
-            result,
+            run_with(
+                LaunchOptions {
+                    configuration: Some(path.clone()),
+                    background,
+                    ..Default::default()
+                },
+                &mut |_, _| panic!("duplicate started services")
+            ),
             if background {
                 Ok(())
             } else {
-                Err(DesktopError::AlreadyRunning)
+                Err(DesktopError::Activation)
             }
         );
     }
-    assert!(DesktopError::AlreadyRunning.to_string().contains("tray"));
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap(),
+        "retained conflict"
+    );
+    std::fs::remove_file(marker).unwrap();
     drop(held);
     assert!(
         !directory
