@@ -73,13 +73,20 @@ zeroizing containers. This is not a guarantee of erasing allocator/parser scratc
 storage, OS copies, original files or caller-created copies.
 
 Compatibility notices identify certificate-bypass controllers and flag custom
-sound paths, unstable-notification policy, window-icon preferences
+sound paths and unstable-notification policy
 and persisted acknowledgements. A separate notice identifies legacy sound-only
 settings: Rust sounds require enabled desktop alerts, while the original played
 sounds independently. Import retains both switches without silently enabling
 balloons. No certificate bypass, custom sound file access
 or acknowledgement policy is enabled. Claim plugin state is ignored as excluded
 from product scope. Notices must be shown by the later confirmation workflow.
+
+Window-icon preferences are supported: JSON defaults off and indexed properties
+default on, matching their respective original loaders. Preview discloses
+**Status window icon: On/Off**. The current choice is replaced only when the
+explicit preference-replacement checkbox is selected; server-only imports retain
+it. Native window-icon presentation depends on the platform and does not change
+the macOS Dock icon.
 
 The decoder rejects malformed, unknown or duplicate fields, invalid preferences,
 URLs/selection identities and unsupported secrets. It accepts at most 4 MiB,

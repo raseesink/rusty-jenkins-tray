@@ -170,3 +170,19 @@ changing its query. **Escape** clears a focused search and releases focus.
 Hover Refresh or Search jobs for shortcut hints. Held keys do not repeat these
 commands. Settings, About, job dialogs, hidden/unfocused windows and shutdown
 retain keyboard ownership; same-frame navigation takes precedence.
+
+## Optional status window icon
+
+Settings → Presentation offers **Show build status in window icon**, saved
+immediately and disabled by default for existing Rust settings. It mirrors the
+tray's acknowledgement-aware health and activity frames in the native window
+icon. Disabling it restores the platform default. The tray keeps its normal
+status behavior independently; an icon preference change does not refresh Jenkins,
+clear activity/acknowledgements or cancel queued alerts. A failed save retains the
+old setting and shows a nearby error.
+
+Native presentation depends on the OS. Windows can display window/taskbar icons;
+the installed winit macOS backend ignores native window-icon updates, so this
+control does not change the Dock icon. Local macOS smoke verifies lifecycle and
+acceptance of commands, not visible Windows taskbar pixels. Actual Windows visual
+verification of this feature remains open.

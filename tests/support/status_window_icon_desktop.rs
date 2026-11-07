@@ -105,3 +105,38 @@ fn saved_icon_changes_are_local_and_acknowledgement_controls_health() {
     let _ = icons(h.state_mut(), &ctx, 1);
     assert_eq!(h.state().status(), status);
 }
+
+#[test]
+fn idle_frames_and_page_navigation_do_not_restart_icon_animation() {
+    let mut c = config();
+    c.set_status_window_icon(true);
+    let (mut desktop, monitor, _) = setup(c);
+    let mut initial = update(0);
+    initial
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .color = "red".into();
+    monitor.borrow_mut().updates.push(initial);
+    let ctx = egui::Context::default();
+    assert_eq!(icons(&mut desktop, &ctx, 0).len(), 1);
+    assert!(!desktop.status().building);
+    desktop.action(Action::About, &ctx);
+    assert!(icons(&mut desktop, &ctx, 125).is_empty());
+    desktop.settings_open = true;
+    assert!(icons(&mut desktop, &ctx, 250).is_empty());
+    desktop.action(Action::Hide, &ctx);
+    assert!(icons(&mut desktop, &ctx, 375).is_empty());
+    monitor.borrow_mut().updates.push(update(0));
+    let commands = icons(&mut desktop, &ctx, 500);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(
+        commands[0].as_ref().unwrap().rgba,
+        rusty_jenkins_tray::tray::icon_rgba(desktop.status(), 500)
+    );
+}
