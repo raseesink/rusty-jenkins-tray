@@ -92,6 +92,11 @@ Per-project tokens/cause, durable removal and refresh preferences are complete. 
 
 ## Remaining work
 
+The scoped queue follow-up now proves readable/non-cancellable 422, hidden-item
+404, observed authorized removal and cached retired-ID 500 on the pinned real
+controller. Review verifies that an old ID cannot remove replacement work for the
+same job. See `docs/reviews/scoped-queue-cancellation-acceptance.md`.
+
 1. **Platform evidence:** Run the configured Windows CI and full application on a real Windows host. Verify tray/window lifecycle, native credential vault, registry login registration and alerts. Exercise actual login sessions on both platforms and positive notification presentation/click behavior. Current macOS smoke, fixture tests and isolated Windows module compilation do not establish these outcomes.
 2. **Live Jenkins evidence:** Core reads/discovery, polling/cancellation, CSRF/session behavior and run/abort/queue actions now pass against real Jenkins LTS 2.580.2 on macOS. Real pinned folder/multibranch/organization API traversal and encoded branch identities also pass through factory-seeded plugin jobs. Scoped Matrix Authorization now verifies filtered inventories, denied writes without side effects and saved-job stale/recovery under permission changes; see `docs/reviews/live-permission-acceptance.md`. Verify SCM scanning/checkout, broader supported versions/permission schemes and Windows execution. HTTP fixtures remain necessary for malformed/timeout/no-replay cases and are not a substitute for those remaining live scenarios.
 3. **Operational parity:** Extend fixed diagnostic categories to broader service failures if needed; bounded persistent startup lifecycle evidence is implemented. The offline signed metadata contract is implemented; provision the release root/endpoint and key lifecycle, then connect the implemented background checks to explicit verified update delivery. About and in-memory support copying are complete.

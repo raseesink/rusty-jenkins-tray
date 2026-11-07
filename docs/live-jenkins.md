@@ -186,3 +186,9 @@ Jenkins version: the left-queue cache still resolves the item, but removing it
 again fails. The client preserves that failure and never interprets it as success
 or automatically retries. These statuses describe the executed version, not every
 Jenkins release.
+
+Review also submits a deliberately new item for the same blocked job and observes
+a different ID. Requesting cancellation of the retired ID retains the replacement
+unchanged; cleanup explicitly cancels that new ID and observes absence. See the
+[cycle review](reviews/scoped-queue-cancellation-acceptance.md) for execution and
+coverage evidence.

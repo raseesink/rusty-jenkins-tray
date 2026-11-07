@@ -110,6 +110,35 @@ fn scoped_queue_acceptance(
     println!(
         "PASS authorized scoped queue removal and cached retired-ID 500 without invented build"
     );
+
+    // A deliberate new submission must not be substituted for the retired ID.
+    admin
+        .trigger_build(&job)
+        .expect("owned replacement submission");
+    let replacement = observe("scoped replacement queue identity", || {
+        reader
+            .snapshot(&job)
+            .unwrap()
+            .queue_item
+            .and_then(|item| item.id)
+    });
+    assert_ne!(replacement, id);
+    assert_eq!(admin.cancel_queue_item(id), Err(TriggerError::Http(500)));
+    let retained = admin.snapshot(&job).unwrap();
+    assert_eq!(
+        retained.queue_item.and_then(|item| item.id),
+        Some(replacement)
+    );
+    assert!(retained.last_build.is_none());
+    admin
+        .cancel_queue_item(replacement)
+        .expect("authorized replacement cleanup");
+    observe("replacement queue removal", || {
+        let snapshot = reader.snapshot(&job).unwrap();
+        assert!(snapshot.last_build.is_none());
+        snapshot.queue_item.is_none().then_some(())
+    });
+    println!("PASS retired-ID failure preserves independently observed replacement queue item");
 }
 
 pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {

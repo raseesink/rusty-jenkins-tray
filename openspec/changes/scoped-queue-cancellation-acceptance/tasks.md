@@ -5,5 +5,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Run default/full tests, real profiles, formatting, strict Clippy and native/100% production line/function/region coverage gates; retain execution evidence.
-- [ ] 2.2 Review independent observations, denial side effects and retired identity, fix findings and repeat affected checks, then sync/archive the spec with separate commits.
+- [x] 2.1 Run default/full tests, real profiles, formatting, strict Clippy and native/100% production line/function/region coverage gates; retain execution evidence.
+- [x] 2.2 Review independent observations, denial side effects and retired identity, fix findings and repeat affected checks, then sync/archive the spec with separate commits.
