@@ -58,3 +58,14 @@ extracted static-CRT package evidence must precede spec synchronization/archive.
 The earlier smoke cycle and publisher verification retain their separate pending
 gates. Positive publisher fixtures, public signing/delivery, actual login sessions
 and positive notification presentation/activation are still required elsewhere.
+
+## Complete source cross-check follow-up
+
+On 2026-11-08, a verified workspace-local llvm-mingw compiler removed the earlier
+AWS-LC compiler prerequisite failure. The actual complete project at source
+revision `e93e8694c55a43d4e3499431b658b4e03a56dd99` passes locked all-target/
+all-feature Windows GNU cargo check and strict Clippy. This supersedes the
+earlier missing-compiler limit for source checking only. It does not execute
+the Windows policy tests or establish native rendering, coverage or packaging.
+Tasks 2.2 and 2.3 remain open. See
+`docs/reviews/windows-cross-compiler-check.md` and `docs/windows-cross-check.md`.

@@ -95,3 +95,14 @@ The default target passes three tests and reports this fourth test ignored;
 strict all-target/all-feature Clippy passes. No suitable signed fixture was
 supplied, so the positive test has not executed and task 2.3 stays open. Shipping
 production source is unchanged after the full 100% macOS gate above.
+
+## Complete Windows source-check follow-up
+
+The full real project now passes locked all-target/all-feature Windows GNU cargo
+check and strict Clippy using a verified workspace-local llvm-mingw compiler.
+This includes the actual Authenticode adapter and its test source rather than
+only the earlier isolated scratch module. Source revision:
+`e93e8694c55a43d4e3499431b658b4e03a56dd99`; see
+`docs/reviews/windows-cross-compiler-check.md`. This is type checking on macOS,
+not Windows PowerShell execution, unsigned/signed native verification or native
+coverage. All pending publisher tasks and fixture requirements remain open.
