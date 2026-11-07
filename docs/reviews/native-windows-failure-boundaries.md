@@ -48,3 +48,27 @@ login-launch integration tests pass. Formatting and strict all-target/all-featur
 Clippy pass. Native alert operations and the final clean full/native coverage
 gate remain pending; accumulated earlier source coverage is not a fresh gate for
 these changed internals.
+
+## Alert operations checkpoint
+
+Implementation: `88b7239`. The operation-trace tests failed first against the
+missing private trait. Native operations now forward each existing registry and
+WinRT primitive; permission/send orchestration uses those same boundaries with
+either native handles or recording fixtures. Public NativeAlerts APIs and default
+application identity remain unchanged.
+
+Review compared the native call sequence and arguments: HKCU AppUserModelId key,
+DisplayName and ShowInSettings values, notifier identity, permission Setting,
+XmlDocument creation/load, toast construction and Show are preserved. Check does
+not create registration, send does not register, and neither flow retries. Every
+primitive failure is injected through shipping orchestration and checked against
+the exact trace prefix and fixed Native result. Missing identity produces
+NotDetermined only for inspection; registration failure remains Native. XML input
+is asserted against the existing payload generator. Handle types remain associated
+private types, with no invalid native handles or global fault selector.
+
+Both the deterministic trace test and real disposable registration/send fixture
+pass under instrumentation outside the sandbox. Strict Clippy passes. Native OS
+request acceptance does not prove visible notification delivery. No additional
+findings arose in this checkpoint. All three boundary implementation tasks are
+complete; clean full/native coverage and final review/archive remain open.
