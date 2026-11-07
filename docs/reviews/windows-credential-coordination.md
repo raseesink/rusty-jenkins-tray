@@ -123,3 +123,25 @@ fault selector. It adds no public injection point, dependency or global switch.
 All three focused instrumented tests, all 11 real instance lifecycle integration
 tests, formatting and strict Clippy pass. No additional findings arose. Recollect
 clean full/native coverage for this changed source before evaluating thresholds.
+
+## Current clean run and reporting discrepancy
+
+The latest clean full instrumented suite completes with exit 0. Instrumented
+foreground/background desktop smoke and all four credential smoke/contention
+tests pass. The current static-CRT release was rebuilt, packaged as
+`target/package/RustyJenkinsTray-windows-x64-current.zip`, and passed the shipping
+extraction/identity/hash/byte/native-smoke verifier with fresh captures under
+`target/windows-current-release-smoke`. The ZIP remains unsigned development
+output; it is not a signed installer or remote CI result.
+
+The strict summary still exits 1 at 100% functions, 99.99% lines and 99.92%
+regions (one line and 11 regions reported missed). JSON export is retained at
+`target/windows-final-coverage.json`. Its file summaries identify bundle, config,
+instance, discovery and login store, but their file segments have no zero-count
+covered segments; aggregating exported function regions by normalized source
+coordinate across binaries likewise finds no zero-count region. This discrepancy
+requires investigating LLVM's per-binary/function-instantiation summarization.
+It is not proof that the gate passes or permission to exclude those files. Do not
+add speculative source branches or declare an LLVM defect without stronger evidence.
+Keep final coverage tasks and archives open until a reproducible report satisfies
+the unchanged thresholds or an actual remaining test gap is found and covered.
