@@ -68,6 +68,50 @@ fn next_build(server: &Controller) -> u64 {
         .unwrap();
     response_json(response)["nextBuildNumber"].as_u64().unwrap()
 }
+
+fn scoped_queue_acceptance(
+    server: &Controller,
+    admin: &JenkinsClient,
+    reader: &JenkinsClient,
+    hidden: &JenkinsClient,
+) {
+    let job = server.job("queued");
+    admin.trigger_build(&job).expect("owned blocked submission");
+    let id = observe("scoped observed queue identity", || {
+        reader
+            .snapshot(&job)
+            .unwrap()
+            .queue_item
+            .and_then(|item| item.id)
+    });
+    assert!(id > 0 && id <= i64::MAX as u64);
+    for (client, expected_status) in [(reader, 422), (hidden, 404)] {
+        assert_eq!(
+            client.cancel_queue_item(id),
+            Err(TriggerError::Http(expected_status))
+        );
+        let retained = admin.snapshot(&job).unwrap();
+        assert_eq!(retained.queue_item.and_then(|item| item.id), Some(id));
+        assert!(retained.last_build.is_none());
+    }
+    println!(
+        "PASS scoped queue 422/hidden 404 denial retains exact observed ID and no completed build"
+    );
+    admin
+        .cancel_queue_item(id)
+        .expect("authorized observed-ID cancellation");
+    observe("scoped queue removal", || {
+        let snapshot = admin.snapshot(&job).unwrap();
+        assert!(snapshot.last_build.is_none());
+        snapshot.queue_item.is_none().then_some(())
+    });
+    assert_eq!(admin.cancel_queue_item(id), Err(TriggerError::Http(500)));
+    assert!(reader.snapshot(&job).unwrap().queue_item.is_none());
+    println!(
+        "PASS authorized scoped queue removal and cached retired-ID 500 without invented build"
+    );
+}
+
 pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
     let server = Controller::start(runtime, Some(&plugins));
     let reader_token =
@@ -287,6 +331,7 @@ pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
     assert!(reader.snapshot(&server.job("success")).is_ok());
     assert_eq!(next_build(&server), 2);
     println!("PASS unsupported fixture control rejects without changing restored permissions");
+    scoped_queue_acceptance(&server, &admin, &reader, &builder);
     let addr = server.addr;
     let home = server.home.path().to_owned();
     drop(server);

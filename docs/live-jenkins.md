@@ -174,3 +174,15 @@ sixteen pinned archives and the core profile stages none. Tokens and controller
 logs remain temporary; retained output contains fixed stages/version/counts only.
 Real macOS execution is recorded in the cycle review. Windows execution, other
 authorization schemes and SCM checkout are not established by these tests.
+
+The same permission invocation also exercises queue cancellation. The
+administrator submits the intentionally blocked job; the reader observes its
+actual queue ID but lacks Cancel permission (422), while the builder cannot read
+that job (404). Independent administrator snapshots after each denial retain the
+same ID with no completed build. Authorized cancellation acknowledges with 204;
+bounded snapshots then prove absence without inventing a completed build. An
+explicit subsequent request for the cached retired ID returns 500 on this pinned
+Jenkins version: the left-queue cache still resolves the item, but removing it
+again fails. The client preserves that failure and never interprets it as success
+or automatically retries. These statuses describe the executed version, not every
+Jenkins release.
