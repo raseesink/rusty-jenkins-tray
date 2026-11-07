@@ -105,6 +105,16 @@ exposes a shutdown/publication ordering race to fix, not a reason to weaken the
 assertion. Coverage measures 100% functions, 99.98% lines and 99.90% regions, but
 the failed suite/native credential gate prevents declaring validation complete.
 
+Finalization: the credential coordination and discovery ordering fixes are
+reviewed and committed. The current full Windows suite, native desktop/vault
+smokes, release ZIP verifier and strict 100% line/function/region gate pass; see
+docs/reviews/windows-credential-coordination.md for final evidence. This technical
+change is archived at
+`openspec/changes/archive/2026-11-07-native-windows-failure-boundaries`; it has no
+spec delta. Private package preparation remains open because its required macOS
+prepared-bundle smoke has not run here. The user requested stopping after this
+cycle; no next feature is started.
+
 ## Discovery teardown ordering fix
 
 Added a deterministic regression that records admission state when the discovery

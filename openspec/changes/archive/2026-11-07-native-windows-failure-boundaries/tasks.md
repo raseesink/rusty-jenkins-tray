@@ -7,4 +7,4 @@
 ## 2. Review and validation
 
 - [x] 2.1 Verify formatting, strict all-target/all-feature Clippy, complete instrumented Windows suite, native desktop/vault smokes and coverage reports; keep real adapters measured, close remaining failure gaps and enforce 100% lines/functions/regions without exclusions.
-- [ ] 2.2 Review native call/argument parity, fault placement, operation ordering, redaction and lack of side effects; fix findings with regressions, commit review, archive this technical change (no spec deltas), and reassess the separate macOS/package-preparation gate honestly.
+- [x] 2.2 Review native call/argument parity, fault placement, operation ordering, redaction and lack of side effects; fix findings with regressions, commit review, archive this technical change (no spec deltas), and reassess the separate macOS/package-preparation gate honestly.
