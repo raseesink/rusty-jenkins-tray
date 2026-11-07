@@ -140,12 +140,21 @@ impl Drop for DiscoveryWorker {
     }
 }
 
+struct CloseAdmission<'a>(&'a AtomicBool);
+impl Drop for CloseAdmission<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 fn work(
     mut source: Box<dyn DiscoverySource>,
     requests: Receiver<Request>,
     publish: Sender<DiscoveryUpdate>,
     control: Arc<Control>,
 ) {
+    // Locals drop before parameters on normal exit and unwind. Close admission
+    // before dropping publish can tell consumers the worker has disappeared.
+    let _admission = CloseAdmission(&control.stop);
     while let Ok(mut request) = requests.recv() {
         for next in requests.try_iter() {
             request = next;

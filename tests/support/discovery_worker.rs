@@ -1,4 +1,59 @@
 use super::*;
+#[test]
+fn worker_exit_closes_admission_before_source_destruction_even_on_panic() {
+    struct Source {
+        control: Arc<Control>,
+        observed: Arc<AtomicBool>,
+        panic: bool,
+    }
+    impl DiscoverySource for Source {
+        fn discover(
+            &mut self,
+            _: &str,
+            _: &dyn Fn() -> bool,
+        ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+            assert!(!self.control.stop.load(Ordering::Acquire));
+            if self.panic {
+                panic!("fixture worker failure");
+            }
+            Ok(vec![])
+        }
+    }
+    impl Drop for Source {
+        fn drop(&mut self) {
+            self.observed
+                .store(self.control.stop.load(Ordering::Acquire), Ordering::Release);
+        }
+    }
+    for panic in [false, true] {
+        let control = Arc::new(Control::default());
+        let observed = Arc::new(AtomicBool::new(false));
+        let (commands, requests) = mpsc::channel();
+        commands
+            .send(Request {
+                id: 0,
+                controller: "https://fixture.invalid/".into(),
+            })
+            .unwrap();
+        drop(commands);
+        let (publish, updates) = mpsc::channel();
+        drop(updates);
+        let source = Box::new(Source {
+            control: control.clone(),
+            observed: observed.clone(),
+            panic,
+        });
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            work(source, requests, publish, control.clone())
+        }));
+        assert_eq!(result.is_err(), panic);
+        assert!(
+            observed.load(Ordering::Acquire),
+            "source teardown must observe closed admission"
+        );
+        assert!(control.stop.load(Ordering::Acquire));
+    }
+}
 struct Source {
     control: Option<Arc<Control>>,
 }
