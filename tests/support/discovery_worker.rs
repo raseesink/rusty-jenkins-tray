@@ -1,5 +1,19 @@
 use super::*;
 #[test]
+fn closed_command_receiver_rejects_a_request_without_false_admission() {
+    let (commands, requests) = mpsc::channel();
+    drop(requests);
+    let worker = DiscoveryWorker {
+        commands,
+        control: Arc::new(Control::default()),
+        thread: None,
+    };
+    assert_eq!(
+        worker.request("https://fixture.invalid/"),
+        Err(WorkerError::Closed)
+    );
+}
+#[test]
 fn worker_exit_closes_admission_before_source_destruction_even_on_panic() {
     struct Source {
         control: Arc<Control>,

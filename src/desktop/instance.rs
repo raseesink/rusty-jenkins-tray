@@ -18,6 +18,40 @@ impl From<io::Error> for InstanceError {
         Self
     }
 }
+trait OwnershipPaths {
+    fn absolute(&mut self, path: &Path) -> io::Result<PathBuf>;
+    fn create_parent(&mut self, path: &Path) -> io::Result<()>;
+    fn canonicalize(&mut self, path: &Path) -> io::Result<PathBuf>;
+    fn metadata(&mut self, path: &Path) -> io::Result<fs::Metadata>;
+    fn symlink_metadata(&mut self, path: &Path) -> io::Result<fs::Metadata>;
+    fn open(&mut self, path: &Path) -> io::Result<File>;
+}
+struct NativePaths;
+impl OwnershipPaths for NativePaths {
+    fn absolute(&mut self, path: &Path) -> io::Result<PathBuf> {
+        std::path::absolute(path)
+    }
+    fn create_parent(&mut self, path: &Path) -> io::Result<()> {
+        fs::create_dir_all(path)
+    }
+    fn canonicalize(&mut self, path: &Path) -> io::Result<PathBuf> {
+        fs::canonicalize(path)
+    }
+    fn metadata(&mut self, path: &Path) -> io::Result<fs::Metadata> {
+        fs::metadata(path)
+    }
+    fn symlink_metadata(&mut self, path: &Path) -> io::Result<fs::Metadata> {
+        fs::symlink_metadata(path)
+    }
+    fn open(&mut self, path: &Path) -> io::Result<File> {
+        File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+    }
+}
 
 pub struct InstanceGuard {
     file: File,
@@ -33,7 +67,13 @@ impl Drop for InstanceGuard {
 impl InstanceGuard {
     /// None means another cooperating process owns this exact resolved target.
     pub fn acquire(path: &Path) -> Result<Option<Self>, InstanceError> {
-        let configuration = resolve(path)?;
+        Self::acquire_with(path, &mut NativePaths)
+    }
+    fn acquire_with(
+        path: &Path,
+        files: &mut impl OwnershipPaths,
+    ) -> Result<Option<Self>, InstanceError> {
+        let configuration = resolve(path, files)?;
         let mut name = configuration
             .file_name()
             .ok_or(InstanceError)?
@@ -44,18 +84,13 @@ impl InstanceGuard {
         }
         name.push(".instance.lock");
         let artifact = configuration.with_file_name(name);
-        match fs::symlink_metadata(&artifact) {
+        match files.symlink_metadata(&artifact) {
             Ok(metadata) if !metadata.is_file() => return Err(InstanceError),
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(artifact)?;
+        let file = files.open(&artifact)?;
         let result = file.try_lock();
         finish_lock(file, configuration, result)
     }
@@ -63,20 +98,21 @@ impl InstanceGuard {
         &self.configuration
     }
 }
-fn resolve(path: &Path) -> Result<PathBuf, InstanceError> {
-    let absolute = std::path::absolute(path)?;
+fn resolve(path: &Path, files: &mut impl OwnershipPaths) -> Result<PathBuf, InstanceError> {
+    let absolute = files.absolute(path)?;
     let parent = absolute.parent().ok_or(InstanceError)?;
-    fs::create_dir_all(parent)?;
+    files.create_parent(parent)?;
     let name = absolute.file_name().ok_or(InstanceError)?;
-    match fs::symlink_metadata(&absolute) {
+    match files.symlink_metadata(&absolute) {
         Ok(_) => {
-            let resolved = fs::canonicalize(&absolute)?;
-            if !fs::metadata(&resolved)?.is_file() {
+            let resolved = files.canonicalize(&absolute)?;
+            if !files.metadata(&resolved)?.is_file() {
                 return Err(InstanceError);
             }
             Ok(resolved)
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::canonicalize(parent)
+        Err(error) if error.kind() == io::ErrorKind::NotFound => files
+            .canonicalize(parent)
             .map(|parent| parent.join(name))
             .map_err(Into::into),
         Err(error) => Err(error.into()),

@@ -1,4 +1,20 @@
 use super::*;
+#[cfg(windows)]
+#[test]
+fn sharing_denied_entry_is_an_error_rather_than_absence() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("entry");
+    fs::write(&path, "retained").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert_eq!(FileStore::new(path.clone()).read(), Err(Error::Storage));
+    drop(held);
+    assert_eq!(fs::read_to_string(path).unwrap(), "retained");
+}
 #[test]
 fn ancestor_metadata_failures_stop_without_false_absence() {
     let directory = tempfile::tempdir().unwrap();
