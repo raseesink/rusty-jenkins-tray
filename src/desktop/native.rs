@@ -227,9 +227,10 @@ impl eframe::App for NativeApp {
             if self.background && phase == 1 {
                 self.desktop.action(Action::Open, ctx);
             }
-            if let Some(action) = smoke_action(phase) {
-                self.desktop.action(action, ctx);
-            }
+            self.desktop.action(
+                smoke_action(phase).expect("smoke transitions enter lifecycle stages 1 through 4"),
+                ctx,
+            );
             if phase == 1 {
                 capture(
                     ctx,
@@ -262,10 +263,10 @@ impl eframe::App for NativeApp {
             if self.desktop.report.is_some() {
                 flags |= 1;
             }
-            if !self.desktop.visible {
+            if phase == 2 && !self.desktop.visible {
                 flags |= 2;
             }
-            if phase >= 3 && self.desktop.visible {
+            if phase == 3 && self.desktop.visible {
                 flags |= 4;
             }
             if self.desktop.closed && self.desktop.error.is_none() {

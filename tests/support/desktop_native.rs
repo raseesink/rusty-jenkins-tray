@@ -215,6 +215,11 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     harness.state_mut().epoch = Instant::now() - Duration::from_secs(21);
     harness.step();
     assert_eq!(harness.state().phase, 4);
+    assert_eq!(
+        harness.state().smoke_flags.load(Ordering::Relaxed) & 4,
+        0,
+        "watchdog shutdown is not evidence of a reopen"
+    );
     let flags = Arc::new(AtomicU32::new(0));
     let ctx = egui::Context::default();
     let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
@@ -297,6 +302,11 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
         harness.step();
         if background {
             assert_eq!(harness.state().smoke_flags.load(Ordering::Relaxed) & 64, 64);
+            assert_eq!(
+                harness.state().smoke_flags.load(Ordering::Relaxed) & 2,
+                0,
+                "initial hidden startup is not the later hide action"
+            );
         }
         for phase in 1..=4 {
             // The headless harness supplies capture acknowledgements; real native smoke
