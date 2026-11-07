@@ -256,6 +256,9 @@ impl UpdateService {
     pub fn version(&self) -> Option<&semver::Version> {
         self.release.as_ref().map(VerifiedRelease::version)
     }
+    pub fn release(&self) -> Option<&VerifiedRelease> {
+        self.release.as_ref()
+    }
     pub fn can_check(&self) -> bool {
         self.source.is_some() && self.state != State::Stopped && self.pending.is_none()
     }

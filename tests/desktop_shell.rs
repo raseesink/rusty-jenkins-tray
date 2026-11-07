@@ -27,6 +27,9 @@ mod keyboard_access;
 #[path = "support/tray_navigation.rs"]
 mod tray_navigation;
 
+#[path = "support/update_download_desktop.rs"]
+mod update_download_desktop;
+
 type VerifyRefresh = Box<dyn Fn(&Configuration)>;
 
 #[derive(Default)]

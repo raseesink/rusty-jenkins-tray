@@ -88,3 +88,37 @@ Advanced host integrations may supply a trusted `CheckSpawner` through `UpdateSe
 Settings provides **Automatically check for updates**, saved immediately. It defaults to enabled, including for older settings without the field. Disable it to prevent startup/hourly checks; manual **Check for updates** remains available. An accepted check finishes normally and keeps its authenticated result. Enabling while idle schedules a check on the next tick; enabling during a pending check waits until one hour after that check completes. There is no extra queued request.
 
 The setting takes effect only after persistence succeeds. A failed save shows an explicit error and keeps the committed checkbox/service policy for retry. A change solely to this preference does not refresh Jenkins, invalidate queued alerts or reset acknowledgement/activity/drafts. About describes the automatic policy separately from whether a publisher is configured. No production publisher feed/key is provisioned by toggling this setting.
+
+## Save a verified update archive
+
+When a configured build offers an authenticated compatible release, About shows
+**Archive destination** and **Download verified archive**. Enter an absolute path
+ending in `.zip` beneath an existing folder, then activate Download. The path must
+be at most 4096 bytes and contain no NUL characters. Existing destinations are
+never replaced. The actual [native preview](screenshots/verified-update-download.png)
+uses synthetic metadata and a sample destination.
+
+The owned background worker captures that release and destination once. Editing
+the destination or checking for another release does not retarget an accepted
+transfer. The captured version/path, pending status and fixed success/failure
+feedback remain visible locally. Paths are not added to the support report.
+Monitoring, tray animation, navigation and refresh cancellation remain independent.
+
+The worker builds the existing isolated HTTPS transport with a 120-second network
+budget and verifies signed size, SHA-256 and metadata freshness through private
+non-replacing publication. No Jenkins credentials are used. A saved result means
+matching bytes were published at that time. It does not certify ZIP structure,
+OS publisher signing or installation; no link, extraction or execution follows.
+
+**Cancel download** requests cooperative cancellation and holds the single transfer
+slot until its worker returns. It cannot interrupt an active syscall or undo
+publication that already completed. A successful result remains saved after a
+late cancellation request. Quit requests cancellation and waits responsively to
+join accepted work, suppressing late UI feedback; an already saved archive may
+remain. Drop also cancels and joins. A failed or uncertain worker advises checking
+the destination before retrying; no request is replayed automatically.
+
+There is no automatic archive download: checking alone and opening About do not
+start a transfer. Unconfigured builds and fixture smoke cannot offer a release.
+A real publisher feed/key, platform signature validation and installation/public
+release delivery still require separate work.

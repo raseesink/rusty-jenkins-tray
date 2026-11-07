@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::{collections::HashSet, fmt};
 
 pub mod artifact;
+pub mod download;
 pub mod service;
 pub mod transport;
 
@@ -94,7 +95,7 @@ struct Artifact {
 }
 
 /// Authenticated metadata only: artifact bytes and OS publisher signing remain unverified.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct VerifiedRelease {
     version: Version,
     target: Target,

@@ -2,6 +2,17 @@ use super::*;
 use crate::release::service::State;
 
 impl Desktop {
+    pub fn request_download(&mut self) -> bool {
+        if self.quitting {
+            return false;
+        }
+        let Some(release) = self.updates.release() else {
+            return false;
+        };
+        self.downloads
+            .request(release, self.download_destination.clone().into())
+    }
+
     pub(super) fn show_updates(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.heading("Application updates");
@@ -29,5 +40,65 @@ impl Desktop {
             "Automatic update checks are disabled. You can still check manually."
         });
         ui.label("Accepted checks finish normally. Checks do not download or install updates.");
+        self.show_download(ui);
+    }
+
+    fn show_download(&mut self, ui: &mut egui::Ui) {
+        use crate::release::download::State;
+        if self.updates.release().is_some() {
+            ui.separator();
+            ui.label(
+                "Save the verified update archive to an unused .zip file in an existing folder.",
+            );
+            let label = ui.label("Archive destination");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.download_destination)
+                    .desired_width(f32::INFINITY)
+                    .char_limit(4096)
+                    .hint_text("Absolute path ending in .zip"),
+            )
+            .labelled_by(label.id);
+            if ui
+                .add_enabled(
+                    !self.quitting && self.downloads.can_start(),
+                    egui::Button::new("Download verified archive"),
+                )
+                .clicked()
+            {
+                self.request_download();
+            }
+        }
+        if let (Some(version), Some(path)) =
+            (self.downloads.version(), self.downloads.destination())
+        {
+            ui.label(format!("Archive {version} · {}", path.display()));
+        }
+        match self.downloads.state() {
+            State::Downloading => {
+                ui.label("Downloading verified archive…");
+                if ui
+                    .add_enabled(!self.quitting, egui::Button::new("Cancel download"))
+                    .clicked()
+                {
+                    self.downloads.cancel();
+                }
+            }
+            State::Cancelling => {
+                ui.label("Cancellation requested. Waiting for the transfer to finish; an already saved file may remain.");
+            }
+            State::Saved => {
+                ui.label("Verified archive saved. No installation has been performed.");
+            }
+            State::Failed(error) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("Archive download failed. {error}"),
+                );
+            }
+            State::Idle | State::Stopped => {}
+        }
+        if self.updates.release().is_some() || self.downloads.state() != State::Idle {
+            ui.label("Downloads verify signed size and SHA-256. They do not verify OS signing or install the app. Cancellation is cooperative; a completed archive may remain.");
+        }
     }
 }

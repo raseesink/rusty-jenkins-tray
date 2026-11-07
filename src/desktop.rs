@@ -109,6 +109,8 @@ pub struct Desktop {
     pub alerts: Option<crate::alerts::AlertService>,
     pub login: Option<login_controls::Panel>,
     pub updates: crate::release::service::UpdateService,
+    pub downloads: crate::release::download::DownloadService,
+    pub download_destination: String,
     monitor: Box<dyn Monitoring>,
     tray: Box<dyn Tray>,
     policy: NotificationState,
@@ -153,6 +155,8 @@ impl Desktop {
             alerts: None,
             login: None,
             updates: crate::release::service::UpdateService::default(),
+            downloads: crate::release::download::DownloadService::default(),
+            download_destination: String::new(),
             policy: NotificationState::default(),
             expected: 0,
             quitting: false,
@@ -211,6 +215,7 @@ impl Desktop {
                 self.monitor.cancel();
             }
             Action::Quit => {
+                self.downloads.stop();
                 self.updates.stop();
                 self.about_open = false;
                 self.journal.record(Event::QuitRequested);
@@ -343,6 +348,7 @@ impl Desktop {
             Duration::from_millis(elapsed_ms),
             crate::release::service::unix_now(),
         );
+        self.downloads.poll();
         if let Some(service) = self.login.as_mut().and_then(|p| p.service.as_mut()) {
             service.poll();
         }
@@ -378,6 +384,7 @@ impl Desktop {
             if !self.closed
                 && self.monitor.is_finished()
                 && self.updates.is_finished()
+                && self.downloads.is_finished()
                 && self
                     .alerts
                     .as_ref()
@@ -421,6 +428,7 @@ impl Desktop {
                 }
                 self.closed = true;
                 self.updates.join();
+                self.downloads.join();
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         } else if !self.worker_failed {

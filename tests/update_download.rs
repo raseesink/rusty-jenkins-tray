@@ -1,0 +1,238 @@
+#[path = "support/update_https.rs"]
+mod https;
+use rusty_jenkins_tray::release::{
+    Target, VerifiedRelease,
+    download::{DownloadService, DownloadSource, DownloadTask, Error, HttpsDownload, State},
+    transport::{NetworkOptions, TransportError},
+    verify_release,
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+fn release() -> VerifiedRelease {
+    let (body, sig, key) = https::signed_metadata(b"archive", "https://updates.test/archive.zip");
+    verify_release(
+        &body,
+        sig.as_slice().try_into().unwrap(),
+        &key,
+        "0.1.0",
+        Target::WindowsX64,
+        1500,
+    )
+    .unwrap()
+    .unwrap()
+}
+fn finish(service: &mut DownloadService) {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while !service.is_finished() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    service.poll();
+}
+type Observed = (String, PathBuf, thread::ThreadId);
+struct Gate {
+    started: mpsc::Sender<Observed>,
+    result: Mutex<mpsc::Receiver<Result<(), Error>>>,
+}
+impl DownloadSource for Gate {
+    fn download(
+        &self,
+        release: &VerifiedRelease,
+        output: &Path,
+        _: &AtomicBool,
+    ) -> Result<(), Error> {
+        self.started
+            .send((
+                release.version().to_string(),
+                output.into(),
+                thread::current().id(),
+            ))
+            .unwrap();
+        self.result
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+    }
+}
+#[test]
+fn captures_one_worker_and_preserves_success_after_late_cancel() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("chosen.zip");
+    let (seen, observed) = mpsc::channel();
+    let (result, pending) = mpsc::channel();
+    let mut service = DownloadService::new(Arc::new(Gate {
+        started: seen,
+        result: Mutex::new(pending),
+    }));
+    assert_eq!(service.state(), State::Idle);
+    assert!(service.can_start());
+    service.cancel();
+    service.poll();
+    assert!(service.request(&release(), output.clone()));
+    assert!(!service.request(&release(), root.path().join("other.zip")));
+    let capture = observed.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(capture.0, "1.0.0");
+    assert_eq!(capture.1, output);
+    assert_ne!(capture.2, thread::current().id());
+    assert_eq!(service.version().unwrap().to_string(), "1.0.0");
+    assert_eq!(service.destination(), Some(output.as_path()));
+    assert_eq!(service.state(), State::Downloading);
+    assert!(!service.is_finished());
+    service.poll();
+    service.cancel();
+    service.cancel();
+    assert_eq!(service.state(), State::Cancelling);
+    assert!(!service.can_start());
+    // A source can finish publication just before it observes cancellation.
+    result.send(Ok(())).unwrap();
+    finish(&mut service);
+    assert_eq!(service.state(), State::Saved);
+    assert!(service.can_start());
+    service.cancel();
+    assert_eq!(service.state(), State::Saved);
+    service.stop();
+    assert!(!service.request(&release(), output));
+    assert_eq!(service.state(), State::Stopped);
+}
+
+struct CancelSource(mpsc::Sender<()>);
+impl DownloadSource for CancelSource {
+    fn download(&self, _: &VerifiedRelease, _: &Path, cancelled: &AtomicBool) -> Result<(), Error> {
+        self.0.send(()).unwrap();
+        while !cancelled.load(Ordering::Acquire) {
+            thread::yield_now();
+        }
+        Err(Error::Transport(TransportError::Cancelled))
+    }
+}
+struct PanicSource;
+impl DownloadSource for PanicSource {
+    fn download(&self, _: &VerifiedRelease, _: &Path, _: &AtomicBool) -> Result<(), Error> {
+        panic!("private source data");
+    }
+}
+#[test]
+fn invalid_destinations_start_failures_panics_and_drop_are_honest() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("chosen.zip");
+    fn fail(_: DownloadTask) -> std::io::Result<thread::JoinHandle<Result<(), Error>>> {
+        Err(std::io::Error::other("private host error"))
+    }
+    let mut service = DownloadService::with_spawner(Arc::new(PanicSource), fail);
+    for path in [
+        PathBuf::new(),
+        "relative.zip".into(),
+        root.path().join("bad.txt"),
+        root.path().join("bad\0.zip"),
+        root.path().join(format!("{}.zip", "a".repeat(4096))),
+    ] {
+        assert!(!service.request(&release(), path));
+        assert_eq!(service.state(), State::Failed(Error::Destination));
+    }
+    assert!(!service.request(&release(), output.clone()));
+    assert_eq!(service.state(), State::Failed(Error::Worker));
+    assert!(service.can_start());
+    let mut service = DownloadService::new(Arc::new(PanicSource));
+    assert!(service.request(&release(), output.clone()));
+    finish(&mut service);
+    assert_eq!(service.state(), State::Failed(Error::Worker));
+    for error in [
+        Error::Destination,
+        Error::Worker,
+        Error::Transport(TransportError::Network),
+    ] {
+        assert!(!error.to_string().is_empty());
+        assert!(!error.to_string().contains("private"));
+    }
+    let (started, seen) = mpsc::channel();
+    let mut service = DownloadService::new(Arc::new(CancelSource(started)));
+    assert!(service.request(&release(), output.clone()));
+    seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    service.cancel();
+    finish(&mut service);
+    assert_eq!(
+        service.state(),
+        State::Failed(Error::Transport(TransportError::Cancelled))
+    );
+    // The next admitted transfer must receive a fresh cancellation token.
+    assert!(service.request(&release(), output));
+    seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    drop(service); // signals cancellation before joining
+}
+
+#[test]
+fn stop_suppresses_late_success_and_join_reaps_the_worker() {
+    let root = tempfile::tempdir().unwrap();
+    let (started, seen) = mpsc::channel();
+    let (result, pending) = mpsc::channel();
+    let mut service = DownloadService::new(Arc::new(Gate {
+        started,
+        result: Mutex::new(pending),
+    }));
+    assert!(service.request(&release(), root.path().join("chosen.zip")));
+    seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    service.stop();
+    result.send(Ok(())).unwrap();
+    finish(&mut service);
+    service.join();
+    assert_eq!(service.state(), State::Stopped);
+}
+
+#[test]
+fn real_background_https_publishes_only_matching_bytes_and_preserves_existing_output() {
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("chosen.zip");
+    let server = https::Server::start(vec![
+        https::ok(b"archive".to_vec()),
+        https::ok(b"archive".to_vec()),
+        https::ok(b"corrupt".to_vec()),
+    ]);
+    let source = HttpsDownload::with_options(server.options(), Arc::new(|| 1500));
+    let mut service = DownloadService::new(Arc::new(source));
+    assert!(service.request(&release(), output.clone()));
+    finish(&mut service);
+    assert_eq!(service.state(), State::Saved);
+    assert_eq!(std::fs::read(&output).unwrap(), b"archive");
+    assert!(service.request(&release(), output.clone()));
+    finish(&mut service);
+    assert_eq!(
+        service.state(),
+        State::Failed(Error::Transport(TransportError::Artifact(
+            rusty_jenkins_tray::release::artifact::ArtifactError::Exists
+        )))
+    );
+    let corrupt = root.path().join("corrupt.zip");
+    assert!(service.request(&release(), corrupt.clone()));
+    finish(&mut service);
+    assert!(matches!(service.state(), State::Failed(_)));
+    assert!(!corrupt.exists());
+    assert_eq!(std::fs::read(output).unwrap(), b"archive");
+    assert_eq!(server.finish().len(), 3);
+    let source = HttpsDownload::with_options(
+        NetworkOptions {
+            timeout: Duration::ZERO,
+            ..Default::default()
+        },
+        Arc::new(|| 1500),
+    );
+    assert_eq!(
+        source.download(&release(), &corrupt, &AtomicBool::new(false)),
+        Err(Error::Transport(TransportError::Configuration))
+    );
+    let source = HttpsDownload::with_options(NetworkOptions::default(), Arc::new(|| 2001));
+    assert!(matches!(
+        source.download(&release(), &corrupt, &AtomicBool::new(false)),
+        Err(Error::Transport(TransportError::Artifact(_)))
+    ));
+    let _ = DownloadService::default();
+}
