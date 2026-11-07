@@ -83,7 +83,23 @@ pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
         anonymous.discover(18),
         Err(DiscoveryError::Read(ReadError::Http(403)))
     );
-    assert_eq!(names(&admin).len(), 10);
+    assert_eq!(
+        names(&admin),
+        [
+            "rjt-success",
+            "rjt-failure",
+            "rjt-running",
+            "rjt-queued",
+            "rjt-plugin-root/left/same",
+            "rjt-plugin-root/right/same",
+            "rjt-plugin-root/org/repo/main",
+            "rjt-plugin-root/org/repo/feature%2Fone",
+            "rjt-plugin-root/org/repo/literal%252Fone",
+            "rjt-plugin-root/org/repo/rélease + 1",
+        ]
+        .map(String::from)
+        .into()
+    );
     assert_eq!(
         names(&reader),
         ["rjt-success", "rjt-queued"].map(String::from).into()
@@ -104,6 +120,13 @@ pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
         Err(TriggerError::Http(403))
     );
     assert_eq!(next_build(&server), 1);
+    assert!(
+        admin
+            .snapshot(&server.job("success"))
+            .unwrap()
+            .queue_item
+            .is_none()
+    );
     assert!(
         admin
             .snapshot(&server.job("success"))
@@ -181,6 +204,8 @@ pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
         Err(ReadError::Http(403))
     );
     assert_eq!(names(&reader), ["rjt-queued".to_owned()].into());
+    assert!(admin.snapshot(&server.job("success")).is_ok());
+    assert!(builder.snapshot(&server.job("success")).is_ok());
     source.reads.clear();
     let stale = poller.refresh(&config, &mut source, &PollControl::default(), &|| {
         Duration::from_secs(1)
@@ -228,6 +253,13 @@ pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
     assert_eq!(source.reads, vec![server.job("success")]);
     assert_eq!(fs::read(&settings_path).unwrap(), saved);
     assert_eq!(next_build(&server), 2);
+    assert!(
+        admin
+            .snapshot(&server.job("success"))
+            .unwrap()
+            .queue_item
+            .is_none()
+    );
     assert_eq!(
         names(&reader),
         ["rjt-success", "rjt-queued"].map(String::from).into()

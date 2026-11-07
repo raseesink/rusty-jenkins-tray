@@ -7,5 +7,5 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Run formatting, strict Clippy, default/full tests, all real profiles, native smoke and 100% production line/function/region coverage; retain concise execution evidence.
-- [ ] 2.2 Review role grants, control admission/races, no-side-effect and stale-policy assertions, token redaction and cleanup; fix findings and repeat affected checks, record review, then sync/archive.
+- [x] 2.1 Run formatting, strict Clippy, default/full tests, all real profiles, native smoke and 100% production line/function/region coverage; retain concise execution evidence.
+- [x] 2.2 Review role grants, control admission/races, no-side-effect and stale-policy assertions, token redaction and cleanup; fix findings and repeat affected checks, record review, then sync/archive.
