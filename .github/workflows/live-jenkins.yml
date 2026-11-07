@@ -51,7 +51,7 @@ jobs:
         run: |
           python - <<'PY'
           import hashlib, json, os, pathlib, urllib.request
-          pin = json.loads(pathlib.Path('tests/fixtures/jenkins-plugins.json').read_text())
+          pin = json.loads(pathlib.Path('tests/fixtures/jenkins-permissions.json').read_text())
           directory = pathlib.Path('.toolchain/jenkins/plugins').resolve()
           directory.mkdir(parents=True, exist_ok=True)
           for plugin in pin['plugins']:
@@ -76,3 +76,6 @@ jobs:
       - name: Exercise real plugin hierarchy
         shell: bash
         run: cargo test --test live_jenkins owned_real_jenkins_plugin_discovery_acceptance --locked -- --ignored --nocapture
+      - name: Exercise real scoped permissions and recovery
+        shell: bash
+        run: cargo test --test live_jenkins owned_real_jenkins_permission_acceptance --locked -- --ignored --nocapture

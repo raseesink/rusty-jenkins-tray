@@ -41,6 +41,9 @@ j.save()
 if (new File(j.rootDir, 'rjt-plugin-pin.json').isFile()) {
     evaluate(new File(j.rootDir, 'rjt-plugin-fixture.groovy'))
 }
+if (new File(j.rootDir, 'rjt-permission-fixture.groovy').isFile()) {
+    evaluate(new File(j.rootDir, 'rjt-permission-fixture.groovy'))
+}
 // Token never goes to stdout or committed evidence. Parent deletes this home.
 new File(j.rootDir, 'rjt-token').setText(token.plainValue, 'UTF-8')
 

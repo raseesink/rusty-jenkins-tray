@@ -23,6 +23,9 @@ use zeroize::Zeroizing;
 #[path = "live_plugins.rs"]
 mod plugins;
 pub use plugins::{PluginSet, plugin_acceptance};
+#[path = "live_permissions.rs"]
+mod permissions;
+pub use permissions::permission_acceptance;
 
 #[derive(Deserialize)]
 struct Pin {
@@ -176,6 +179,7 @@ impl Controller {
                         "{}job/rjt-success/api/json?tree=displayName",
                         server.base
                     ))
+                    .basic_auth("rjt-fixture", Some(server.token().as_str()))
                     .send()
                 && response.status().is_success()
             {

@@ -68,3 +68,58 @@ fn owned_real_jenkins_plugin_discovery_acceptance() {
         .expect("verified plugin directory required");
     live::plugin_acceptance(runtime, plugins);
 }
+
+#[test]
+fn permission_profile_requires_its_explicit_verified_plugin_input() {
+    assert_eq!(
+        live::PluginSet::permissions_from_input(None).err(),
+        Some("set RJT_LIVE_PLUGINS for the permission profile")
+    );
+    let root = tempfile::tempdir().unwrap();
+    assert_eq!(
+        live::PluginSet::permissions_validate(root.path()).err(),
+        Some("pinned plugin archive is unavailable")
+    );
+}
+
+#[test]
+#[ignore = "requires explicit verified runtime/permission plugins; owns scoped-role controller and revoke/restore controls"]
+fn owned_real_jenkins_permission_acceptance() {
+    let runtime = live::Runtime::from_inputs(
+        std::env::var_os("RJT_LIVE_JAVA"),
+        std::env::var_os("RJT_LIVE_WAR"),
+    )
+    .expect("verified local runtime required");
+    let plugins = live::PluginSet::permissions_from_input(std::env::var_os("RJT_LIVE_PLUGINS"))
+        .expect("verified permission plugins required");
+    live::permission_acceptance(runtime, plugins);
+}
+
+#[test]
+fn permission_manifest_adds_matrix_without_changing_hierarchy_pins() {
+    let hierarchy: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/jenkins-plugins.json")).unwrap();
+    let permissions: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/jenkins-permissions.json")).unwrap();
+    let shared = permissions["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|pin| pin["id"] != "matrix-auth")
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(&shared, hierarchy["plugins"].as_array().unwrap());
+    let matrix = permissions["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pin| pin["id"] == "matrix-auth")
+        .unwrap();
+    assert_eq!(matrix["version"], "3.3");
+    assert!(
+        permissions["roots"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("matrix-auth"))
+    );
+}

@@ -16,9 +16,24 @@ struct PluginPin {
     sha256: String,
     dependencies: Vec<String>,
 }
+#[derive(Clone, Copy)]
+enum Profile {
+    Hierarchy,
+    Permissions,
+}
+impl Profile {
+    fn json(self) -> &'static str {
+        match self {
+            Self::Hierarchy => include_str!("../fixtures/jenkins-plugins.json"),
+            Self::Permissions => include_str!("../fixtures/jenkins-permissions.json"),
+        }
+    }
+}
 fn manifest() -> PluginManifest {
-    let pin: PluginManifest =
-        serde_json::from_str(include_str!("../fixtures/jenkins-plugins.json")).unwrap();
+    manifest_for(Profile::Hierarchy)
+}
+fn manifest_for(profile: Profile) -> PluginManifest {
+    let pin: PluginManifest = serde_json::from_str(profile.json()).unwrap();
     assert_eq!(pin.jenkins, super::pin().version);
     assert!(pin.plugins.iter().all(|plugin| {
         !plugin.version.is_empty()
@@ -61,14 +76,25 @@ fn digest_matches(path: &Path, expected: &str) -> Result<bool, ()> {
 }
 pub struct PluginSet {
     directory: PathBuf,
+    profile: Profile,
 }
 impl PluginSet {
     pub fn from_input(directory: Option<OsString>) -> Result<Self, &'static str> {
         let directory = directory.ok_or("set RJT_LIVE_PLUGINS for the plugin profile")?;
         Self::validate(Path::new(&directory))
     }
+    pub fn permissions_from_input(directory: Option<OsString>) -> Result<Self, &'static str> {
+        let directory = directory.ok_or("set RJT_LIVE_PLUGINS for the permission profile")?;
+        Self::permissions_validate(Path::new(&directory))
+    }
+    pub fn permissions_validate(directory: &Path) -> Result<Self, &'static str> {
+        Self::validate_profile(directory, Profile::Permissions)
+    }
     pub fn validate(directory: &Path) -> Result<Self, &'static str> {
-        for pin in manifest().plugins {
+        Self::validate_profile(directory, Profile::Hierarchy)
+    }
+    fn validate_profile(directory: &Path, profile: Profile) -> Result<Self, &'static str> {
+        for pin in manifest_for(profile).plugins {
             if !digest_matches(&directory.join(format!("{}.jpi", pin.id)), &pin.sha256)
                 .map_err(|_| "pinned plugin archive is unavailable")?
             {
@@ -76,6 +102,7 @@ impl PluginSet {
             }
         }
         Ok(Self {
+            profile,
             directory: directory
                 .canonicalize()
                 .map_err(|_| "pinned plugin archive is unavailable")?,
@@ -83,18 +110,25 @@ impl PluginSet {
     }
     pub(super) fn install(&self, home: &Path) {
         let destination = home.join("plugins");
-        install_allowlist(&self.directory, &destination, &manifest().plugins)
-            .expect("verified plugin staging");
-        fs::write(
-            home.join("rjt-plugin-pin.json"),
-            include_str!("../fixtures/jenkins-plugins.json"),
+        install_allowlist(
+            &self.directory,
+            &destination,
+            &manifest_for(self.profile).plugins,
         )
-        .unwrap();
+        .expect("verified plugin staging");
+        fs::write(home.join("rjt-plugin-pin.json"), self.profile.json()).unwrap();
         fs::write(
             home.join("rjt-plugin-fixture.groovy"),
             include_str!("../fixtures/live-jenkins-plugins.groovy"),
         )
         .unwrap();
+        if matches!(self.profile, Profile::Permissions) {
+            fs::write(
+                home.join("rjt-permission-fixture.groovy"),
+                include_str!("../fixtures/live-jenkins-permissions.groovy"),
+            )
+            .unwrap();
+        }
     }
 }
 

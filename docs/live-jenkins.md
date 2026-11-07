@@ -5,7 +5,7 @@ a temporary home and synthetic core jobs. It never accepts a controller URL,
 uses user settings or touches native vault entries. Default `cargo test` and
 native smoke do not download or start Jenkins.
 
-The controller deliberately permits anonymous operations, with a synthetic user
+The core and hierarchy profiles deliberately permit anonymous operations, with a synthetic user
 and generated API token, while normal CSRF protection remains enabled. This is a
 fixture configuration only: never use it for a persistent or public controller.
 It binds to `127.0.0.1` and disables inbound agents. A unique fixture display-name
@@ -138,3 +138,39 @@ selection and selected-only polling. Computed containers are disabled so indexin
 does not prune the deliberately seeded jobs. This proves API traversal and job
 identity; it does not prove remote SCM scanning, Jenkinsfile checkout/execution
 or plugin configuration UI behavior. Those remain separate evidence.
+
+## Optional scoped-permission profile
+
+`owned_real_jenkins_permission_acceptance` selects the separate
+[jenkins-permissions.json](../tests/fixtures/jenkins-permissions.json) manifest:
+the unchanged sixteen hierarchy plugins plus Matrix Authorization **3.3**.
+Use the verified provisioning snippet above with that manifest path, retaining
+the same `RJT_LIVE_JAVA`, `RJT_LIVE_WAR` and `RJT_LIVE_PLUGINS` inputs. The same
+PowerShell environment assignments apply on Windows. Then explicitly run:
+
+```sh
+cargo test --test live_jenkins owned_real_jenkins_permission_acceptance --locked -- --ignored --nocapture
+```
+
+This profile denies anonymous Overall/Read. Generated API tokens represent a
+synthetic administrator, a reader of two jobs and a builder of one job. Actual
+production discovery establishes each inventory; hidden direct reads return 404,
+and read-only build submission returns 403 without creating a build. One allowed
+submission is subsequently observed as build #1.
+
+A fixed file-signalled control in the owned temporary home revokes/restores only
+the reader's access to `rjt-success`. The test waits for saved-grant acknowledgement
+before polling. Revocation retains Job/Discover, giving an explicit 403 on the
+saved URL. Production polling retains the raw snapshot and last-success time;
+acknowledgement cannot mask the uncertain tray state. Recovery observes the same
+build without fabricated notifications, submission replay or saved-settings changes.
+Unsupported control names fail without modifying grants. Each observation uses
+the existing 45-second bound. Readiness authenticates the unique owned fixture
+probe; the anonymous denial remains independently tested.
+
+The manual workflow provisions the permission superset, then runs hierarchy and
+permission profiles separately. The hierarchy profile still stages only its
+sixteen pinned archives and the core profile stages none. Tokens and controller
+logs remain temporary; retained output contains fixed stages/version/counts only.
+Real macOS execution is recorded in the cycle review. Windows execution, other
+authorization schemes and SCM checkout are not established by these tests.
