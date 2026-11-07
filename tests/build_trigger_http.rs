@@ -597,6 +597,14 @@ fn held_post_fixture_releases_and_joins_on_assertion_unwind() {
 }
 
 #[test]
+fn held_post_fixture_can_be_dropped_before_a_client_connects() {
+    let server = HeldPost::new(201);
+    let finished = server.finished.clone();
+    drop(server);
+    assert!(finished.load(Ordering::Acquire));
+}
+
+#[test]
 fn project_options_are_encoded_in_body_without_changing_csrf_or_one_shot_rules() {
     use rusty_jenkins_tray::credentials::BuildOptions;
     for authenticated in [false, true] {

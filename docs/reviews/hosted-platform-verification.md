@@ -1,0 +1,69 @@
+# Hosted platform verification
+
+Technical implementation: `6c697cf`, 2026-11-07, macOS arm64.
+
+## Authoritative initial failures
+
+Authenticated read-only inspection of
+[run 42386960492](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42386960492)
+at `feb5090d9459f822d03eb27654b09bbc7377ab31` establishes:
+
+- macOS formatting/Clippy pass; ordinary tests stop at
+  delayed_post_times_out_as_uncertain_without_replay, whose 140 ms elapsed bound
+  races a server sleeping 150 ms. No hosted macOS coverage/package success is
+  established by that run.
+- Windows formatting/Clippy, ordinary tests and disposable native credential
+  smokes pass. Instrumented native foreground/background desktop smokes fail in
+  under a second with the shipping redacted Window error. Coverage reporting and
+  extracted release packaging do not complete. The underlying backend cause is
+  not established by that error alone.
+
+The failure logs are retained in ignored `target/ci-latest-failed.log`. These
+outcomes supersede prior statements that remote execution was entirely unknown;
+they do not establish success of the newer publisher/window-icon source.
+
+## Fixture and diagnostic review
+
+The held-response tests first failed to compile against the missing fixture.
+The server now records an actual POST and holds its response until explicitly
+released. The caller must return Uncertain while the response is still held;
+normal release then checks the listener for replay. A finite five-second fixture
+watchdog prevents an ignored HTTP timeout from hanging indefinitely; that path
+would fail the expected result/held-response assertion rather than count as a
+successful timeout. The production client timeout and one-shot policy are unchanged.
+
+Ownership sets the stop flag, releases the response channel and joins the server
+on ordinary completion or assertion unwind. Both run and queue cancellation are
+exercised; an additional review test checks cleanup before any client connects.
+Normal joins surface fixture panics. Drop avoids a second panic during unwind.
+The initial sandboxed test invocation could not bind loopback; the full suite
+outside that restriction passes.
+
+The harness-free native probe runs only with explicit --probe. It uses the same
+eframe Glow renderer and isolated tray dependency, prints initialization progress
+and closes through the normal event loop. It loads no application settings,
+credentials or controllers and changes no trust store. Backend error detail is
+emitted only by this controlled test; shipping errors remain redacted. The CI
+step runs only after a Windows job failure with a two-minute step limit. It does
+not continue, skip or replace the failed quality/native/coverage gate. No renderer
+compatibility workaround is justified until its actual output is inspected.
+
+## Local quality evidence
+
+All 24 HTTP tests pass after the fixture change, including admitted POST timeout,
+no-replay and active assertion-unwind cleanup. Ordinary native-probe invocation
+reports explicitly not requested. Explicit macOS --probe initializes the renderer,
+creates the isolated tray and closes successfully.
+
+The full current all-target/all-feature instrumented macOS suite, three desktop
+native smokes and signed-bundle alert permission query pass. Strict production
+coverage remains 9,265/9,265 lines, 969/969 functions and 14,060/14,060 regions,
+without source exclusions or threshold changes. Branch coverage is not measured.
+Formatting and strict all-target/all-feature Clippy pass. Logs:
+`target/hosted-held-response-green.log`, `hosted-renderer-probe-macos.log` and
+`hosted-verification-macos-coverage.log`. The review-only preconnection cleanup
+regression changes no production source and is verified separately.
+
+Hosted current-revision results and actual Windows initialization diagnosis remain
+pending; do not archive this technical investigation or the publisher change based
+on this local checkpoint.
