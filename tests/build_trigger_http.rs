@@ -101,6 +101,105 @@ fn response(status: u16, headers: &str, body: &str) -> String {
 fn crumb(field: &str, value: &str) -> String {
     serde_json::json!({"crumbRequestField":field,"crumb":value}).to_string()
 }
+
+struct HeldPost {
+    base: String,
+    requests: Arc<Mutex<Vec<String>>>,
+    responded: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    release: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+impl HeldPost {
+    fn new(status: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let responded = Arc::new(AtomicBool::new(false));
+        let response_sent = responded.clone();
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let (release, held) = std::sync::mpsc::channel();
+        let handle = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut stream = loop {
+                if stopping.load(Ordering::Acquire) {
+                    done.store(true, Ordering::Release);
+                    return;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "fixture did not receive a connection"
+                );
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1))
+                    }
+                    Err(e) => panic!("fixture accept failed: {e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+                assert!(request.len() < 65536, "fixture request header limit");
+            }
+            seen.lock()
+                .unwrap()
+                .push(String::from_utf8(request).unwrap());
+            // A watchdog prevents a broken timeout implementation hanging the suite.
+            // A successful timeout must be observed before this channel is released.
+            let _ = held.recv_timeout(Duration::from_secs(5));
+            response_sent.store(true, Ordering::Release);
+            let _ = stream.write_all(response(status, "", "").as_bytes());
+            assert!(
+                matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+                "uncertain POST must not be replayed"
+            );
+            done.store(true, Ordering::Release);
+        });
+        Self {
+            base,
+            requests,
+            responded,
+            finished,
+            stop,
+            release: Some(release),
+            thread: Some(handle),
+        }
+    }
+    fn stop_and_join(&mut self) -> thread::Result<()> {
+        self.stop.store(true, Ordering::Release);
+        if let Some(release) = self.release.take() {
+            let _ = release.send(());
+        }
+        self.thread.take().map_or(Ok(()), |handle| handle.join())
+    }
+    fn finish(&mut self) {
+        self.stop_and_join().unwrap();
+        assert!(self.finished.load(Ordering::Acquire));
+    }
+}
+impl Drop for HeldPost {
+    fn drop(&mut self) {
+        // Do not double-panic during an assertion unwind; success checks join explicitly.
+        let _ = self.stop_and_join();
+    }
+}
 #[test]
 fn queue_cancellation_posts_exact_controller_identity_with_existing_authentication() {
     for authenticated in [false, true] {
@@ -440,47 +539,60 @@ fn crumb_cannot_override_proxy_routing_or_use_a_blank_value() {
 #[test]
 fn delayed_post_times_out_as_uncertain_without_replay() {
     for cancel_queue in [false, true] {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/jenkins/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0];
-                stream.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            thread::sleep(Duration::from_millis(150));
-            let _ =
-                stream.write_all(response(if cancel_queue { 204 } else { 201 }, "", "").as_bytes());
-            listener.set_nonblocking(true).unwrap();
-            assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-            String::from_utf8(request).unwrap()
-        });
+        let mut server = HeldPost::new(if cancel_queue { 204 } else { 201 });
         let client = JenkinsClient::new(
-            &base,
+            &server.base,
             Some(("user".into(), "token".into())),
-            Duration::from_millis(30),
+            Duration::from_millis(200),
         )
         .unwrap();
-        let started = Instant::now();
         assert_eq!(
             if cancel_queue {
                 client.cancel_queue_item(42)
             } else {
-                client.trigger_build(&format!("{base}job/api/"))
+                client.trigger_build(&format!("{}job/api/", server.base))
             },
             Err(TriggerError::Uncertain)
         );
-        assert!(started.elapsed() < Duration::from_millis(140));
-        assert!(server.join().unwrap().starts_with(if cancel_queue {
+        assert!(
+            !server.responded.load(Ordering::Acquire),
+            "timeout must precede release of the response"
+        );
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1, "a real POST must have been admitted");
+        assert!(requests[0].starts_with(if cancel_queue {
             "POST /jenkins/queue/cancelItem?id=42 HTTP/1.1"
         } else {
             "POST /jenkins/job/api/build?delay=0sec HTTP/1.1"
         }));
+        drop(requests);
+        server.finish();
+    }
+}
+
+#[test]
+fn held_post_fixture_releases_and_joins_on_assertion_unwind() {
+    for cancel_queue in [false, true] {
+        let mut finished = None;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let server = HeldPost::new(if cancel_queue { 204 } else { 201 });
+            finished = Some(server.finished.clone());
+            let client = JenkinsClient::new(
+                &server.base,
+                Some(("user".into(), "token".into())),
+                Duration::from_millis(200),
+            )
+            .unwrap();
+            let _ = if cancel_queue {
+                client.cancel_queue_item(42)
+            } else {
+                client.trigger_build(&format!("{}job/api/", server.base))
+            };
+            assert_eq!(server.requests.lock().unwrap().len(), 1);
+            panic!("synthetic fixture assertion failure");
+        }));
+        assert!(result.is_err());
+        assert!(finished.unwrap().load(Ordering::Acquire));
     }
 }
 

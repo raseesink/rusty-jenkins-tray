@@ -1,6 +1,6 @@
 ## 1. Reliable fixtures and diagnostics
 
-- [ ] 1.1 Replace the timeout race with an owned held-response fixture; verify actual POST admission, uncertain completion before response release, no replay and cleanup after assertion unwind for both build submission and queue cancellation.
+- [x] 1.1 Replace the timeout race with an owned held-response fixture; verify actual POST admission, uncertain completion before response release, no replay and cleanup after assertion unwind for both build submission and queue cancellation.
 - [ ] 1.2 Add an explicitly invoked isolated renderer probe and a failure-only Windows CI diagnostic step; verify default runs do not launch it, explicit local invocation initializes/closes, and formatting/strict Clippy/full native coverage gates remain unchanged.
 
 ## 2. Hosted evidence and review

@@ -7,6 +7,11 @@ default-run = "rusty-jenkins-tray"
 description = "Cross-platform Jenkins tray monitor"
 license = "MIT"
 
+[[test]]
+name = "native_renderer_probe"
+path = "tests/support/native_renderer_probe.rs"
+harness = false
+
 [dependencies]
 base64 = "0.23.1"
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
