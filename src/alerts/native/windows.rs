@@ -1,7 +1,9 @@
 use crate::alerts::{AlertBackend, AlertError, AlertMessage, Permission, toast_xml};
 use windows::{
     Data::Xml::Dom::XmlDocument,
-    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
+    UI::Notifications::{
+        NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
+    },
     core::HSTRING,
 };
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
@@ -17,16 +19,85 @@ impl Default for NativeAlerts {
 }
 impl AlertBackend for NativeAlerts {
     fn permission(&mut self, request: bool) -> Result<Permission, AlertError> {
-        let registry = RegKey::predef(HKEY_CURRENT_USER);
+        self.permission_with(request, &mut NativeOperations)
+    }
+    fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError> {
+        self.send_with(message, &mut NativeOperations)
+    }
+}
+trait AlertOperations {
+    type Key;
+    type Xml;
+    type Toast;
+    type Notifier;
+    fn open(&mut self, path: &str) -> std::io::Result<Self::Key>;
+    fn create(&mut self, path: &str) -> std::io::Result<Self::Key>;
+    fn display_name(&mut self, key: &Self::Key) -> std::io::Result<()>;
+    fn show_in_settings(&mut self, key: &Self::Key) -> std::io::Result<()>;
+    fn notifier(&mut self, id: &str) -> windows::core::Result<Self::Notifier>;
+    fn setting(&mut self, notifier: &Self::Notifier) -> windows::core::Result<NotificationSetting>;
+    fn document(&mut self) -> windows::core::Result<Self::Xml>;
+    fn load(&mut self, xml: &Self::Xml, content: &str) -> windows::core::Result<()>;
+    fn toast(&mut self, xml: &Self::Xml) -> windows::core::Result<Self::Toast>;
+    fn show(&mut self, notifier: &Self::Notifier, toast: &Self::Toast)
+    -> windows::core::Result<()>;
+}
+struct NativeOperations;
+impl AlertOperations for NativeOperations {
+    type Key = RegKey;
+    type Xml = XmlDocument;
+    type Toast = ToastNotification;
+    type Notifier = ToastNotifier;
+    fn open(&mut self, path: &str) -> std::io::Result<RegKey> {
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(path)
+    }
+    fn create(&mut self, path: &str) -> std::io::Result<RegKey> {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(path)
+            .map(|(key, _)| key)
+    }
+    fn display_name(&mut self, key: &RegKey) -> std::io::Result<()> {
+        key.set_value("DisplayName", &"Rusty Jenkins Tray")
+    }
+    fn show_in_settings(&mut self, key: &RegKey) -> std::io::Result<()> {
+        key.set_value("ShowInSettings", &1_u32)
+    }
+    fn notifier(&mut self, id: &str) -> windows::core::Result<ToastNotifier> {
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(id))
+    }
+    fn setting(&mut self, notifier: &ToastNotifier) -> windows::core::Result<NotificationSetting> {
+        notifier.Setting()
+    }
+    fn document(&mut self) -> windows::core::Result<XmlDocument> {
+        XmlDocument::new()
+    }
+    fn load(&mut self, xml: &XmlDocument, content: &str) -> windows::core::Result<()> {
+        xml.LoadXml(&HSTRING::from(content))
+    }
+    fn toast(&mut self, xml: &XmlDocument) -> windows::core::Result<ToastNotification> {
+        ToastNotification::CreateToastNotification(xml)
+    }
+    fn show(
+        &mut self,
+        notifier: &ToastNotifier,
+        toast: &ToastNotification,
+    ) -> windows::core::Result<()> {
+        notifier.Show(toast)
+    }
+}
+impl NativeAlerts {
+    fn permission_with(
+        &self,
+        request: bool,
+        ops: &mut impl AlertOperations,
+    ) -> Result<Permission, AlertError> {
         let path = format!("Software\\Classes\\AppUserModelId\\{}", self.application_id);
         if request {
-            let (key, _) = registry.create_subkey(&path).map_err(native_error)?;
-            key.set_value("DisplayName", &"Rusty Jenkins Tray")
-                .map_err(native_error)?;
-            key.set_value("ShowInSettings", &1_u32)
-                .map_err(native_error)?;
+            let key = ops.create(&path).map_err(native_error)?;
+            ops.display_name(&key).map_err(native_error)?;
+            ops.show_in_settings(&key).map_err(native_error)?;
         } else {
-            match registry.open_subkey(&path) {
+            match ops.open(&path) {
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     return Ok(Permission::NotDetermined);
@@ -34,18 +105,21 @@ impl AlertBackend for NativeAlerts {
                 Err(error) => return Err(native_error(error)),
             }
         }
-        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(&self.application_id))
-            .and_then(|notifier| notifier.Setting())
+        ops.notifier(&self.application_id)
+            .and_then(|notifier| ops.setting(&notifier))
             .map(setting_permission)
             .map_err(native_error)
     }
-    fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError> {
-        let xml = XmlDocument::new().map_err(native_error)?;
-        xml.LoadXml(&HSTRING::from(toast_xml(message)))
-            .map_err(native_error)?;
-        let toast = ToastNotification::CreateToastNotification(&xml).map_err(native_error)?;
-        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(&self.application_id))
-            .and_then(|notifier| notifier.Show(&toast))
+    fn send_with(
+        &self,
+        message: &AlertMessage,
+        ops: &mut impl AlertOperations,
+    ) -> Result<(), AlertError> {
+        let xml = ops.document().map_err(native_error)?;
+        ops.load(&xml, &toast_xml(message)).map_err(native_error)?;
+        let toast = ops.toast(&xml).map_err(native_error)?;
+        ops.notifier(&self.application_id)
+            .and_then(|notifier| ops.show(&notifier, &toast))
             .map_err(native_error)
     }
 }
@@ -59,6 +133,9 @@ fn setting_permission(setting: NotificationSetting) -> Permission {
 fn native_error<E>(_: E) -> AlertError {
     AlertError::Native
 }
+#[cfg(test)]
+#[path = "../../../tests/support/alerts_windows_operations.rs"]
+mod operation_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
