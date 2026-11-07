@@ -66,6 +66,8 @@ fn committing_unknown_outcomes_suspend_writes_until_restart() {
         Err(ConfigError::Busy)
     );
     assert_eq!(s.set_automatic_update_checks(false), Err(ConfigError::Busy));
+    assert_eq!(s.set_dark_theme(true), Err(ConfigError::Busy));
+    assert!(!s.configuration().dark_theme());
     s.name = "Suspended".into();
     s.url = "https://suspended.example/".into();
     assert_eq!(
@@ -183,6 +185,34 @@ impl crate::desktop::Tray for NoTray {
     ) -> Result<(), crate::desktop::DesktopError> {
         Ok(())
     }
+}
+
+#[test]
+fn suspended_theme_widget_retains_the_committed_palette() {
+    use egui_kittest::{Harness, kittest::Queryable};
+    let (_root, mut s) = settings();
+    s.store.suspend();
+    let mut desktop = crate::desktop::Desktop::new(
+        Configuration::default(),
+        Box::new(FinishedMonitor),
+        Box::new(NoTray),
+    );
+    desktop.settings = Some(s);
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, d: &mut crate::desktop::Desktop| d.show(ui), desktop);
+    h.get_by_label("Dark theme").click_accesskit();
+    h.run();
+    assert!(!h.state().dark);
+    assert!(
+        !h.state()
+            .settings
+            .as_ref()
+            .unwrap()
+            .configuration()
+            .dark_theme()
+    );
+    assert!(h.query_by_label_contains("Unable to save theme").is_some());
 }
 #[test]
 fn hidden_success_publishes_and_quit_waits_for_accepted_commit() {

@@ -1,5 +1,15 @@
 use super::*;
 impl ControllerSettings {
+    pub fn set_dark_theme(&mut self, enabled: bool) -> Result<bool, ConfigError> {
+        if self.configuration().dark_theme() == enabled {
+            return Ok(false);
+        }
+        self.store.update(|c| {
+            c.set_dark_theme(enabled);
+            Ok(())
+        })?;
+        Ok(true)
+    }
     pub fn set_status_window_icon(&mut self, enabled: bool) -> Result<bool, ConfigError> {
         if self.configuration().status_window_icon() == enabled {
             self.presentation_error = None;

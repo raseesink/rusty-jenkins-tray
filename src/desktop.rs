@@ -27,6 +27,7 @@ mod presentation;
 pub mod projects;
 mod queue;
 pub mod settings;
+mod theme;
 mod typography;
 mod updates;
 pub use native::{LaunchOptions, WorkerMonitor, platform_renderer, run};
@@ -99,6 +100,7 @@ pub struct Desktop {
     pub error: Option<DesktopError>,
     pub search: String,
     pub dark: bool,
+    theme_error: bool,
     pub visible: bool,
     pub closed: bool,
     pub settings: Option<settings::ControllerSettings>,
@@ -138,6 +140,8 @@ impl Desktop {
             copy_requested: false,
             abort_confirmation: None,
             queue_confirmation: None,
+            dark: configuration.dark_theme(),
+            theme_error: false,
             configuration,
             monitor,
             tray,
@@ -145,7 +149,6 @@ impl Desktop {
             activity: VecDeque::new(),
             error: None,
             search: String::new(),
-            dark: false,
             visible: true,
             closed: false,
             settings: None,
@@ -583,8 +586,10 @@ impl Desktop {
             .set_show_project_display_names(settings.configuration().show_project_display_names());
         local_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
         local_only.set_status_window_icon(settings.configuration().status_window_icon());
+        local_only.set_dark_theme(settings.configuration().dark_theme());
         if local_only != self.configuration && &local_only == settings.configuration() {
             self.configuration = local_only;
+            self.dark = self.configuration.dark_theme();
             self.updates
                 .set_automatic(self.configuration.automatic_update_checks());
             return;
@@ -598,6 +603,7 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        self.dark = self.configuration.dark_theme();
         self.policy
             .restore_project_acknowledgements(self.configuration.project_acknowledgements());
         self.updates
@@ -781,7 +787,7 @@ impl Desktop {
                     );
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut self.dark, "Dark theme");
+                    self.theme_checkbox(ui);
                     self.about_button(ui);
                     if ui
                         .add_enabled(self.settings.is_some(), egui::Button::new("Settings"))
@@ -810,6 +816,9 @@ impl Desktop {
                     ).clicked();
                 });
                 self.show_monitoring_state(ui);
+                if self.theme_error {
+                    ui.colored_label(ui.visuals().error_fg_color, "Unable to save theme. Check settings and try again.");
+                }
                 ui.separator();
                 ui.horizontal(|ui| {
                     let label = ui.label("Search jobs");

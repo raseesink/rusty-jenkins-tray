@@ -172,6 +172,16 @@ fn friendly_names_keep_pending_build_identity_and_stale_metadata() {
     h.state_mut().request_build(key.clone()).unwrap();
     assert_eq!(started.recv_timeout(Duration::from_secs(2)).unwrap(), key);
     h.state_mut()
+        .settings
+        .as_mut()
+        .unwrap()
+        .set_dark_theme(true)
+        .unwrap();
+    h.state_mut().settings_changed(&egui::Context::default());
+    assert!(h.state().dark);
+    assert_eq!(h.state().builds.as_ref().unwrap().pending_key(), Some(&key));
+    assert_eq!(monitor.borrow().refreshes, 0);
+    h.state_mut()
         .report
         .as_mut()
         .unwrap()

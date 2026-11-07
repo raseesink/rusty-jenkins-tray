@@ -59,6 +59,12 @@ The script cleans old profiles, runs all default tests (including expected CLI f
 
 ## Framework decision
 
+The monitor's **Dark theme** checkbox saves an explicit light/dark choice and
+restores it on restart. A failed settings write keeps the previous theme and
+shows a retryable error. Older settings start in light mode, and importing legacy
+settings preserves the local theme. Fixture/library sessions without a settings
+store keep the choice only for that session.
+
 eframe/egui 0.37 provides Rust widgets, AccessKit and an explicit hidden-window logic callback. tray-icon 0.26 supplies native status items/menus. macOS retains Glow. Windows selects Wgpu to avoid requiring a modern OpenGL driver; its native execution and extracted-package verification remain pending for this renderer change. The isolated opt-in renderer probe uses the same platform policy as the application. Wgpu dependencies are enabled only for Windows. egui_kittest exercises the actual widget/accessibility tree without opening native windows. See the [App contract](https://docs.rs/eframe/0.37.0/eframe/trait.App.html) and [tray threading requirements](https://docs.rs/tray-icon/0.26.1/tray_icon/).
 
 ## Browser actions

@@ -23,6 +23,9 @@ mod settings_restart;
 #[path = "support/status_window_icon_desktop.rs"]
 mod status_window_icon_desktop;
 
+#[path = "support/desktop_theme.rs"]
+mod desktop_theme;
+
 #[path = "support/keyboard_access.rs"]
 mod keyboard_access;
 
@@ -392,6 +395,11 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
         .unwrap();
     waiting.recv_timeout(Duration::from_secs(2)).unwrap();
     let activity = h.state().activity.len();
+    h.get_by_label("Dark theme").click_accesskit();
+    h.run();
+    assert!(h.state().dark);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(h.state().activity.len(), activity);
     h.get_by_label("Settings").click_accesskit();
     h.run();
     h.state_mut().settings.as_mut().unwrap().name = "Retained draft".into();
@@ -696,8 +704,9 @@ fn readable_typography_keeps_settings_and_font_notice_reachable_at_minimum_size(
         let root = tempfile::tempdir().unwrap();
         let (mut desktop, _, _) = setup(config());
         desktop.dark = dark;
-        desktop.settings =
-            Some(ControllerSettings::open(&root.path().join("settings.json")).unwrap());
+        let mut settings = ControllerSettings::open(&root.path().join("settings.json")).unwrap();
+        settings.set_dark_theme(dark).unwrap();
+        desktop.settings = Some(settings);
         let mut h = Harness::builder()
             .with_size([640.0, 420.0])
             .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
