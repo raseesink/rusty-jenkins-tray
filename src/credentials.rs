@@ -108,6 +108,7 @@ impl CredentialVault {
         self.write_secret(self.entry(controller)?, &encode(credentials), true)
     }
     pub fn load(&self, controller: &str) -> Result<Option<Credentials>, CredentialError> {
+        let _guard = mutation::process_guard();
         let entry = self.entry(controller)?;
         let bytes = match entry.get_secret() {
             Ok(bytes) => Zeroizing::new(bytes),

@@ -1,4 +1,4 @@
-//! Serialize cooperating conditional and unconditional vault mutations.
+//! Coordinate process reads with mutations; native mutations retain their OS gate.
 use super::*;
 use crate::desktop::instance::InstanceGuard;
 use std::{
@@ -6,6 +6,12 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 static MUTATIONS: Mutex<()> = Mutex::new(());
+pub(super) fn process_guard() -> MutexGuard<'static, ()> {
+    MUTATIONS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+#[cfg(test)]
+#[path = "../../tests/support/vault_coordination.rs"]
+mod coordination_tests;
 
 pub(super) struct Guard {
     // Fields drop in declaration order: release the OS gate before local waiters wake.
@@ -37,7 +43,7 @@ fn native_guard(path: Option<&Path>) -> Result<Option<InstanceGuard>, Credential
 }
 impl CredentialVault {
     pub(super) fn mutation_guard(&self) -> Result<Guard, CredentialError> {
-        let local = MUTATIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        let local = process_guard();
         let native = native_guard(self.gate.as_deref())?;
         Ok(Guard {
             _process: local,

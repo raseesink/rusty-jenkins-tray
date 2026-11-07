@@ -2,6 +2,63 @@
 
 use rusty_jenkins_tray::credentials::{CredentialVault, Credentials};
 use std::time::{SystemTime, UNIX_EPOCH};
+#[test]
+#[ignore = "native contention regression; uses only generated fixture credential entries"]
+fn concurrent_native_reads_and_mutations_preserve_immediate_deletion() {
+    use rusty_jenkins_tray::credentials::{BuildOptions, build_options_identity};
+    use std::sync::{Arc, Barrier};
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let barrier = Arc::new(Barrier::new(3));
+    let threads: Vec<_> = (0..3)
+        .map(|worker| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let vault = CredentialVault::native().unwrap();
+                let fresh = CredentialVault::native().unwrap();
+                barrier.wait();
+                for index in 0..20 {
+                    let url = format!(
+                        "https://contention-{}-{nonce}-{worker}-{index}.invalid/",
+                        std::process::id()
+                    );
+                    let key = build_options_identity(&url, "job/fixture/").unwrap();
+                    struct Cleanup<'a>(&'a CredentialVault, &'a str, &'a str);
+                    impl Drop for Cleanup<'_> {
+                        fn drop(&mut self) {
+                            let _ = self.0.delete(self.1);
+                            let _ = self.0.delete_build_options(self.2);
+                        }
+                    }
+                    let _cleanup = Cleanup(&vault, &url, &key);
+                    vault
+                        .save(&url, &Credentials::new("fixture", "fixture-token").unwrap())
+                        .unwrap();
+                    assert_eq!(fresh.load(&url).unwrap().unwrap().username(), "fixture");
+                    fresh
+                        .save_build_options(
+                            &key,
+                            &BuildOptions::new("fixture-token", "fixture cause").unwrap(),
+                        )
+                        .unwrap();
+                    assert_eq!(
+                        vault.load_build_options(&key).unwrap().unwrap().cause(),
+                        "fixture cause"
+                    );
+                    fresh.delete(&url).unwrap();
+                    vault.delete_build_options(&key).unwrap();
+                    assert!(vault.load(&url).unwrap().is_none());
+                    assert!(fresh.load_build_options(&key).unwrap().is_none());
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+}
 
 #[test]
 fn native_provider_can_be_constructed_without_global_defaults() {

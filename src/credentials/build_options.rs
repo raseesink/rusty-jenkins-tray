@@ -97,6 +97,7 @@ impl CredentialVault {
         &self,
         identity: &str,
     ) -> Result<Option<BuildOptions>, CredentialError> {
+        let _guard = super::mutation::process_guard();
         let entry = self.build_options_entry(identity)?;
         let bytes = match entry.get_secret() {
             Ok(bytes) => Zeroizing::new(bytes),
