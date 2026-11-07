@@ -52,3 +52,23 @@ and the standard Windows SDK library directory is absent. Adding C++ desktop
 tools/SDK to the existing system installation is pending user approval. This
 supersedes the earlier missing-Rust observation, without establishing tests or
 coverage as passing.
+
+## Windows execution after C++ tools installation
+
+The C++ tools and Windows SDK are now installed. The first real preparation run
+failed four tests with `Executable`: ZIP fixtures inherited Windows DOS creator
+metadata, so their Unix executable modes were not interpreted as intended.
+Explicit `System::Unix` metadata in the shared synthetic ZIP producer fixes the
+fixture across hosts without relaxing production validation. All 13 inspection
+and 5 preparation tests now pass on Windows, including failure/unwind cleanup.
+
+Formatting and strict all-target/all-feature Clippy pass. A narrowly scoped Clippy
+allowance documents Windows-only read-only attribute restoration in the migration
+test; Unix permissions are not changed by that block. cargo-llvm-cov 0.9.1 is now
+installed in workspace storage.
+
+The sandboxed full suite stopped at two registry fixtures. Re-running the library
+suite with native registry access passes all 60 tests, confirming those setup
+failures were sandbox-dependent. Full integration, native smoke and coverage
+results remain pending; macOS producer smoke still needs a macOS host. These
+results supersede the earlier missing-linker checkpoint.

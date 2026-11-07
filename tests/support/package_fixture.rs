@@ -40,6 +40,7 @@ pub fn zip(entries: &[Entry]) -> Vec<u8> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes, mode) in entries {
         let options = SimpleFileOptions::default()
+            .system(zip::System::Unix)
             .compression_method(zip::CompressionMethod::Stored)
             .unix_permissions(*mode);
         if name.ends_with('/') {

@@ -567,6 +567,8 @@ fn source_open_and_atomic_settings_publication_failures_are_explicit() {
     #[cfg(windows)]
     {
         let mut p = std::fs::metadata(&path).unwrap().permissions();
+        // Windows read-only attribute cleanup; this block never changes Unix modes.
+        #[allow(clippy::permissions_set_readonly_false)]
         p.set_readonly(false);
         std::fs::set_permissions(&path, p).unwrap();
     }
