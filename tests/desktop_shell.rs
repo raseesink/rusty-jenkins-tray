@@ -1980,6 +1980,9 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     assert_ne!(light, dark);
     assert_eq!(snapshot(&destination), before);
     assert_eq!(snapshot(&restored_app), before);
+    drop(prepared);
+    assert!(!restored_app.exists());
+    assert_eq!(snapshot(&destination), before);
 }
 
 fn navigation_harness() -> Harness<'static, (Desktop, Vec<String>)> {
