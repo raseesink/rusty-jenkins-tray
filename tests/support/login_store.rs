@@ -1,5 +1,57 @@
 use super::*;
 #[test]
+fn ancestor_metadata_failures_stop_without_false_absence() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let parent = root.join("missing");
+    let store = FileStore::new(parent.join("entry"));
+    for at in 0..2 {
+        for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::Other] {
+            let mut trace = Vec::new();
+            let result = store.read_with_ancestors(&mut |path| {
+                trace.push(path.to_owned());
+                if trace.len() == at + 1 {
+                    Err(io::Error::new(kind, "private backend marker"))
+                } else {
+                    Err(io::ErrorKind::NotFound.into())
+                }
+            });
+            assert_eq!(result, Err(Error::Storage));
+            assert_eq!(trace, [parent.clone(), root.to_owned()][..=at]);
+        }
+    }
+    for is_directory in [true, false] {
+        let file = root.join("existing");
+        fs::write(&file, b"retained").unwrap();
+        let mut trace = Vec::new();
+        let result = store.read_with_ancestors(&mut |path| {
+            trace.push(path.to_owned());
+            if path == parent {
+                Err(io::ErrorKind::NotFound.into())
+            } else {
+                fs::metadata(if is_directory { root } else { &file })
+            }
+        });
+        assert_eq!(
+            result,
+            if is_directory {
+                Ok(None)
+            } else {
+                Err(Error::Storage)
+            }
+        );
+        assert_eq!(trace, [parent.clone(), root.to_owned()]);
+        assert_eq!(fs::read(file).unwrap(), b"retained");
+    }
+    let existing = root.join("present");
+    fs::write(&existing, "stored").unwrap();
+    assert_eq!(
+        FileStore::new(existing)
+            .read_with_ancestors(&mut |_| panic!("existing files do not probe ancestors")),
+        Ok(Some("stored".into()))
+    );
+}
+#[test]
 fn missing_relative_entries_and_invalid_names_remain_distinct() {
     let temporary = tempfile::NamedTempFile::new_in(".").unwrap();
     let name = temporary.path().file_name().unwrap().to_owned();

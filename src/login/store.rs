@@ -18,8 +18,11 @@ impl FileStore {
         Self { path }
     }
 }
-impl Store for FileStore {
-    fn read(&self) -> Result<Option<String>, Error> {
+impl FileStore {
+    fn read_with_ancestors(
+        &self,
+        metadata: &mut dyn FnMut(&std::path::Path) -> io::Result<fs::Metadata>,
+    ) -> Result<Option<String>, Error> {
         match fs::symlink_metadata(&self.path) {
             Ok(meta) if !meta.is_file() || meta.len() > MAX_ENTRY => return Err(Error::Storage),
             Ok(_) => {}
@@ -32,7 +35,7 @@ impl Store for FileStore {
                     } else {
                         ancestor
                     };
-                    match fs::metadata(ancestor) {
+                    match metadata(ancestor) {
                         Ok(meta) if meta.is_dir() => return Ok(None),
                         Ok(_) => return Err(Error::Storage),
                         Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -46,7 +49,11 @@ impl Store for FileStore {
         let mut file = fs::File::open(&self.path)?;
         read_entry(&mut file)
     }
-
+}
+impl Store for FileStore {
+    fn read(&self) -> Result<Option<String>, Error> {
+        self.read_with_ancestors(&mut |path| fs::metadata(path))
+    }
     fn write(&self, value: Option<&str>) -> Result<(), Error> {
         if let Some(value) = value {
             fs::create_dir_all(self.path.parent().ok_or(Error::Storage)?)?;
