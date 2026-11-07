@@ -145,3 +145,25 @@ It is not proof that the gate passes or permission to exclude those files. Do no
 add speculative source branches or declare an LLVM defect without stronger evidence.
 Keep final coverage tasks and archives open until a reproducible report satisfies
 the unchanged thresholds or an actual remaining test gap is found and covered.
+
+## Strict coverage gate passed
+
+LLVM's grouped summary merges covered and total counts using maxima across
+instantiations, rather than unioning source coordinates. See upstream
+[summary grouping](https://github.com/llvm/llvm-project/blob/main/llvm/tools/llvm-cov/CoverageSummaryInfo.cpp)
+and [coverage merge](https://github.com/llvm/llvm-project/blob/main/llvm/tools/llvm-cov/CoverageSummaryInfo.h).
+Reconstructing each group's best-covered count reproduced all eleven missing
+regions despite the merged text output having no zero-count coordinates.
+
+Supplemental unit tests now cover complete success/error paths in individual
+instantiations: bundle input/destination, file validation, discovery admission,
+bounded retry outcomes and ownership resolution/admission. Production source,
+source exclusions and reporter thresholds are unchanged.
+
+The original strict report command now exits 0: 8,990/8,990 lines, 952/952 functions
+and 13,729/13,729 regions. Profiles comprise the clean full instrumented run,
+current native desktop/vault smokes and supplemental passing tests against
+unchanged production source. Formatting and strict all-target/all-feature Clippy
+pass. Current release ZIP verification remains applicable. This proves Windows
+source coverage, not branch coverage, macOS execution or coordination with external
+credential writers. Spec sync/archive is the next step.
