@@ -104,3 +104,20 @@ channel closed on a worker panic (`Ok(2)` versus expected `Err(Closed)`). This
 exposes a shutdown/publication ordering race to fix, not a reason to weaken the
 assertion. Coverage measures 100% functions, 99.98% lines and 99.90% regions, but
 the failed suite/native credential gate prevents declaring validation complete.
+
+## Discovery teardown ordering fix
+
+Added a deterministic regression that records admission state when the discovery
+source is destroyed, on both failed publication and panic unwinding. It failed
+before the fix, without requiring a lucky thread schedule. A local drop guard now
+sets the shared stop flag before function arguments (including the result sender)
+are destroyed. Consequently result-channel closure cannot advertise a stopped
+worker while new requests still see open admission.
+
+Review confirms the guard does no allocation, waiting, error logging or replay;
+it only release-stores the same flag used by request admission and cancellation.
+It does not catch/suppress the panic: join still returns Panicked. Existing queued
+request coalescing and revision checks are unchanged. The deterministic regression
+and both threaded discovery integration tests pass, also under instrumentation.
+Formatting and strict Clippy pass. Credential deletion investigation and the clean
+full coverage gate remain open; this focused proof does not clear either.
