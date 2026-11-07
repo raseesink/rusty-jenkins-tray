@@ -106,6 +106,24 @@ fn executable(bytes: &[u8]) -> bool {
         supported_executable(bytes) == Some(true)
     }
 }
+pub(crate) fn executable_for(bytes: &[u8], cpu: u32) -> bool {
+    use goblin::mach::{MultiArch, fat, header, parse_magic_and_ctx, peek};
+    use scroll::Pread;
+    if !executable(bytes) {
+        return false;
+    }
+    if matches!(peek(bytes, 0), Ok(fat::FAT_MAGIC)) {
+        MultiArch::new(bytes)
+            .and_then(|fat| fat.arches())
+            .is_ok_and(|arches| arches.iter().any(|arch| arch.cputype == cpu))
+    } else {
+        parse_magic_and_ctx(bytes, 0)
+            .ok()
+            .and_then(|(_, ctx)| ctx)
+            .and_then(|ctx| bytes.pread_with::<header::Header>(0, ctx).ok())
+            .is_some_and(|header| header.cputype == cpu)
+    }
+}
 fn supported_executable(bytes: &[u8]) -> Option<bool> {
     use goblin::mach::{
         cputype, header,

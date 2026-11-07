@@ -10,7 +10,7 @@ See proposal.md. DownloadService saves byte-verified ZIPs. The Windows packager 
 
 ## Decisions
 
-- Copy and hash into an unnamed private temporary file before parsing. Bound input to signed size plus one and retain the existing cooperative freshness/cancellation checks. This avoids a second read of an externally mutable downloaded file.
+- Reuse signed-byte publication inside a private temporary directory, then parse that owned snapshot. Bound input to signed size plus one and retain the existing cooperative freshness/cancellation checks. This avoids a second read of an externally mutable downloaded file.
 - Preflight the ordinary single-disk ZIP end record before constructing the indexed ZIP reader: verify count, central-directory size/offset and ordinary ZIP limits. Reject ZIP64/multipart rather than allocating from unbounded declarations. Current product packages fit this explicit contract.
 - Require whole-archive local/central-header consistency and consume every entry body with CRC/control checks. Limit entries to 4096, central metadata to 4 MiB and total expansion to 1 GiB. One executable may be buffered up to 256 MiB for the existing structural validator; metadata buffers are 64 KiB. Other bodies stream through 64 KiB scratch space.
 - Use portable ASCII path rules and case-insensitive collision checks for both targets; reject links/special types and file/parent conflicts. App code/resources remain beneath the exact app root. Ditto AppleDouble files are validated paths/data only and never interpreted.

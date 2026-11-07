@@ -30,6 +30,10 @@ mod tray_navigation;
 #[path = "support/update_download_desktop.rs"]
 mod update_download_desktop;
 
+#[cfg(target_os = "macos")]
+#[path = "support/package_native.rs"]
+mod package_native;
+
 type VerifyRefresh = Box<dyn Fn(&Configuration)>;
 
 #[derive(Default)]
@@ -1895,6 +1899,14 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
             .success()
     );
     let restored = directory.path().join("restored");
+    package_native::inspect(
+        &archive,
+        if cfg!(target_arch = "aarch64") {
+            rusty_jenkins_tray::release::Target::MacArm64
+        } else {
+            rusty_jenkins_tray::release::Target::MacX64
+        },
+    );
     assert!(
         Command::new("/usr/bin/ditto")
             .args(["-x", "-k"])

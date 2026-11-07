@@ -123,3 +123,40 @@ start a transfer. Unconfigured builds and fixture smoke cannot offer a release.
 Back takes precedence over a new download action in the same input frame.
 A real publisher feed/key, platform signature validation and installation/public
 release delivery still require separate work.
+
+## Offline platform package inspection
+
+`VerifiedRelease::inspect_package` is a blocking offline prerequisite for later
+update preparation. It accepts a caller-supplied archive reader, current-time
+callback and cancellation token. It reuses signed size/SHA-256/freshness checks to
+publish a private temporary snapshot, then inspects only that owned snapshot.
+Temporary data is removed on completion or failure. It does not reopen or modify
+the caller's source, extract files, execute programs or contact a server.
+
+The product package contract supports ordinary single-disk ZIPs with up to 4096
+entries, 4 MiB of central-directory metadata and 1 GiB total expanded bytes.
+ZIP64/multipart forms are rejected before building the indexed ZIP reader.
+Executables are buffered for structural parsing up to 256 MiB; identity documents
+are limited to 64 KiB; other bodies stream through a 64 KiB buffer. Local/central
+headers and every body/CRC are checked, with cooperative control checks between
+reads and entries. Stored and deflated entries are supported; encryption,
+links/special files, duplicate/case-colliding names and file/parent conflicts fail.
+Paths use relative ASCII slash components without traversal, empty components,
+controls, backslashes, colons, trailing spaces/dots or Windows device names.
+
+Windows packages must contain the fixed portable executable, manifest and README
+under `RustyJenkinsTray/`. The manifest's product, app ID, version, architecture,
+executable name and SHA-256 must agree with signed metadata and actual x64 PE
+bytes. macOS packages must contain `Rusty Jenkins Tray.app`, its expected main
+executable and scalar XML Info.plist, matching app ID, executable, package type
+and both version values. The main Mach-O must have execute permissions and include
+the requested arm64/x64 architecture. App resources/signature data and validated
+ditto AppleDouble paths may be present. Binary/nested plist documents and arbitrary
+external app layouts are outside this product package contract.
+
+The returned summary contains target, version, entry count and expanded-byte
+count. It establishes structural evidence at inspection time, not OS publisher
+trust, notarization, Windows loader behavior or permission to install a later
+reopened file. Future extraction/installation must inspect its own private input
+again and perform platform verification. The desktop download action still
+reports byte publication only; this inspection API is not yet an install action.

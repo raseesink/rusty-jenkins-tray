@@ -1,7 +1,7 @@
 ## 1. Private bounded package inspection
 
-- [ ] 1.1 Write failing inspector tests, then implement private signed-byte snapshot, ordinary ZIP preflight, full header/body checks, portable path/type/collision rules and control/expansion bounds; verify rejection and source-preservation fixtures.
-- [ ] 1.2 Validate both platform layouts and signed identity/version/architecture using existing executable validators and bounded metadata parsing; verify valid/wrong-platform/wrong-identity cases and real producer compatibility.
+- [x] 1.1 Write failing inspector tests, then implement private signed-byte snapshot, ordinary ZIP preflight, full header/body checks, portable path/type/collision rules and control/expansion bounds; verify rejection and source-preservation fixtures.
+- [x] 1.2 Validate both platform layouts and signed identity/version/architecture using existing executable validators and bounded metadata parsing; verify valid/wrong-platform/wrong-identity cases and real producer compatibility.
 
 ## 2. Evidence and review
 

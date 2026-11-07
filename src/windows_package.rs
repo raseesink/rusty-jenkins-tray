@@ -45,7 +45,7 @@ impl From<zip::result::ZipError> for PackageError {
     }
 }
 
-fn executable(bytes: &[u8]) -> Option<()> {
+pub(crate) fn executable(bytes: &[u8]) -> Option<()> {
     use goblin::pe::{header::Header, section_table::IMAGE_SCN_MEM_EXECUTE};
     let h = Header::parse(bytes).ok()?;
     let c = &h.coff_header;

@@ -7,6 +7,7 @@ use std::{collections::HashSet, fmt};
 
 pub mod artifact;
 pub mod download;
+pub mod package;
 pub mod service;
 pub mod transport;
 

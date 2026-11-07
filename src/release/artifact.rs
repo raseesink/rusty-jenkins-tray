@@ -100,7 +100,7 @@ impl VerifiedRelease {
     }
 }
 
-fn control(
+pub(crate) fn control(
     release: &VerifiedRelease,
     now: &mut dyn FnMut() -> u64,
     cancelled: &AtomicBool,
