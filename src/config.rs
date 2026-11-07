@@ -318,13 +318,44 @@ impl ConfigStore {
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         fs::create_dir_all(parent).map_err(|_| ConfigError::Storage)?;
-        AtomicFile::new(&self.path, AllowOverwrite)
-            .write(|file| file.write_all(&bytes))
-            .map_err(|_| ConfigError::Storage)?;
+        let write =
+            || AtomicFile::new(&self.path, AllowOverwrite).write(|file| file.write_all(&bytes));
+        #[cfg(windows)]
+        windows_write(write, || {
+            std::thread::sleep(std::time::Duration::from_millis(2))
+        })?;
+        #[cfg(not(windows))]
+        write().map_err(|_| ConfigError::Storage)?;
         self.current = candidate;
         Ok(())
     }
 }
+
+// Windows replacement can fail while a reader retains the old file. Never retry
+// callback writes or unboundedly wait for permanent ACL/read-only failures.
+#[cfg(windows)]
+fn windows_write(
+    mut write: impl FnMut() -> Result<(), atomicwrites::Error<std::io::Error>>,
+    mut wait: impl FnMut(),
+) -> Result<(), ConfigError> {
+    let mut retries = 31;
+    loop {
+        match write() {
+            Ok(()) => return Ok(()),
+            Err(atomicwrites::Error::Internal(error))
+                if retries > 0 && matches!(error.raw_os_error(), Some(5 | 32 | 33)) =>
+            {
+                retries -= 1;
+                wait();
+            }
+            Err(_) => return Err(ConfigError::Storage),
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+#[path = "../tests/support/config_windows.rs"]
+mod windows_tests;
 
 fn controller(raw: &str) -> Result<reqwest::Url, ConfigError> {
     directory_url(raw).map_err(|_| ConfigError::InvalidUrl)

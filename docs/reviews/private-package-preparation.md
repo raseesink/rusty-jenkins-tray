@@ -128,3 +128,23 @@ The write path needs further investigation and regression validation before this
 Windows quality gate can pass. Do not weaken the concurrent-reader guarantee or
 claim full coverage based on the focused storage fix. The live instrumented run
 began before that fix and therefore cannot establish its coverage.
+
+## Concurrent Windows replacement correction
+
+ConfigStore now retries Windows atomicwrites internal errors 5/32/33 at most
+32 attempts, waiting 2 ms between attempts (31 waits maximum). Permanent ACL or
+read-only failures still return Storage after the bound; callback write failures
+and other errors return immediately. The same serialized candidate is used on
+each attempt, without repeating the user edit closure. Every attempt uses the
+existing synchronized atomic writer; there is no truncate/delete fallback and
+memory is published only after success. Non-Windows writes remain single-attempt.
+
+Review confirmed that retry admission is limited to native filesystem errors,
+that attempts are bounded, and that retry failure preserves the existing fixed
+error category. All 15 project-configuration tests pass, including the original
+real concurrent-reader regression. A deterministic Windows unit test verifies
+eventual success for each contention code, exact exhaustion and wait counts,
+and immediate rejection of callback errors and non-contention errors. Formatting
+and strict all-target/all-feature Clippy pass. Full-suite and instrumented results
+from builds preceding this fix do not establish its final coverage; rerun the
+affected targets and full gates before closing the change.
