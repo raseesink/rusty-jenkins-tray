@@ -5,6 +5,6 @@
 
 ## 2. Verification and review
 
-- [ ] 2.1 Pass formatting, strict Clippy, full native macOS suite and unchanged 100% production line/function/region coverage; record results and remaining Windows/publisher limitations.
-- [ ] 2.2 Review failure publication, import ownership, startup palette and monitoring preservation; fix findings with regressions, document and commit review.
+- [x] 2.1 Pass formatting, strict Clippy, full native macOS suite and unchanged 100% production line/function/region coverage; record results and remaining Windows/publisher limitations.
+- [x] 2.2 Review failure publication, import ownership, startup palette and monitoring preservation; fix findings with regressions, document and commit review.
 - [ ] 2.3 Sync the verified theme delta into main specs, verify both requirements/scenarios, archive and commit; update the next-cycle assessment without closing unrelated pending platform work.

@@ -69,6 +69,17 @@ fn saved_theme_restores_and_keyboard_edits_preserve_monitoring_with_failed_save_
         h.run();
         assert_eq!(h.state().dark, dark);
         assert!(h.query_by_label_contains("Unable to save theme").is_none());
+        let (restarted, _, _) = setup(ConfigStore::open(&path).unwrap().config().clone());
+        let restarted = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), restarted);
+        assert_eq!(restarted.state().dark, dark);
+        assert_eq!(
+            restarted.ctx.theme(),
+            if dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            }
+        );
     }
 }
 
