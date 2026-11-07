@@ -1980,7 +1980,18 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     assert_ne!(light, dark);
     assert_eq!(snapshot(&destination), before);
     assert_eq!(snapshot(&restored_app), before);
-    drop(prepared);
+    let policy =
+        rusty_jenkins_tray::release::publisher::PublisherPolicy::macos("ABCDE12345").unwrap();
+    assert_eq!(
+        prepared
+            .verify_publisher(
+                Some(&policy),
+                &mut || 1500,
+                &std::sync::atomic::AtomicBool::new(false)
+            )
+            .unwrap_err(),
+        rusty_jenkins_tray::release::publisher::PublisherError::Untrusted
+    );
     assert!(!restored_app.exists());
     assert_eq!(snapshot(&destination), before);
 }

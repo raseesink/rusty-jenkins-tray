@@ -19,6 +19,8 @@ pub struct PreparedPackage {
     root: PathBuf,
     summary: PackageSummary,
     _private: tempfile::TempDir,
+    pub(super) published_at: u64,
+    pub(super) expires_at: u64,
 }
 impl PreparedPackage {
     pub fn path(&self) -> &Path {
@@ -33,6 +35,28 @@ impl std::fmt::Debug for PreparedPackage {
         f.debug_struct("PreparedPackage")
             .field("summary", &self.summary)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+impl PreparedPackage {
+    // Synthetic ownership-only fixture; real package admission is tested through public APIs.
+    pub(super) fn fixture(target: Target) -> Self {
+        let private = tempfile::tempdir().unwrap();
+        let root = private.path().join("synthetic-app");
+        fs::create_dir(&root).unwrap();
+        Self {
+            root,
+            summary: PackageSummary {
+                version: "1.0.0".parse().unwrap(),
+                target,
+                entries: 0,
+                expanded_bytes: 0,
+            },
+            _private: private,
+            published_at: 1000,
+            expires_at: 2000,
+        }
     }
 }
 
@@ -133,6 +157,8 @@ impl VerifiedRelease {
             root,
             summary,
             _private: extractor.private,
+            published_at: self.published_at,
+            expires_at: self.expires_at,
         })
     }
 }

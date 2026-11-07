@@ -9,6 +9,7 @@ pub mod artifact;
 pub mod download;
 pub mod package;
 pub mod prepare;
+pub mod publisher;
 pub mod service;
 pub mod transport;
 
