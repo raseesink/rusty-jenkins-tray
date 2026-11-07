@@ -1,7 +1,7 @@
 ## 1. Owned private preparation
 
-- [ ] 1.1 Write failing preparation tests, then share the verified snapshot/entry stream and implement owned private output, create-new confinement, normalized modes and cleanup; verify both platform contents, late rejection and source preservation.
-- [ ] 1.2 Exercise create/write/permissions/sync, reader, expiry/cancellation and unwind failures through the public trusted boundaries; verify no partial owner and complete ordinary cleanup.
+- [x] 1.1 Write failing preparation tests, then share the verified snapshot/entry stream and implement owned private output, create-new confinement, normalized modes and cleanup; verify both platform contents, late rejection and source preservation.
+- [x] 1.2 Exercise create/write/permissions/sync, reader, expiry/cancellation and unwind failures through the public trusted boundaries; verify no partial owner and complete ordinary cleanup.
 
 ## 2. Producer evidence and review
 

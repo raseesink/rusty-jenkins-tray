@@ -159,8 +159,8 @@ external app layouts are outside this product package contract.
 The returned summary contains target, version, entry count and expanded-byte
 count. It establishes structural evidence at inspection time, not OS publisher
 trust, notarization, Windows loader behavior or permission to install a later
-reopened file. Future extraction/installation must inspect its own private input
-again and perform platform verification. The desktop download action still
+reopened file. Preparation validates its own private input in the same pass that writes output;
+installation must still perform platform verification. The desktop download action still
 reports byte publication only; this inspection API is not yet an install action.
 
 Trusted host integrations may use `inspect_package_with_storage` with an
@@ -168,3 +168,27 @@ Trusted host integrations may use `inspect_package_with_storage` with an
 open only the exact snapshot path published there. Ordinary callers use the
 default native adapter; downloaded metadata never selects storage or readers.
 The shared engine retains the same verification, limits and control checks.
+
+## Owned private package preparation
+
+`VerifiedRelease::prepare_package` revalidates signed archive bytes into a private
+snapshot and writes the app during the same bounded inspection pass. It returns
+an owned `PreparedPackage` only after every entry, identity and final control
+check succeeds. Its path identifies the prepared app root; its summary is read
+only. Dropping the owner removes the private snapshot and output. Errors,
+cancellation, expiry and unwinding release open handles before ordinary cleanup.
+
+The caller supplies no destination. Native storage creates new directories and
+files beneath the private root, streams exact bytes, omits validated AppleDouble
+metadata and synchronizes every completed file. Unix files receive ordinary
+0644/0755 permissions without privilege bits. The existing inspection-only API
+uses the same parser without writing app files. Trusted integrations can inject
+`InspectionStorage` and `PreparationStorage`; archive metadata cannot select them.
+
+Cancellation is cooperative between reads/entries and cannot interrupt a blocked
+filesystem syscall. Temporary ownership is not immutable storage against another
+process running as the same user, and cleanup is subject to filesystem behavior.
+Structural preparation does not approve a publisher, install or launch the app,
+or contact a network service. Native publisher verification and explicit delivery
+remain separate prerequisites. The desktop download action continues to report
+verified archive publication only.

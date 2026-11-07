@@ -4,7 +4,7 @@ use rusty_jenkins_tray::release::{self, Target};
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, path::Path, sync::atomic::AtomicBool};
 
-pub fn inspect(path: &Path, target: Target) {
+pub fn verified(path: &Path, target: Target) -> release::VerifiedRelease {
     let mut input = File::open(path).unwrap();
     let mut hash = Sha256::new();
     let mut scratch = [0; 65536];
@@ -26,7 +26,7 @@ pub fn inspect(path: &Path, target: Target) {
     let signature = key
         .sign(&[release::SIGNING_PREFIX, &doc].concat())
         .to_bytes();
-    let verified = release::verify_release(
+    release::verify_release(
         &doc,
         &signature,
         &key.verifying_key().to_bytes(),
@@ -35,7 +35,11 @@ pub fn inspect(path: &Path, target: Target) {
         1500,
     )
     .unwrap()
-    .unwrap();
+    .unwrap()
+}
+
+pub fn inspect(path: &Path, target: Target) {
+    let verified = verified(path, target);
     let summary = verified
         .inspect_package(
             &mut File::open(path).unwrap(),

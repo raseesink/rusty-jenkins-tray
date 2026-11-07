@@ -102,12 +102,51 @@ impl VerifiedRelease {
         cancelled: &AtomicBool,
         storage: &mut dyn InspectionStorage,
     ) -> Result<PackageSummary, InspectionError> {
-        control(self, now, cancelled)?;
-        let private = storage.directory()?;
-        let path = private.path().join("archive.zip");
-        self.publish_artifact(input, &path, now, cancelled)?;
-        let mut snapshot = storage.open(&path)?;
-        inspect_archive(self, snapshot.as_mut(), now, cancelled)
+        let mut snapshot = private_snapshot(self, input, now, cancelled, storage)?;
+        inspect_archive(
+            self,
+            snapshot.reader.as_mut(),
+            now,
+            cancelled,
+            &mut InspectionOnly,
+        )
+    }
+}
+
+pub(super) struct Snapshot {
+    pub(super) reader: Box<dyn PackageReader>,
+    pub(super) private: tempfile::TempDir,
+}
+pub(super) fn private_snapshot(
+    release: &VerifiedRelease,
+    input: &mut dyn Read,
+    now: &mut dyn FnMut() -> u64,
+    cancelled: &AtomicBool,
+    storage: &mut dyn InspectionStorage,
+) -> Result<Snapshot, InspectionError> {
+    control(release, now, cancelled)?;
+    let private = storage.directory()?;
+    let path = private.path().join("archive.zip");
+    release.publish_artifact(input, &path, now, cancelled)?;
+    let reader = storage.open(&path)?;
+    Ok(Snapshot { reader, private })
+}
+
+pub(super) trait EntrySink {
+    fn start(&mut self, name: &str, directory: bool, mode: u32) -> Result<(), InspectionError>;
+    fn bytes(&mut self, bytes: &[u8]) -> Result<(), InspectionError>;
+    fn finish(&mut self) -> Result<(), InspectionError>;
+}
+struct InspectionOnly;
+impl EntrySink for InspectionOnly {
+    fn start(&mut self, _: &str, _: bool, _: u32) -> Result<(), InspectionError> {
+        Ok(())
+    }
+    fn bytes(&mut self, _: &[u8]) -> Result<(), InspectionError> {
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<(), InspectionError> {
+        Ok(())
     }
 }
 
@@ -196,11 +235,12 @@ fn path_name(raw: &[u8], directory: bool) -> Result<String, InspectionError> {
     Ok(text.into())
 }
 
-fn inspect_archive(
+pub(super) fn inspect_archive(
     release: &VerifiedRelease,
     reader: &mut dyn PackageReader,
     now: &mut dyn FnMut() -> u64,
     cancelled: &AtomicBool,
+    sink: &mut dyn EntrySink,
 ) -> Result<PackageSummary, InspectionError> {
     preflight(reader)?;
     let mut zip = ZipArchive::with_config(
@@ -293,6 +333,7 @@ fn inspect_archive(
             return Err(InspectionError::Limit);
         }
         drop(entry);
+        sink.start(&name, directory, mode)?;
         let bytes = consume(
             &mut zip.by_index(index)?,
             declared,
@@ -300,7 +341,9 @@ fn inspect_archive(
             release,
             now,
             cancelled,
+            sink,
         )?;
+        sink.finish()?;
         if is_exe {
             if directory {
                 return Err(InspectionError::Layout);
@@ -349,6 +392,7 @@ fn consume(
     release: &VerifiedRelease,
     now: &mut dyn FnMut() -> u64,
     cancelled: &AtomicBool,
+    sink: &mut dyn EntrySink,
 ) -> Result<Vec<u8>, InspectionError> {
     let mut bytes = Vec::new();
     let mut count = 0u64;
@@ -364,6 +408,7 @@ fn consume(
         };
         count += read as u64;
         // ZipFile's CRC reader rejects output beyond its declared uncompressed size.
+        sink.bytes(&scratch[..read])?;
         if retain {
             bytes.extend_from_slice(&scratch[..read]);
         }

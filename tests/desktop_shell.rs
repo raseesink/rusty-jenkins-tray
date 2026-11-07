@@ -1927,6 +1927,31 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
             .status
             .success()
     );
+    let prepared = package_native::verified(
+        &archive,
+        if cfg!(target_arch = "aarch64") {
+            rusty_jenkins_tray::release::Target::MacArm64
+        } else {
+            rusty_jenkins_tray::release::Target::MacX64
+        },
+    )
+    .prepare_package(
+        &mut fs::File::open(&archive).unwrap(),
+        &mut || 1500,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    let restored_app = prepared.path().to_owned();
+    assert_eq!(snapshot(&restored_app), before);
+    assert!(
+        Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&restored_app)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     let executable = restored_app.join("Contents/MacOS/rusty-jenkins-tray");
     let captures = directory.path().join("captures");
     let mut child = Command::new(executable)
