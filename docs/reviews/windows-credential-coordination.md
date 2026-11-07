@@ -58,3 +58,30 @@ unbounded retry, test-only serialization or false absence. Review read recursion
 guard drop order, worker responsiveness and all public read entry points. Run the
 full quality/coverage gate afterward. Cross-process and external credential-writer
 behavior remains a separate limitation unless demonstrated by additional tests.
+
+## Implementation checkpoint
+
+Both public loads now hold the same private process guard as mutations. A
+controlled provider asserts that every native get/set/delete executes while that
+specific mutex is held. The focused test failed on the first uncoordinated load
+before implementation and passes afterward. It also covers separate vault instances,
+both credential kinds, conditional stored/kept behavior, successful reads after
+deletion, and read-only access without creating the configured gate directory.
+
+The new ignored native contention regression runs three threads through 20
+generated controller/job-options pairs each, with fresh providers, immediate reads
+and cleanup guards. Five parallel suite runs (including all existing native tests)
+pass after the fix, compared with 3/5 failures previously. No sleeps, retries,
+changed persistence modifiers or serialized test scheduling were introduced.
+Focused controller/build-options tests, JSON/properties import and migration tests,
+formatting and strict Clippy pass.
+
+Source review confirms all three production get_secret sites are guarded: the two
+public loads use the process guard; the conditional check retains its existing
+mutation guard. Conditional paths do not call a newly guarded public load. The
+native mutation gate is still acquired after the process guard and released before
+process waiters wake. Load guards cover native access and decoding, not subsequent
+Jenkins HTTP requests; error handling and zeroization are unchanged. No additional
+findings arose in this checkpoint. Finite native success is evidence for the fix,
+not proof about external writers or all OS conditions. Clean full coverage/native
+validation and spec sync/archive remain pending.
