@@ -6,4 +6,4 @@
 ## 2. Review and archive
 
 - [x] 2.1 Review checksum provenance, argument quoting, subprocess-only environment and actual source/target/results; fix issues and commit review evidence while preserving actual Windows runtime and native coverage gates.
-- [ ] 2.2 Archive the completed no-delta technical step and commit; update renderer/publisher/roadmap evidence with exact check scope and remaining requirements.
+- [x] 2.2 Archive the completed no-delta technical step and commit; update renderer/publisher/roadmap evidence with exact check scope and remaining requirements.
