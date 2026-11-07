@@ -1,4 +1,20 @@
 use super::*;
+#[cfg(windows)]
+#[test]
+fn exclusively_open_input_cannot_be_packaged() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("input.exe");
+    fs::write(&source, pe::executable()).unwrap();
+    let _held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&source)
+        .unwrap();
+    let output = dir.path().join("output.zip");
+    assert_eq!(package(&source, &output), Err(PackageError::Input));
+    assert!(!output.exists());
+}
 #[test]
 fn invalid_storage_paths_fail_without_publishing() {
     assert_eq!(

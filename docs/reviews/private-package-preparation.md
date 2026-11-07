@@ -197,3 +197,13 @@ open errors, native login registry errors and login ancestor metadata errors.
 Partially covered regions also remain; removing every fully uncovered line alone
 will not establish the region gate. No source exemptions or threshold changes
 were introduced. Continue closing these paths before archive.
+
+Windows sharing-denial tests now hold actual executable inputs with sharing
+disabled, proving bundle/ZIP preflight rejects unreadable inputs without publishing
+an archive. A native login context test rejects a relative executable before
+registration access. These focused instrumented tests and strict Clippy pass.
+Coverage is now 100% functions, 99.91% lines and 99.79% regions (28 regions missed).
+Windows packaging itself now measures 100% in all three dimensions. Remaining
+regions include native WinRT/registry failures and filesystem metadata failures;
+the next tests must exercise those boundaries, rather than count an unrelated
+generic error conversion as equivalent evidence.

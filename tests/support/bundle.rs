@@ -1,4 +1,18 @@
 use super::*;
+#[cfg(windows)]
+#[test]
+fn exclusively_open_input_cannot_be_bundled() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("input");
+    fs::write(&source, macho::thin()).unwrap();
+    let _held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&source)
+        .unwrap();
+    assert_eq!(validate_input(&source), Err(BundleError::Input));
+}
 #[test]
 fn invalid_storage_paths_fail_without_publishing() {
     assert_eq!(

@@ -124,6 +124,16 @@ fn native_context_is_captured_without_registration_and_invalid_bundles_are_unava
 fn windows_context_captures_target_without_touching_run_entry() {
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path().join("settings.json");
+    assert!(
+        build(
+            Some("relative.exe".into()),
+            Some(&config),
+            Some(directory.path()),
+            None,
+            None
+        )
+        .is_err()
+    );
     assert!(build(None, Some(&config), Some(directory.path()), None, None).is_err());
     assert!(
         build(
