@@ -66,7 +66,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             "Custom sound files",
             "Sound-only delivery",
             "unstable-notification",
-            "main-window icon",
+            "Status window icon: On",
             "Saved acknowledgements",
         ] {
             assert!(h.query_by_label_contains(notice).is_some(), "{notice}");
@@ -80,10 +80,10 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         ] {
             assert!(h.query_by_label_contains(secret).is_none());
         }
-        h.get_by_label("Replace refresh, update-check, project-name and desktop alert preferences")
+        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
             .scroll_to_me();
         h.run();
-        h.get_by_label("Replace refresh, update-check, project-name and desktop alert preferences")
+        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
             .focus();
         h.run();
         h.key_press(egui::Key::Space);
@@ -119,6 +119,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         assert!(h.query_by_label("Import completed.").is_some());
         assert_eq!(h.state().configuration.refresh_interval_seconds(), 45);
         assert!(!h.state().configuration.automatic_update_checks());
+        assert!(h.state().configuration.status_window_icon());
         assert_eq!(monitor.borrow().refreshes, 1);
         assert_eq!(h.state().configuration.servers().len(), 1);
         assert_eq!(

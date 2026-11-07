@@ -226,6 +226,10 @@ impl ImportUi {
                 "Project display names: {}",
                 on_off(source.configuration.show_project_display_names())
             ));
+            ui.label(format!(
+                "Status window icon: {}",
+                on_off(source.configuration.status_window_icon())
+            ));
             let delivery = source.configuration.delivery();
             ui.label(format!(
                 "Desktop alerts: {} · Sound: {}",
@@ -245,7 +249,7 @@ impl ImportUi {
             );
             ui.checkbox(
                 &mut self.choices.preferences,
-                "Replace refresh, update-check, project-name and desktop alert preferences",
+                "Replace refresh, update-check, presentation and desktop alert preferences",
             );
             ui.label("Only new server addresses can be added. Existing credential entries are kept, never replaced. Build activity preferences stay unchanged.");
             ui.label("If a later step fails, credentials already saved remain in the vault for retry. Settings and credentials cannot be committed atomically together. Source files are never changed.");
@@ -280,7 +284,6 @@ fn notice_text(notice: &ImportNotice) -> String {
         ImportNotice::CustomSounds=>"Custom sound files are not imported; the OS default sound is used.".into(),
         ImportNotice::SoundRequiresDesktopAlerts=>"Sound-only delivery differs: Rust sounds require desktop alerts enabled. Both saved switches are retained.".into(),
         ImportNotice::UnstablePolicy=>"The legacy unstable-notification rule is not imported; use build activity filters.".into(),
-        ImportNotice::WindowIcon=>"The legacy main-window icon preference is not imported.".into(),
         ImportNotice::LegacyPropertyOverrides(count)=>format!("Repeated legacy properties: {count}. Last definitions are used."),
         ImportNotice::IgnoredLegacyProperties(count)=>format!("Unrecognized legacy properties: {count}. These values are not imported."),
         ImportNotice::Acknowledgements=>"Saved acknowledgements are not imported. Acknowledge projects explicitly after import to save suppression.".into(),

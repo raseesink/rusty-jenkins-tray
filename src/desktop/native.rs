@@ -298,6 +298,7 @@ impl SnapshotSource for Fixture {
 }
 fn fixture_configuration() -> Configuration {
     let mut config = Configuration::default();
+    config.set_status_window_icon(true);
     config
         .add_server("https://saved.smoke.invalid/", "Staging CI")
         .expect("static unmonitored controller URL");

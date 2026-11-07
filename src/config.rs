@@ -36,6 +36,7 @@ pub struct ServerSettings {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Configuration {
     show_project_display_names: bool,
+    status_window_icon: bool,
     automatic_update_checks: bool,
     refresh_interval_seconds: u64,
     notifications: NotificationSettings,
@@ -54,6 +55,7 @@ impl Default for Configuration {
     fn default() -> Self {
         Self {
             show_project_display_names: false,
+            status_window_icon: false,
             automatic_update_checks: default_automatic_update_checks(),
             refresh_interval_seconds: default_refresh_interval(),
             notifications: NotificationSettings::default(),
@@ -112,6 +114,13 @@ impl Configuration {
         self.show_project_display_names = enabled;
     }
 
+    pub fn status_window_icon(&self) -> bool {
+        self.status_window_icon
+    }
+    pub fn set_status_window_icon(&mut self, enabled: bool) {
+        self.status_window_icon = enabled;
+    }
+
     /// Add a validated import without replacing endpoints or activity preferences.
     pub fn merge_import(&mut self, source: &Self, preferences: bool) -> Result<(), ConfigError> {
         if source
@@ -132,6 +141,7 @@ impl Configuration {
         self.servers.extend(source.servers.clone());
         if preferences {
             self.show_project_display_names = source.show_project_display_names;
+            self.status_window_icon = source.status_window_icon;
             self.refresh_interval_seconds = source.refresh_interval_seconds;
             self.automatic_update_checks = source.automatic_update_checks;
             self.delivery = source.delivery;
@@ -366,6 +376,8 @@ fn controller(raw: &str) -> Result<reqwest::Url, ConfigError> {
 struct Document {
     version: u32,
     #[serde(default)]
+    status_window_icon: bool,
+    #[serde(default)]
     show_project_display_names: bool,
     servers: Vec<ServerDocument>,
     notifications: NotificationSettings,
@@ -408,6 +420,7 @@ struct SelectionDocument {
 fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
+        status_window_icon: config.status_window_icon,
         show_project_display_names: config.show_project_display_names,
         automatic_update_checks: config.automatic_update_checks,
         refresh_interval_seconds: config.refresh_interval_seconds,
@@ -446,6 +459,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         interval,
         automatic_update_checks,
         show_project_display_names,
+        status_window_icon,
     ) = match header.version {
         1 => {
             let document: LegacyDocument =
@@ -456,6 +470,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 DeliverySettings::default(),
                 default_refresh_interval(),
                 default_automatic_update_checks(),
+                false,
                 false,
             )
         }
@@ -469,12 +484,14 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.refresh_interval_seconds,
                 document.automatic_update_checks,
                 document.show_project_display_names,
+                document.status_window_icon,
             )
         }
         _ => return Err(ConfigError::UnsupportedVersion),
     };
     let mut config = Configuration {
         show_project_display_names,
+        status_window_icon,
         automatic_update_checks,
         servers: BTreeMap::new(),
         notifications,

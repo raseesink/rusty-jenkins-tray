@@ -119,6 +119,7 @@ pub struct Desktop {
     worker_failed: bool,
     tray_available: bool,
     last_frame: Option<(BuildStatus, u64)>,
+    last_window_icon: Option<Option<(BuildStatus, u64)>>,
     abort_confirmation: Option<builds::AbortTarget>,
     queue_confirmation: Option<builds::QueueTarget>,
     journal: Journal,
@@ -163,6 +164,7 @@ impl Desktop {
             worker_failed: false,
             tray_available: true,
             last_frame: None,
+            last_window_icon: None,
         }
     }
     pub fn status(&self) -> BuildStatus {
@@ -500,6 +502,23 @@ impl Desktop {
                 self.last_frame = Some((status, frame));
             }
         }
+        if !self.quitting {
+            let window_frame = self
+                .configuration
+                .status_window_icon()
+                .then_some((status, frame));
+            if self.last_window_icon != Some(window_frame) {
+                let icon = window_frame.map(|_| {
+                    std::sync::Arc::new(egui::IconData {
+                        rgba: tray::icon_rgba(status, elapsed_ms),
+                        width: tray::ICON_SIZE as u32,
+                        height: tray::ICON_SIZE as u32,
+                    })
+                });
+                ctx.send_viewport_cmd(ViewportCommand::Icon(icon));
+                self.last_window_icon = Some(window_frame);
+            }
+        }
         ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
     }
     /// Save before changing policy; failures leave effective state and alerts intact.
@@ -563,6 +582,7 @@ impl Desktop {
         local_only
             .set_show_project_display_names(settings.configuration().show_project_display_names());
         local_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
+        local_only.set_status_window_icon(settings.configuration().status_window_icon());
         if local_only != self.configuration && &local_only == settings.configuration() {
             self.configuration = local_only;
             self.updates

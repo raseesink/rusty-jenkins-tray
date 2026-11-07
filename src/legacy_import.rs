@@ -30,7 +30,6 @@ pub enum ImportNotice {
     CustomSounds,
     SoundRequiresDesktopAlerts,
     UnstablePolicy,
-    WindowIcon,
     Acknowledgements,
     LegacyPropertyOverrides(usize),
     IgnoredLegacyProperties(usize),
@@ -113,15 +112,14 @@ fn convert(document: Document) -> Result<ImportCandidate, ImportError> {
             enabled: document.notifications.balloon_notifications,
             sound: document.notifications.sound_notifications,
         });
+    candidate
+        .configuration
+        .set_status_window_icon(document.general.update_main_window_icon);
     for (enabled, notice) in [
         (
             document.notifications.sound_notifications
                 && !document.notifications.balloon_notifications,
             ImportNotice::SoundRequiresDesktopAlerts,
-        ),
-        (
-            document.general.update_main_window_icon,
-            ImportNotice::WindowIcon,
         ),
         (
             document.notifications.treat_unstable_as_failed,

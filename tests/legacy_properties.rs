@@ -72,9 +72,9 @@ fn empty_properties_and_original_boolean_defaults_are_distinct_from_json_default
         assert!(candidate.configuration.automatic_update_checks());
         assert!(!candidate.configuration.show_project_display_names());
         assert!(!candidate.configuration.delivery().enabled);
-        assert!(candidate.notices.contains(&ImportNotice::WindowIcon));
+        assert!(candidate.configuration.status_window_icon());
         assert!(candidate.notices.contains(&ImportNotice::UnstablePolicy));
-        assert_eq!(candidate.notices.len(), 2);
+        assert_eq!(candidate.notices.len(), 1);
     }
     for (value, expected) in [
         ("true", true),
@@ -90,10 +90,7 @@ fn empty_properties_and_original_boolean_defaults_are_distinct_from_json_default
         let bytes =
             format!("general.UpdateMainWindowIcon={value}\nsounds.TreatUnstableAsFailed={value}");
         let candidate = decode_properties(bytes.as_bytes()).unwrap();
-        assert_eq!(
-            candidate.notices.contains(&ImportNotice::WindowIcon),
-            expected
-        );
+        assert_eq!(candidate.configuration.status_window_icon(), expected);
         assert_eq!(
             candidate.notices.contains(&ImportNotice::UnstablePolicy),
             expected
@@ -118,7 +115,7 @@ fn repeated_and_unused_fields_follow_original_effective_values_without_exposing_
         c.notices
             .contains(&ImportNotice::IgnoredLegacyProperties(3))
     );
-    assert_eq!(c.notices.len(), 4);
+    assert_eq!(c.notices.len(), 3);
     for text in [
         "orphan-secret",
         "future.private",

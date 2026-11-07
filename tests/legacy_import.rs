@@ -61,7 +61,7 @@ fn original_settings_secrets_and_compatibility_notices_are_preserved_separately(
     }];
     assert_eq!(options.token(), "build-secret");
     assert_eq!(options.cause(), "requested");
-    assert_eq!(candidate.notices.len(), 5);
+    assert_eq!(candidate.notices.len(), 4);
     assert!(candidate.configuration.show_project_display_names());
     assert!(
         candidate

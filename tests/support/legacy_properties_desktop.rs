@@ -70,6 +70,7 @@ fn properties_format_is_explicit_preview_is_invalidated_and_confirmed_import_kee
         );
         assert!(h.query_by_label("Automatic update checks: On").is_some());
         assert!(h.query_by_label("Project display names: Off").is_some());
+        assert!(h.query_by_label("Status window icon: On").is_some());
         assert!(
             h.query_by_label("Desktop alerts: Off · Sound: Off")
                 .is_some()
@@ -123,10 +124,10 @@ fn properties_format_is_explicit_preview_is_invalidated_and_confirmed_import_kee
         h.get_by_label("Inspect file").click();
         h.run();
         wait(&mut h);
-        h.get_by_label("Replace refresh, update-check, project-name and desktop alert preferences")
+        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
             .scroll_to_me();
         h.run();
-        h.get_by_label("Replace refresh, update-check, project-name and desktop alert preferences")
+        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
             .click();
         h.run();
         h.get_by_label("Confirm import").scroll_to_me();

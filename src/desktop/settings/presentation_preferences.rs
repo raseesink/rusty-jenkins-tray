@@ -1,5 +1,17 @@
 use super::*;
 impl ControllerSettings {
+    pub fn set_status_window_icon(&mut self, enabled: bool) -> Result<bool, ConfigError> {
+        if self.configuration().status_window_icon() == enabled {
+            self.presentation_error = None;
+            return Ok(false);
+        }
+        self.store.update(|c| {
+            c.set_status_window_icon(enabled);
+            Ok(())
+        })?;
+        self.presentation_error = None;
+        Ok(true)
+    }
     pub fn set_show_project_display_names(&mut self, enabled: bool) -> Result<bool, ConfigError> {
         if self.configuration().show_project_display_names() == enabled {
             self.presentation_error = None;
@@ -27,6 +39,17 @@ impl ControllerSettings {
             }
         }
         ui.label("Keep folder context and the raw project path visible. This changes labels only.");
+        let mut status_icon = self.configuration().status_window_icon();
+        if ui
+            .checkbox(&mut status_icon, "Show build status in window icon")
+            .changed()
+        {
+            match self.set_status_window_icon(status_icon) {
+                Ok(saved) => changed |= saved,
+                Err(error) => self.presentation_error = Some(error),
+            }
+        }
+        ui.label("Applies to window/taskbar icons where supported; the macOS Dock icon stays unchanged. The tray always shows status.");
         if let Some(error) = self.presentation_error {
             ui.colored_label(
                 ui.visuals().error_fg_color,

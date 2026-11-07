@@ -20,6 +20,8 @@ mod legacy_properties_desktop;
 mod project_display_names_desktop;
 #[path = "support/settings_restart.rs"]
 mod settings_restart;
+#[path = "support/status_window_icon_desktop.rs"]
+mod status_window_icon_desktop;
 
 #[path = "support/keyboard_access.rs"]
 mod keyboard_access;
@@ -409,6 +411,12 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
     assert_eq!(monitor.borrow().refreshes, 0);
     assert_eq!(h.state().activity.len(), activity);
     assert_eq!(h.state().status().result, BuildResult::Successful);
+    h.get_by_label("Show build status in window icon")
+        .click_accesskit();
+    h.run();
+    assert!(h.state().configuration.status_window_icon());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(h.state().activity.len(), activity);
     release.send(()).unwrap();
     delivered_after
         .recv_timeout(Duration::from_secs(2))
