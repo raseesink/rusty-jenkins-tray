@@ -149,6 +149,44 @@ fn normal_preparation_uses_real_worker_and_supports_all_monitor_controls() {
     assert_eq!(monitor.updates(), Err(WorkerError::Closed));
 }
 struct TestTray;
+#[test]
+fn smoke_progress_requires_evidence_even_after_delayed_callbacks() {
+    assert_eq!(smoke_phase(0, 0, 8_000), 0);
+    assert_eq!(smoke_phase(0, 1, 8_000), 1);
+    for missing in [0x10, 0x100, 0x8000] {
+        assert_eq!(smoke_phase(1, 0xff11 & !missing, 12_000), 1);
+    }
+    assert_eq!(smoke_phase(1, 0xff11, 12_000), 2);
+    assert_eq!(smoke_phase(2, 0xff11, 13_000), 2);
+    assert_eq!(smoke_phase(2, 0xff13, 13_000), 3);
+    for missing in [4, 32] {
+        assert_eq!(smoke_phase(3, 0xff37 & !missing, 15_000), 3);
+    }
+    assert_eq!(smoke_phase(3, 0xff37, 15_000), 4);
+    assert_eq!(smoke_phase(4, 0xff3f, 16_000), 4);
+    assert_eq!(smoke_phase(5, 0, 1), 5);
+    assert_eq!(smoke_phase(0, 0, 20_000), 4);
+    assert_eq!(smoke_phase(4, 0, 20_001), 4);
+    for count in 0..=8 {
+        let seen = ((1_u32 << count) - 1) << 8;
+        assert_eq!(
+            smoke_elapsed(seen),
+            count.min(7) as u64 * crate::tray::FRAME_INTERVAL_MS
+        );
+    }
+    assert_eq!(smoke_elapsed(0x8100), 125);
+    for background in [false, true] {
+        let required = if background { 0xff7f } else { 0xff3f };
+        for bit in 0..16 {
+            if required & (1 << bit) != 0 {
+                assert_eq!(
+                    smoke_result(true, background, required & !(1 << bit)),
+                    Err(DesktopError::Window)
+                );
+            }
+        }
+    }
+}
 impl Tray for TestTray {
     fn actions(&mut self) -> Vec<Action> {
         Vec::new()
@@ -174,9 +212,9 @@ fn native_app_logic_runs_without_smoke_and_handles_capture_failures() {
     harness.step();
     harness.state_mut().smoke = true;
     harness.state_mut().desktop.report = None;
-    harness.state_mut().epoch = Instant::now() - Duration::from_secs(5);
+    harness.state_mut().epoch = Instant::now() - Duration::from_secs(21);
     harness.step();
-    assert_eq!(harness.state().phase, 5);
+    assert_eq!(harness.state().phase, 4);
     let flags = Arc::new(AtomicU32::new(0));
     let ctx = egui::Context::default();
     let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
@@ -261,8 +299,22 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
             assert_eq!(harness.state().smoke_flags.load(Ordering::Relaxed) & 64, 64);
         }
         for phase in 1..=4 {
-            harness.state_mut().epoch = Instant::now() - Duration::from_secs(phase);
+            // The headless harness supplies capture acknowledgements; real native smoke
+            // obtains them only from successful saved screenshot callbacks.
+            let evidence = match phase {
+                1 => 1,
+                2 => 0xff11,
+                3 => 2,
+                4 => 36,
+                _ => unreachable!(),
+            };
+            harness
+                .state()
+                .smoke_flags
+                .fetch_or(evidence, Ordering::Relaxed);
+            harness.state_mut().epoch = Instant::now() - Duration::from_secs(8);
             harness.step();
+            assert_eq!(harness.state().phase, phase);
         }
         while !harness.state().desktop.closed {
             assert!(Instant::now() < until);

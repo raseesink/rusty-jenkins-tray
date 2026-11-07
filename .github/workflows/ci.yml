@@ -27,8 +27,8 @@ jobs:
       - run: cargo test --test credentials_native --locked -- --ignored
       - run: bash scripts/coverage.sh
         shell: bash
-      - name: Diagnose failed Windows native initialization
-        if: failure() && runner.os == 'Windows'
+      - name: Diagnose failed native initialization
+        if: failure()
         timeout-minutes: 2
         run: cargo test --test native_renderer_probe --locked -- --probe
       - name: Package macOS development app

@@ -214,10 +214,14 @@ struct NativeApp {
 impl eframe::App for NativeApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let ms = self.epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
-        let phase = ms / 1000;
-        if self.smoke && self.background && phase == 0 && !self.desktop.visible {
+        if self.smoke && self.background && self.phase == 0 && !self.desktop.visible {
             self.smoke_flags.fetch_or(64, Ordering::Relaxed);
         }
+        let phase = if self.smoke {
+            smoke_phase(self.phase, self.smoke_flags.load(Ordering::Relaxed), ms)
+        } else {
+            self.phase
+        };
         if self.smoke && phase > self.phase {
             self.phase = phase;
             if self.background && phase == 1 {
@@ -247,7 +251,12 @@ impl eframe::App for NativeApp {
                 );
             }
         }
-        self.desktop.tick(ctx, ms);
+        let animation_ms = if self.smoke {
+            smoke_elapsed(self.smoke_flags.load(Ordering::Relaxed))
+        } else {
+            ms
+        };
+        self.desktop.tick(ctx, animation_ms);
         if self.smoke {
             let mut flags = 0;
             if self.desktop.report.is_some() {
@@ -273,6 +282,29 @@ impl eframe::App for NativeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.desktop.show(ui);
     }
+}
+// Smoke transitions are causal; slow rendering must not skip required fixture work.
+fn smoke_phase(phase: u64, flags: u32, elapsed_ms: u64) -> u64 {
+    if elapsed_ms >= 20_000 && phase < 4 {
+        return 4;
+    }
+    let ready = match phase {
+        0 => flags & 1 == 1,
+        1 => flags & 0xff11 == 0xff11,
+        2 => flags & 2 == 2,
+        3 => flags & 36 == 36,
+        _ => false,
+    };
+    if ready { phase + 1 } else { phase }
+}
+fn smoke_elapsed(flags: u32) -> u64 {
+    let missing = !(flags >> 8) & 0xff;
+    let frame = if missing == 0 {
+        7
+    } else {
+        missing.trailing_zeros() as u64
+    };
+    frame * tray::FRAME_INTERVAL_MS
 }
 fn smoke_action(phase: u64) -> Option<Action> {
     match phase {
@@ -353,6 +385,10 @@ fn capture(ctx: &egui::Context, path: PathBuf, flag: u32, flags: Arc<AtomicU32>)
 fn smoke_result(enabled: bool, background: bool, flags: u32) -> Result<(), DesktopError> {
     let required = if background { 0xff7f } else { 0xff3f };
     if enabled && flags & required != required {
+        eprintln!(
+            "Native smoke evidence incomplete: observed={flags:04x} required={required:04x} missing={:04x}",
+            required & !flags
+        );
         Err(DesktopError::Window)
     } else {
         Ok(())
