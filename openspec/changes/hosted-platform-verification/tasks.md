@@ -5,5 +5,5 @@
 
 ## 2. Hosted evidence and review
 
-- [ ] 2.1 Review fixture lifecycle and diagnostic isolation, fix findings with regressions and commit; trigger current commits on a dedicated verification branch, follow exact live job handles and record actual macOS/Windows quality/package outcomes or a concrete underlying native failure diagnosis.
-- [ ] 2.2 Update roadmap/evidence with exact revision/run links and remaining production/platform work; archive the completed technical change without a spec delta and commit, preserving separate unfinished publisher/signing gates.
+- [x] 2.1 Review fixture lifecycle and diagnostic isolation, fix findings with regressions and commit; trigger current commits on a dedicated verification branch, follow exact live job handles and record actual macOS/Windows quality/package outcomes or a concrete underlying native failure diagnosis.
+- [x] 2.2 Update roadmap/evidence with exact revision/run links and remaining production/platform work; archive the completed technical change without a spec delta and commit, preserving separate unfinished publisher/signing gates.

@@ -86,3 +86,25 @@ Ordinary Windows publisher tests can establish actual unsigned rejection and
 PowerShell execution; ignored signed-release fixture tests still need independent
 public pins and matching signed archives. Nothing in this run provisions public
 release trust or changes a certificate store.
+
+## Terminal result and next revision
+
+Re-query on 2026-11-08 confirms run 42392834786 is terminal with failure on
+both platforms. Both ordinary suites, formatting, Clippy and disposable native
+credential tests passed. Both coverage steps failed at native desktop smokes;
+neither job established aggregate coverage or completed release packaging.
+The macOS prepared-bundle smoke passed, while both loose smokes failed.
+
+The Windows failure-only probe now establishes a concrete backend limitation:
+`OpenGL(PainterError("egui_glow requires opengl 2.0+. "))`.
+This is a renderer initialization failure, independent of smoke phase timing.
+Do not claim that causal smoke progression fixes Windows initialization.
+Full failed-job output is retained in ignored
+`target/hosted-42392834786-failed.log`.
+
+The evidence-driven-native-smoke cycle at implementation revision `125df4f`
+addresses skipped fixture stages and sampled animation frames, with a separate
+review fix preventing initial background hiding and watchdog shutdown from
+counting as later lifecycle evidence. Its local and hosted gates are tracked in
+`docs/reviews/evidence-driven-native-smoke.md`. A changed-revision run must retain
+its exact revision and handle; this terminal old run needs no further waiting.
