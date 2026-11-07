@@ -60,18 +60,24 @@ impl Running for NativeChild {
     }
 }
 fn spawn(spec: &CommandSpec) -> Result<NativeChild, PublisherError> {
-    let job = Exec::cmd(spec.program.clone())
+    let command = Exec::cmd(spec.program.clone())
         .args(spec.args.clone())
         .env_extend(spec.env.clone())
         .stdin(Redirection::Null)
         .stdout(Redirection::Pipe)
-        .stderr(Redirection::Pipe)
-        .start()
-        .map_err(|_| PublisherError::Unavailable)?;
+        .stderr(Redirection::Pipe);
+    #[cfg(windows)]
+    let command = {
+        use subprocess::windows::{CREATE_NO_WINDOW, ExecExt};
+        command.creation_flags(CREATE_NO_WINDOW)
+    };
+    let job = command.start().map_err(|_| PublisherError::Unavailable)?;
+    attach(job, &mut Job::communicate)
+}
+type Communicate<'a> = dyn FnMut(&mut Job) -> io::Result<Communicator> + 'a;
+fn attach(job: Job, communicate: &mut Communicate<'_>) -> Result<NativeChild, PublisherError> {
     let mut guard = KillGuard(job);
-    let communication = guard
-        .0
-        .communicate()
+    let communication = communicate(&mut guard.0)
         .map_err(|_| PublisherError::Io)?
         .limit_time(SLICE)
         .limit_size(MAX_OUTPUT + 1);

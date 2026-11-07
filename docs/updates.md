@@ -192,3 +192,43 @@ Structural preparation does not approve a publisher, install or launch the app,
 or contact a network service. Native publisher verification and explicit delivery
 remain separate prerequisites. The desktop download action continues to report
 verified archive publication only.
+
+## Native publisher verification
+
+`PreparedPackage::verify_publisher(policy, now, cancelled)` consumes the private
+prepared owner. `PublisherPolicy::macos(team)` requires an exact ten-character
+uppercase alphanumeric Developer ID team; `PublisherPolicy::windows(sha256)`
+requires a 64-character hexadecimal SHA-256 digest of the signing certificate's
+DER bytes. These are independently supplied trusted application inputs, never
+identities learned from a downloaded manifest or package. There is no default
+publisher or development-signature approval mode. Passing no policy fails closed.
+
+On macOS, fixed system codesign verification requires complete strict signatures,
+Apple Developer ID, the fixed application identifier and the configured team;
+native execution assessment must also succeed. On Windows, the system Windows
+PowerShell Authenticode check requires Valid status, an embedded Authenticode
+signature and the exact signing-certificate digest. It does not accept catalog
+signatures or a certificate display name/SHA-1 thumbprint. Windows system tool
+resolution treats the host's SystemRoot environment as trusted operating context;
+it does not search PATH or downloaded files. The built-in security module path
+is explicitly scoped. The fixed script uses encoded-command transport and the
+literal package path is passed separately as data.
+
+Run this blocking API on an owned background worker. One 30-second monotonic
+budget spans all native operations, with cancellation and signed freshness checks
+between bounded I/O slices and before returning success. Each output stream is
+limited to 4096 captured bytes. The child owner closes communication, kills and
+waits on incomplete processes during error/unwind cleanup before the consumed
+private package is removed. Native trust/revocation checks may use OS networking;
+they do not use Jenkins credentials or request a trust-store change. Cancellation
+cannot interrupt an arbitrary blocked kernel syscall.
+
+Success returns a non-Clone `PublisherVerifiedPackage` retaining the same private
+tree and structural summary until dropped. This is point-in-time evidence;
+ordinary temporary ownership does not prevent same-user mutation. Later
+installation must preserve/recheck its source. Verification never installs,
+launches, replaces or publishes the app, and the desktop download action does not
+invoke it yet. Actual positive publisher-signed release fixtures, Windows native
+execution and the Windows final quality gate remain open in the active
+`native-package-publisher-verification` change. Development signing and synthetic
+adapter success are not public-release trust evidence.

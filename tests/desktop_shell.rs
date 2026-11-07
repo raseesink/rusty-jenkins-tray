@@ -1994,6 +1994,38 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     );
     assert!(!restored_app.exists());
     assert_eq!(snapshot(&destination), before);
+    let tampered = package_native::verified(
+        &archive,
+        if cfg!(target_arch = "aarch64") {
+            rusty_jenkins_tray::release::Target::MacArm64
+        } else {
+            rusty_jenkins_tray::release::Target::MacX64
+        },
+    )
+    .prepare_package(
+        &mut fs::File::open(&archive).unwrap(),
+        &mut || 1500,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    let tampered_path = tampered.path().to_owned();
+    fs::write(
+        tampered_path.join("Contents/Info.plist"),
+        b"tampered after preparation",
+    )
+    .unwrap();
+    assert_eq!(
+        tampered
+            .verify_publisher(
+                Some(&policy),
+                &mut || 1500,
+                &std::sync::atomic::AtomicBool::new(false)
+            )
+            .unwrap_err(),
+        rusty_jenkins_tray::release::publisher::PublisherError::Untrusted
+    );
+    assert!(!tampered_path.exists());
+    assert_eq!(snapshot(&destination), before);
 }
 
 fn navigation_harness() -> Harness<'static, (Desktop, Vec<String>)> {

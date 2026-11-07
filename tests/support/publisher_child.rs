@@ -174,6 +174,11 @@ fn deterministic_operation_failures_and_late_checks_never_approve() {
     }
     let mut clock = || 1500;
     let mut budget = gate(&mut clock, &flag);
+    assert!(
+        String::from_utf8(run_command(&fixture("success"), &mut budget).unwrap())
+            .unwrap()
+            .contains("fixture stdout")
+    );
     assert_eq!(
         run_with(&fixture("unused"), &mut budget, &mut |_| Err(
             PublisherError::Unavailable
@@ -195,4 +200,82 @@ fn deterministic_operation_failures_and_late_checks_never_approve() {
     assert!(capture.write_all(&[1]).is_err());
     assert_eq!(capture.bytes.len(), MAX_OUTPUT);
     assert!(capture.overflow);
+}
+
+#[test]
+fn communication_setup_failure_reaps_the_already_started_child() {
+    let command = fixture("sleep");
+    let job = Exec::cmd(command.program)
+        .args(command.args)
+        .env_extend(command.env)
+        .stdin(Redirection::Null)
+        .stdout(Redirection::Pipe)
+        .stderr(Redirection::Pipe)
+        .start()
+        .unwrap();
+    let process = job.processes[0].clone();
+    assert_eq!(
+        attach(job, &mut |_| Err(io::Error::other(
+            "private backend marker"
+        )))
+        .err()
+        .unwrap(),
+        PublisherError::Io
+    );
+    assert!(process.exit_status().is_some());
+}
+
+#[test]
+fn preadmission_late_expiry_and_eof_before_exit_are_checked() {
+    use std::cell::Cell;
+    struct Empty {
+        polls: Cell<usize>,
+        time: Rc<Cell<u64>>,
+        expire: bool,
+    }
+    impl Running for Empty {
+        fn read(&mut self, _: &mut dyn Write, _: &mut dyn Write) -> io::Result<()> {
+            Ok(())
+        }
+        fn status(&self) -> io::Result<Option<bool>> {
+            self.polls.set(self.polls.get() + 1);
+            if self.polls.get() == 1 && !self.expire {
+                return Ok(None);
+            }
+            if self.expire {
+                self.time.set(2000);
+            }
+            Ok(Some(true))
+        }
+    }
+    for expire in [false, true] {
+        let flag = AtomicBool::new(false);
+        let time = Rc::new(Cell::new(1500));
+        let mut clock = || time.get();
+        let mut budget = gate(&mut clock, &flag);
+        assert_eq!(
+            run_with(&fixture("unused"), &mut budget, &mut |_| Ok(Box::new(
+                Empty {
+                    polls: Cell::new(0),
+                    time: time.clone(),
+                    expire
+                }
+            ))),
+            if expire {
+                Err(PublisherError::Freshness)
+            } else {
+                Ok(vec![])
+            }
+        );
+    }
+    let flag = AtomicBool::new(true);
+    let mut clock = || 1500;
+    assert_eq!(
+        run_with(
+            &fixture("unused"),
+            &mut gate(&mut clock, &flag),
+            &mut |_| panic!("cancelled work must not start")
+        ),
+        Err(PublisherError::Cancelled)
+    );
 }

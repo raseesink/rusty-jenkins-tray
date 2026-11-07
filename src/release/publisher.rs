@@ -108,10 +108,9 @@ impl PreparedPackage {
         now: &mut dyn FnMut() -> u64,
         cancelled: &AtomicBool,
     ) -> Result<PublisherVerifiedPackage, PublisherError> {
-        let host = if cfg!(target_os = "macos") {
-            Host::Mac
-        } else {
-            Host::Windows
+        let host = Host {
+            windows: cfg!(target_os = "windows"),
+            supported: cfg!(any(target_os = "macos", target_os = "windows")),
         };
         verify_with(
             self,
@@ -132,9 +131,9 @@ impl PreparedPackage {
     }
 }
 #[derive(Clone, Copy)]
-enum Host {
-    Mac,
-    Windows,
+struct Host {
+    windows: bool,
+    supported: bool,
 }
 struct Gate<'a> {
     published: u64,
@@ -177,14 +176,12 @@ fn verify_with(
         cancelled,
     };
     gate.check()?;
-    if !matches!(
-        (&policy.0, prepared.summary().target, host),
-        (
-            Identity::Mac(_),
-            Target::MacArm64 | Target::MacX64,
-            Host::Mac
-        ) | (Identity::Windows(_), Target::WindowsX64, Host::Windows)
-    ) {
+    let compatible = match (&policy.0, prepared.summary().target) {
+        (Identity::Mac(_), Target::MacArm64 | Target::MacX64) => !host.windows,
+        (Identity::Windows(_), Target::WindowsX64) => host.windows,
+        _ => false,
+    };
+    if !host.supported || !compatible {
         return Err(PublisherError::Platform);
     }
     verify(policy, prepared.path(), &mut gate)?;
@@ -239,6 +236,12 @@ fn verify_native(
             )?;
         }
         Identity::Windows(expected) => {
+            use base64::Engine;
+            let script: Vec<_> = WINDOWS_CHECK
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            let encoded = base64::engine::general_purpose::STANDARD.encode(script);
             let system = PathBuf::from(system_root.ok_or(PublisherError::Unavailable)?);
             if !system.is_absolute() {
                 return Err(PublisherError::Unavailable);
@@ -254,8 +257,8 @@ fn verify_native(
                         "-NoLogo".into(),
                         "-NoProfile".into(),
                         "-NonInteractive".into(),
-                        "-Command".into(),
-                        WINDOWS_CHECK.into(),
+                        "-EncodedCommand".into(),
+                        encoded.into(),
                     ],
                     env: vec![
                         (

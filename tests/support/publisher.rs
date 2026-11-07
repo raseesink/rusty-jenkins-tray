@@ -7,18 +7,118 @@ fn prepared(target: Target) -> PreparedPackage {
 
 #[test]
 fn ownership_transition_checks_both_platforms_and_final_controls() {
+    let owner = prepared(Target::MacArm64);
+    let path = owner.path().to_owned();
+    assert_eq!(
+        verify_with(
+            owner,
+            Some(&PublisherPolicy::macos("ABCDE12345").unwrap()),
+            &mut || 1500,
+            &AtomicBool::new(false),
+            Host {
+                windows: false,
+                supported: false
+            },
+            &mut |_, _, _| panic!("unsupported host must not verify")
+        )
+        .unwrap_err(),
+        PublisherError::Platform
+    );
+    assert!(!path.exists());
     for (target, host, policy) in [
         (
             Target::MacArm64,
-            Host::Mac,
+            Host {
+                windows: false,
+                supported: true,
+            },
+            PublisherPolicy::macos("ABCDE12345").unwrap(),
+        ),
+        (
+            Target::MacX64,
+            Host {
+                windows: false,
+                supported: true,
+            },
             PublisherPolicy::macos("ABCDE12345").unwrap(),
         ),
         (
             Target::WindowsX64,
-            Host::Windows,
+            Host {
+                windows: true,
+                supported: true,
+            },
             PublisherPolicy::windows(&"ab".repeat(32)).unwrap(),
         ),
     ] {
+        let wrong_policy = if target == Target::WindowsX64 {
+            PublisherPolicy::macos("ABCDE12345").unwrap()
+        } else {
+            PublisherPolicy::windows(&"ab".repeat(32)).unwrap()
+        };
+        let owner = prepared(target);
+        let path = owner.path().to_owned();
+        assert_eq!(
+            verify_with(
+                owner,
+                Some(&wrong_policy),
+                &mut || 1500,
+                &AtomicBool::new(false),
+                host,
+                &mut |_, _, _| panic!("wrong policy must not verify")
+            )
+            .unwrap_err(),
+            PublisherError::Platform
+        );
+        assert!(!path.exists());
+        for (policy, time, cancelled, expected) in [
+            (None, 1500, false, PublisherError::Policy),
+            (Some(&policy), 999, false, PublisherError::Freshness),
+            (Some(&policy), 2000, false, PublisherError::Freshness),
+            (Some(&policy), 1500, true, PublisherError::Cancelled),
+        ] {
+            let owner = prepared(target);
+            let path = owner.path().to_owned();
+            assert_eq!(
+                verify_with(
+                    owner,
+                    policy,
+                    &mut || time,
+                    &AtomicBool::new(cancelled),
+                    host,
+                    &mut |_, _, _| panic!("invalid work must not run")
+                )
+                .unwrap_err(),
+                expected
+            );
+            assert!(!path.exists());
+        }
+        let other_host = if target == Target::WindowsX64 {
+            Host {
+                windows: false,
+                supported: true,
+            }
+        } else {
+            Host {
+                windows: true,
+                supported: true,
+            }
+        };
+        let owner = prepared(target);
+        let path = owner.path().to_owned();
+        assert_eq!(
+            verify_with(
+                owner,
+                Some(&policy),
+                &mut || 1500,
+                &AtomicBool::new(false),
+                other_host,
+                &mut |_, _, _| panic!("foreign host must not verify")
+            )
+            .unwrap_err(),
+            PublisherError::Platform
+        );
+        assert!(!path.exists());
         let owner = prepared(target);
         let path = owner.path().to_owned();
         let approved = verify_with(
@@ -251,16 +351,26 @@ fn windows_protocol_requires_exact_versioned_digest_and_literal_path() {
                         root.join("System32/WindowsPowerShell/v1.0/powershell.exe")
                     );
                     assert_eq!(
-                        spec.args,
+                        &spec.args[..4],
                         [
                             "-NoLogo",
                             "-NoProfile",
                             "-NonInteractive",
-                            "-Command",
-                            WINDOWS_CHECK
+                            "-EncodedCommand",
                         ]
                         .map(OsString::from)
                     );
+                    use base64::Engine;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(spec.args[4].to_str().unwrap())
+                        .unwrap();
+                    let words: Vec<_> = bytes
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| u16::from_le_bytes(*b))
+                        .collect();
+                    assert_eq!(String::from_utf16(&words).unwrap(), WINDOWS_CHECK);
                     assert!(!WINDOWS_CHECK.contains(path.to_str().unwrap()));
                     assert!(WINDOWS_CHECK.contains("-LiteralPath $env:RJT_PUBLISHER_FILE"));
                     assert!(WINDOWS_CHECK.contains("-cne 'Valid'"));

@@ -38,6 +38,7 @@ fn policy_requires_exact_independent_public_pins() {
         );
     }
     PublisherPolicy::windows(&"aB".repeat(32)).unwrap();
+    PublisherPolicy::windows(&"0123456789abcdef".repeat(4)).unwrap();
 }
 
 #[test]
@@ -115,10 +116,11 @@ fn generated_structural_fixture_never_counts_as_publisher_approval() {
             )
             .unwrap();
         let path = prepared.path().to_owned();
-        assert!(
+        assert_eq!(
             prepared
                 .verify_publisher(Some(&policy), &mut || 1500, &AtomicBool::new(false))
-                .is_err()
+                .unwrap_err(),
+            PublisherError::Untrusted
         );
         assert!(!path.exists());
     }
