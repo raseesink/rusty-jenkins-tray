@@ -167,3 +167,6 @@ unchanged production source. Formatting and strict all-target/all-feature Clippy
 pass. Current release ZIP verification remains applicable. This proves Windows
 source coverage, not branch coverage, macOS execution or coordination with external
 credential writers. Spec sync/archive is the next step.
+The controller-credentials requirement has now been synced verbatim and all 39
+main specs validate. The completed coordination change is archived at
+`openspec/changes/archive/2026-11-07-coordinate-vault-reads`.

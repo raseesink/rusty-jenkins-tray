@@ -7,4 +7,4 @@
 
 - [x] 2.1 Add an ignored generated-entry native contention regression, then verify it and the unchanged parallel native credential suite repeatedly without delayed assertions or scheduling changes; preserve raw failures if the candidate is contradicted.
 - [x] 2.2 Pass formatting, strict Clippy, full instrumented suite/native smokes and 100% production line/function/region coverage; review recursion, lock lifetime, drop order, error/zeroization behavior and platform limits, fix findings with regressions and commit review separately.
-- [ ] 2.3 Sync the controller-credentials delta and archive after verifying all requirements and tasks; commit archive, then reassess and resume the dependent native-boundary/package-preparation changes without claiming unavailable macOS evidence.
+- [x] 2.3 Sync the controller-credentials delta and archive after verifying all requirements and tasks; commit archive, then reassess and resume the dependent native-boundary/package-preparation changes without claiming unavailable macOS evidence.

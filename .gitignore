@@ -1,3 +1,4 @@
 /target/
 /.toolchain/
 .DS_Store
+/openspec/changes/archive/.openspec-archive.lock
