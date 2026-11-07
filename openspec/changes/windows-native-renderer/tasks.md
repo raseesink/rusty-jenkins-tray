@@ -5,6 +5,6 @@
 
 ## 2. Review and actual platform verification
 
-- [ ] 2.1 Review backend feature scope, probe alignment, initialization failure ownership and unchanged evidence masks; fix findings with regressions and commit the review document.
+- [x] 2.1 Review backend feature scope, probe alignment, initialization failure ownership and unchanged evidence masks; fix findings with regressions and commit the review document.
 - [ ] 2.2 Run actual Windows foreground/background native smokes, isolated probe, strict full coverage and extracted static-CRT package verification; retain exact revision/commands/results and real captures before claiming Windows compatibility.
 - [ ] 2.3 Sync the completed desktop-tray-shell delta, verify all scenarios remain in the main spec, archive and commit; retain unrelated pending publisher/login/notification gates in the roadmap.
