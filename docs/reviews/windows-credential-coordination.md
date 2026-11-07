@@ -1,0 +1,60 @@
+# Windows credential coordination investigation
+
+2026-11-07, pinned windows-native-keyring-store 1.1.0 and keyring-core 1.0.1,
+Windows MSVC host. No production persistence policy changed during investigation.
+
+## Observed application failure
+
+The unchanged native credential suite failed 3/5 parallel runs on immediate
+post-delete absence assertions, affecting both job options and worker-managed
+controller credentials. The failed job-options test passed alone. Serial native
+suite scheduling passed 3/3 runs. This is reproducible evidence of sensitivity,
+not grounds for weakening the tests or declaring deletion reliable.
+
+## Controlled provider experiment
+
+An isolated executable in ignored `.toolchain/credential-probe.rs` uses the pinned
+provider directly, without application serialization or JSON parsing. Each mode
+starts three synchronized threads, each with 30 unique fixture entries. It uses
+the dedicated `RustyJenkinsTray.native-probe` service and PID/time/mode/thread/index
+account names, prints counts only and attempts fixture deletion after each loop.
+Each lifecycle writes, reads, replaces, reads, deletes, then immediately reads.
+All normal-operation errors are counted separately from successful stale reads.
+Provider modifiers select Enterprise or Local persistence explicitly. No real
+controller identities or secret contents are inspected or printed.
+
+The refined probe also guards cleanup deletes, avoiding uncoordinated cleanup as
+a confounder. Observed results, each out of 90 lifecycles:
+
+| Persistence | Coordination | Stale post-delete reads | Operation errors |
+| --- | --- | ---: | ---: |
+| Enterprise | Mutations only | 2 | 3 |
+| Enterprise | Each read and mutation | 0 | 0 |
+| Enterprise | Whole lifecycle | 0 | 0 |
+| Local | Mutations only | 3 | 1 |
+| Local | Each read and mutation | 0 | 0 |
+| Local | Whole lifecycle | 0 | 0 |
+
+An earlier probe likewise observed stale reads under both persistence settings
+with mutations-only coordination. These finite experiments support individual
+operation coordination as the next candidate, not an absolute reliability claim.
+Switching Enterprise to Local alone is contradicted as a sufficient fix.
+
+## Next implementation and proof
+
+The vault currently serializes saves/deletes with a process mutex and a native
+cross-process mutation gate. Public load methods invoke get_secret outside that
+coordination. Introduce consistent process coordination for reads while preserving
+the existing native mutation gate, public error semantics, absence distinction,
+identity, and persistence policy. Conditional write code already calls get_secret
+inside its mutation guard, so it must not recursively acquire the new read guard.
+Keep read-only calls from creating OS mutation artifacts solely for coordination.
+
+First add a deterministic read-versus-mutation exclusion regression at the shared
+coordination boundary and an ignored generated-entry native contention regression.
+Then verify the unchanged parallel native suite and the new contention regression
+repeatedly. Preserve unknown/error outcomes; do not substitute delayed assertions,
+unbounded retry, test-only serialization or false absence. Review read recursion,
+guard drop order, worker responsiveness and all public read entry points. Run the
+full quality/coverage gate afterward. Cross-process and external credential-writer
+behavior remains a separate limitation unless demonstrated by additional tests.
