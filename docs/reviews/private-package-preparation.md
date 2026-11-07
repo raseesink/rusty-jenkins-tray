@@ -207,3 +207,43 @@ Windows packaging itself now measures 100% in all three dimensions. Remaining
 regions include native WinRT/registry failures and filesystem metadata failures;
 the next tests must exercise those boundaries, rather than count an unrelated
 generic error conversion as equivalent evidence.
+
+## Final macOS preparation gate
+
+On 2026-11-07, the current macOS arm64 checkout completed the full instrumented
+all-target/all-feature suite and all three ignored desktop native smokes. The
+actual generated app was signed, archived with ditto, prepared through the library,
+compared byte-for-byte, verified with codesign and launched from an unrelated
+directory. Light/dark captures differ, the original bundle stays unchanged, and
+dropping the prepared owner removes its app tree after the child exits. The
+separate signed-bundle notification permission-query smoke also passes; this
+does not prove visible notification delivery.
+
+The initial sandboxed run could not bind a loopback listener. The complete run
+outside that restriction passes. Its strict report exposed one login-store region
+missing in the unit-test instantiation even though integration tests covered the
+same source coordinate. A Unix unreadable-file regression now verifies Storage,
+restored permissions and retained bytes in that instantiation, complementing the
+existing Windows sharing-denial test. No production code, exclusions or thresholds
+changed. The complete run plus the supplemental five passing storage unit tests
+passes the original strict report: 8,901/8,901 lines, 936/936 functions and
+13,578/13,578 regions. Formatting and strict all-target/all-feature Clippy pass.
+Branch coverage is not measured. Logs are under ignored
+`target/macos-preparation-{coverage,final-coverage}.log`.
+
+Final source review reconfirmed validated path admission before sink creation,
+create-new file semantics, tracked explicit/implicit parents, bounded writes,
+AppleDouble omission and ordinary 0644/0755 modes. The snapshot reader drops before
+the extractor, and the active output handle precedes temporary-directory ownership
+in field drop order. Every ordinary storage failure and late validation failure
+returns no owner; existing unwind regressions preserve cleanup. Inspection-only
+calls still use a no-output sink. No additional production defect was found.
+
+The completed Windows full/native/package and strict coverage evidence is recorded
+in `windows-credential-coordination.md`; it supersedes the earlier Windows gate
+checkpoints above. Together these close this change's platform preparation gates.
+All four explicit macOS disposable native Keychain tests also pass, including the
+concurrent read/mutation/deletion regression (52.48 seconds for the suite).
+They do not establish public publisher trust, installation, actual login-session
+launch, visible/clickable notifications or remote CI execution. Native publisher
+verification and explicit installation remain the next delivery steps.
