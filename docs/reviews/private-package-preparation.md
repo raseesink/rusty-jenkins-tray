@@ -36,3 +36,19 @@ Rust and native gates pass. Next establish the pinned Rust/MSVC build environmen
 on Windows and run the quality/native/package gates, then run the prepared-bundle
 smoke and complete coverage on macOS. Publisher verification and explicit
 installation remain subsequent feature work.
+
+## Windows toolchain follow-up
+
+Later on 2026-11-07, installed official Rust 1.99.1 with rustfmt, Clippy and
+llvm-tools-preview under the ignored workspace `.toolchain` directory. The
+installation used `--no-modify-path`; it did not change the user's PATH. Locked
+Windows dependencies were downloaded into the workspace Cargo cache.
+
+`cargo fmt --all -- --check` now passes. `cargo test --test package_preparation
+--locked` reaches compilation but fails with `linker link.exe not found` before
+project tests can execute. Visual Studio Community 2026 exists, but `vswhere`
+finds no installation containing `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`,
+and the standard Windows SDK library directory is absent. Adding C++ desktop
+tools/SDK to the existing system installation is pending user approval. This
+supersedes the earlier missing-Rust observation, without establishing tests or
+coverage as passing.
