@@ -30,6 +30,20 @@ fn sharing_denied_entry_is_an_error_rather_than_absence() {
     drop(held);
     assert_eq!(fs::read_to_string(path).unwrap(), "retained");
 }
+#[cfg(unix)]
+#[test]
+fn unreadable_entry_is_an_error_rather_than_absence() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("entry");
+    fs::write(&path, "retained").unwrap();
+    let permissions = fs::metadata(&path).unwrap().permissions();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o0)).unwrap();
+    let result = FileStore::new(path.clone()).read();
+    fs::set_permissions(&path, permissions).unwrap();
+    assert_eq!(result, Err(Error::Storage));
+    assert_eq!(fs::read_to_string(path).unwrap(), "retained");
+}
 #[test]
 fn ancestor_metadata_failures_stop_without_false_absence() {
     let directory = tempfile::tempdir().unwrap();

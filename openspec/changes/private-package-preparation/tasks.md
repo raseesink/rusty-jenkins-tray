@@ -5,5 +5,5 @@
 
 ## 2. Producer evidence and review
 
-- [ ] 2.1 Extend actual macOS bundle/ditto native smoke to verify and execute the library-prepared app; document limits and pass formatting, strict Clippy, full/native suite and 100% production line/function/region coverage.
+- [x] 2.1 Extend actual macOS bundle/ditto native smoke to verify and execute the library-prepared app; document limits and pass formatting, strict Clippy, full/native suite and 100% production line/function/region coverage.
 - [ ] 2.2 Review path and parent admission, stream integrity, privilege normalization, ownership/drop order and failure handling; fix findings with regressions, record review, sync/archive and commit each phase.
