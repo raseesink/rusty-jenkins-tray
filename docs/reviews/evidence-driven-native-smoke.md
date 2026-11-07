@@ -42,5 +42,10 @@ Strict production coverage is 9,291/9,291 lines, 971/971 functions and
 14,101/14,101 regions (100% each), without exclusions or threshold changes.
 The complete gate log is `target/evidence-native-smoke-coverage.log`.
 
+Reviewed revision: `3e919f6603bdd447730e4b8ff0f050737bee7e2e`. Hosted submission
+to the existing verification branch was rejected by automatic approval review;
+no new run exists. The final archive task remains open until the requested
+hosted handoff is resolved. Local test success does not establish hosted success.
+
 Positive publisher-signed verification, public delivery, actual login sessions
 and notification presentation/activation remain separate unverified requirements.

@@ -108,3 +108,10 @@ review fix preventing initial background hiding and watchdog shutdown from
 counting as later lifecycle evidence. Its local and hosted gates are tracked in
 `docs/reviews/evidence-driven-native-smoke.md`. A changed-revision run must retain
 its exact revision and handle; this terminal old run needs no further waiting.
+
+The locally reviewed smoke revision is
+`3e919f6603bdd447730e4b8ff0f050737bee7e2e`. A push to the existing dedicated
+`codex/hosted-platform-verification-20261107` branch was rejected by automatic
+approval review because this thread did not establish authorization to export
+the repository to that destination. No changed-revision push or run occurred.
+Keep hosted validation pending rather than associating the old run with this fix.
