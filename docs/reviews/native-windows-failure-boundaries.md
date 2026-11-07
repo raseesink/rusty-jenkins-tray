@@ -96,4 +96,11 @@ Do not turn the native gate green by changing only test scheduling or retrying t
 assertion. Investigate deletion/readback and production coordination with a
 regression before claiming reliable native deletion. This issue is distinct from
 the alert/registry operation extraction; the complete change stays open while
-final validation continues. The current full instrumented suite is still running.
+final validation continues.
+
+The full instrumented suite has now terminated with one failing target:
+project_discovery_worker observed a request admitted immediately after the result
+channel closed on a worker panic (`Ok(2)` versus expected `Err(Closed)`). This
+exposes a shutdown/publication ordering race to fix, not a reason to weaken the
+assertion. Coverage measures 100% functions, 99.98% lines and 99.90% regions, but
+the failed suite/native credential gate prevents declaring validation complete.
