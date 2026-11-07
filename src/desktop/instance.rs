@@ -69,7 +69,13 @@ fn resolve(path: &Path) -> Result<PathBuf, InstanceError> {
     fs::create_dir_all(parent)?;
     let name = absolute.file_name().ok_or(InstanceError)?;
     match fs::symlink_metadata(&absolute) {
-        Ok(_) => fs::canonicalize(&absolute).map_err(Into::into),
+        Ok(_) => {
+            let resolved = fs::canonicalize(&absolute)?;
+            if !fs::metadata(&resolved)?.is_file() {
+                return Err(InstanceError);
+            }
+            Ok(resolved)
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => fs::canonicalize(parent)
             .map(|parent| parent.join(name))
             .map_err(Into::into),

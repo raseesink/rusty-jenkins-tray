@@ -72,3 +72,17 @@ suite with native registry access passes all 60 tests, confirming those setup
 failures were sandbox-dependent. Full integration, native smoke and coverage
 results remain pending; macOS producer smoke still needs a macOS host. These
 results supersede the earlier missing-linker checkpoint.
+
+The complete suite subsequently passed all 113 desktop-shell tests (two native
+smokes ignored), then stopped at two instance-lifecycle regressions. Windows
+normalizes a trailing `..` before the prior filename check; the resulting existing
+directory was accepted as configuration. Resolution now requires an existing
+resolved target to be a regular file. File symlinks retain canonical identity;
+directories and other nonregular targets fail before ownership admission.
+
+The marker-preservation assertion also read a file while its Windows byte-range
+lock was held. It now checks the retained bytes after releasing ownership. This
+keeps the production lock unchanged. The existing regressions failed before these
+changes and all 11 instance-lifecycle tests pass afterward. Formatting and strict
+all-target/all-feature Clippy pass again. The full suite must continue beyond the
+previous stopping point; no complete-suite or coverage success is claimed yet.

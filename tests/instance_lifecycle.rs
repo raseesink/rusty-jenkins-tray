@@ -27,11 +27,12 @@ fn ownership_is_nonblocking_independent_and_does_not_write_settings_or_truncate_
     drop(guard);
     fs::write(&artifact, b"not a PID; preserve this marker").unwrap();
     let guard = InstanceGuard::acquire(&path).unwrap().unwrap();
+    // Windows byte-range locks prevent reads until ownership is released.
+    drop(guard);
     assert_eq!(
         fs::read(&artifact).unwrap(),
         b"not a PID; preserve this marker"
     );
-    drop(guard);
     assert!(artifact.exists());
     assert!(InstanceGuard::acquire(&path).unwrap().is_some());
     drop(other);
