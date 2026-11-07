@@ -44,6 +44,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu"] }
 windows-native-keyring-store = "1.1.0"
 windows = { version = "0.62.2", features = ["UI_Notifications", "Data_Xml_Dom"] }
 winreg = "0.56"

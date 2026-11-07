@@ -29,7 +29,7 @@ mod queue;
 pub mod settings;
 mod typography;
 mod updates;
-pub use native::{LaunchOptions, WorkerMonitor, run};
+pub use native::{LaunchOptions, WorkerMonitor, platform_renderer, run};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DesktopError {

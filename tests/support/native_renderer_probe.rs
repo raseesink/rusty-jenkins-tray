@@ -19,13 +19,14 @@ fn main() {
         );
         return;
     }
+    let renderer = rusty_jenkins_tray::desktop::platform_renderer();
     println!(
-        "Starting isolated Glow window/tray probe; no application settings or credentials are loaded."
+        "Starting isolated {renderer:?} window/tray probe; no application settings or credentials are loaded."
     );
     let result = eframe::run_native(
         "Rusty Jenkins Tray native probe",
         eframe::NativeOptions {
-            renderer: eframe::Renderer::Glow,
+            renderer,
             viewport: egui::ViewportBuilder::default().with_inner_size([640.0, 420.0]),
             ..Default::default()
         },

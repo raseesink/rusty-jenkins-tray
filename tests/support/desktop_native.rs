@@ -1,5 +1,44 @@
 use super::*;
 #[test]
+fn platform_renderer_is_shared_by_all_launch_modes() {
+    #[cfg(target_os = "windows")]
+    let expected = eframe::Renderer::Wgpu;
+    #[cfg(not(target_os = "windows"))]
+    let expected = eframe::Renderer::Glow;
+    assert_eq!(platform_renderer(), expected);
+    let directory = tempfile::tempdir().unwrap();
+    for smoke in [false, true] {
+        for background in [false, true] {
+            let options = LaunchOptions {
+                configuration: Some(directory.path().join("settings.json")),
+                smoke,
+                background,
+                smoke_output: directory.path().join("captures"),
+                ..Default::default()
+            };
+            assert_eq!(
+                run_with(options, &mut |native, _| {
+                    assert_eq!(native.renderer, expected);
+                    assert_eq!(native.viewport.visible, Some(!background));
+                    Err(eframe::Error::AppCreation(Box::new(std::io::Error::other(
+                        "isolated initialization failure",
+                    ))))
+                }),
+                Err(DesktopError::Window)
+            );
+            assert!(
+                super::super::instance::InstanceGuard::acquire(
+                    &directory.path().join("settings.json")
+                )
+                .unwrap()
+                .is_some(),
+                "failed renderer launch releases settings ownership"
+            );
+        }
+    }
+}
+
+#[test]
 fn command_line_and_native_event_decoding() {
     assert_eq!(
         LaunchOptions::parse(vec![]).unwrap(),

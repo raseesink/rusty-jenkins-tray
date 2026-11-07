@@ -1,7 +1,7 @@
 ## 1. Platform renderer policy
 
-- [ ] 1.1 Write failing platform/launch-boundary regressions for Windows Wgpu and macOS Glow in ordinary/smoke and foreground/background modes; implement target-scoped features and shared shipping/probe selection, then pass those tests and locked dependency resolution.
-- [ ] 1.2 Pass formatting, strict Clippy, complete local native suite and unchanged 100% production line/function/region coverage; run available Windows cross-checks and record precise platform limits.
+- [x] 1.1 Write failing platform/launch-boundary regressions for Windows Wgpu and macOS Glow in ordinary/smoke and foreground/background modes; implement target-scoped features and shared shipping/probe selection, then pass those tests and locked dependency resolution.
+- [x] 1.2 Pass formatting, strict Clippy, complete local native suite and unchanged 100% production line/function/region coverage; run available Windows cross-checks and record precise platform limits.
 
 ## 2. Review and actual platform verification
 

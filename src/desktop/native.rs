@@ -25,6 +25,18 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem},
 };
 
+/// Shipping renderer policy, also used by the isolated native initialization probe.
+pub fn platform_renderer() -> eframe::Renderer {
+    #[cfg(target_os = "windows")]
+    {
+        eframe::Renderer::Wgpu
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        eframe::Renderer::Glow
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LaunchOptions {
     pub configuration: Option<PathBuf>,
@@ -557,7 +569,7 @@ fn run_with_directory(
                 .with_inner_size([960.0, 680.0])
                 .with_visible(!options.background)
                 .with_min_inner_size([640.0, 420.0]),
-            renderer: eframe::Renderer::Glow,
+            renderer: platform_renderer(),
             ..Default::default()
         };
         let result = launch(
