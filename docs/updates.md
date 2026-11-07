@@ -232,3 +232,21 @@ invoke it yet. Actual positive publisher-signed release fixtures, Windows native
 execution and the Windows final quality gate remain open in the active
 `native-package-publisher-verification` change. Development signing and synthetic
 adapter success are not public-release trust evidence.
+
+For explicit native positive acceptance, set `RJT_PUBLISHER_FIXTURE_ZIP` to a
+publisher-signed package matching this checkout's version and supported package
+layout, and `RJT_PUBLISHER_FIXTURE_PIN` to an independently obtained public Apple
+team ID or Windows signing-certificate SHA-256. Then run on the matching OS:
+
+```sh
+cargo test --test publisher_verification --locked actual_signed_package_requires_pin_and_rejects_private_tampering -- --ignored --exact
+```
+
+The test requires successful native approval, wrong-pin rejection, rejection after
+private-tree tampering, owner cleanup and unchanged source bytes. It never signs
+anything, launches the candidate or imports a certificate. Metadata uses public
+synthetic signing material and a fixed fixture time to isolate native publisher
+verification; this is not production-feed provisioning or live manifest freshness
+evidence. The test remains explicitly ignored in ordinary runs. Missing fixture
+inputs fail the explicit invocation; compilation or an ignored result is not a
+positive acceptance result.

@@ -82,3 +82,16 @@ coverage of this changed source remain open. Positive pinned publisher fixtures
 on both platforms, release provisioning and installation remain open. No public
 release identity has been invented, and no user trust store was changed. Tasks
 2.2, 2.3, 3.1 and 3.2 remain incomplete; do not sync/archive this change yet.
+
+## Positive fixture harness
+
+The explicit ignored integration test now accepts a matching-version signed ZIP
+and independent public pin, then requires native success, wrong-pin rejection,
+private tampering rejection and cleanup. Re-preparation against the original
+signed archive hash checks source preservation. It uses the established public
+synthetic metadata key/time, isolating OS publisher policy from feed provisioning.
+It imports no certificate, changes no trust store and never launches the candidate.
+The default target passes three tests and reports this fourth test ignored;
+strict all-target/all-feature Clippy passes. No suitable signed fixture was
+supplied, so the positive test has not executed and task 2.3 stays open. Shipping
+production source is unchanged after the full 100% macOS gate above.
