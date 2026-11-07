@@ -156,3 +156,28 @@ contains zero Windows tests, so its successful invocation does not add positive
 notification evidence. The full instrumented integration run is still live, and
 the actual static-CRT Windows release build has started for extracted-package
 verification. No coverage threshold or release-package success is claimed yet.
+
+## Completed Windows run and release-package evidence
+
+The clean all-target/all-feature instrumented Windows suite now completes with
+exit 0, including both previously failing storage targets. Instrumented native
+tray and credential smokes also pass. The measured gate fails honestly at
+99.84% lines (14 missed), 99.89% functions (1 missed) and 99.71% regions (39 missed).
+Package inspection and preparation each have 100% lines/functions/regions.
+No source exclusions were added. Remaining uncovered lines span native alert and
+registry error handling, bundle validation, startup diagnostics, login file-store
+ancestor checks, artifact staging and Windows packaging. Region/function gaps must
+also be resolved before closing the gate, not just the uncovered-line list.
+
+The actual x86_64 Windows release executable built successfully with
+`-C target-feature=+crt-static`. The shipping package command created
+`target/package/RustyJenkinsTray-windows-x64-dev.zip`.
+`scripts/verify-windows-package.ps1` completed with exit 0: exact archive inventory,
+manifest/version/architecture, SHA-256 and byte equality passed; the extracted
+executable launched from outside the checkout and produced both light/dark native
+smoke captures in `target/windows-release-package-smoke`. This is a local unsigned
+development ZIP, not an installer, public signed release, or remote CI result.
+
+Next close the explicit Windows coverage gaps with regressions, then obtain the
+required macOS prepared-bundle smoke before sync/archive. This checkpoint
+supersedes earlier statements that the Windows suite and package smoke were live.
