@@ -148,3 +148,11 @@ and immediate rejection of callback errors and non-contention errors. Formatting
 and strict all-target/all-feature Clippy pass. Full-suite and instrumented results
 from builds preceding this fix do not establish its final coverage; rerun the
 affected targets and full gates before closing the change.
+
+The clean current-code instrumented run passes all 61 library tests. Both
+instrumented native Windows tray/window smoke tests and all three disposable
+credential smoke tests also pass. The ignored native-alerts integration target
+contains zero Windows tests, so its successful invocation does not add positive
+notification evidence. The full instrumented integration run is still live, and
+the actual static-CRT Windows release build has started for extracted-package
+verification. No coverage threshold or release-package success is claimed yet.
