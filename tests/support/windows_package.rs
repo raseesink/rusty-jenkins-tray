@@ -1,4 +1,15 @@
 use super::*;
+#[test]
+fn invalid_storage_paths_fail_without_publishing() {
+    assert_eq!(
+        package_with(
+            Path::new("missing.exe"),
+            Path::new("invalid\0.zip"),
+            &mut NativeFiles
+        ),
+        Err(PackageError::Storage)
+    );
+}
 #[path = "pe.rs"]
 mod pe;
 #[test]

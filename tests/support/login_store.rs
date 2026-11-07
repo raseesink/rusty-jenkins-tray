@@ -1,5 +1,17 @@
 use super::*;
 #[test]
+fn missing_relative_entries_and_invalid_names_remain_distinct() {
+    let temporary = tempfile::NamedTempFile::new_in(".").unwrap();
+    let name = temporary.path().file_name().unwrap().to_owned();
+    temporary.close().unwrap();
+    assert_eq!(FileStore::new(name.into()).read(), Ok(None));
+    assert_eq!(
+        FileStore::new("invalid\0".into()).read(),
+        Err(Error::Storage)
+    );
+    assert_eq!(FileStore::new(PathBuf::new()).read(), Err(Error::Storage));
+}
+#[test]
 fn bounded_reads_cover_growth_truncation_and_invalid_encoding() {
     assert_eq!(
         read_entry(&mut std::io::Cursor::new(vec![

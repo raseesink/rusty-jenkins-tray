@@ -181,3 +181,19 @@ development ZIP, not an installer, public signed release, or remote CI result.
 Next close the explicit Windows coverage gaps with regressions, then obtain the
 required macOS prepared-bundle smoke before sync/archive. This checkpoint
 supersedes earlier statements that the Windows suite and package smoke were live.
+
+## Error-path coverage follow-up
+
+Added invalid-path regressions for bundle destination probing, unavailable native
+macOS metadata tooling on Windows, Windows ZIP publication, startup journal
+metadata and authenticated artifact publication. Each asserts failure rather than
+publication or false readiness. Added relative missing-entry, empty-path and NUL
+path tests for login storage. All new focused instrumented tests and strict Clippy
+pass; production source is unchanged by this follow-up.
+
+Accumulated current-source coverage now measures 100% functions, 99.91% lines and
+99.78% regions. The remaining fully uncovered line list is native alert registry
+open errors, native login registry errors and login ancestor metadata errors.
+Partially covered regions also remain; removing every fully uncovered line alone
+will not establish the region gate. No source exemptions or threshold changes
+were introduced. Continue closing these paths before archive.

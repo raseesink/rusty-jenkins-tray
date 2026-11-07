@@ -1,4 +1,16 @@
 use super::*;
+#[test]
+fn invalid_storage_paths_fail_without_publishing() {
+    assert_eq!(
+        absent(Path::new("invalid\0.app")),
+        Err(BundleError::Storage)
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        MacSigner.sign(Path::new("fixture.app")),
+        Err(BundleError::Metadata)
+    );
+}
 #[path = "macho.rs"]
 mod macho;
 #[test]
