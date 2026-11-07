@@ -86,8 +86,10 @@ fn command_line_and_native_event_decoding() {
         save_screenshot(&image, temp.path()),
         Err(DesktopError::Window)
     );
+    let invalid_settings = temp.path().join("invalid-settings.json");
+    std::fs::write(&invalid_settings, b"invalid settings").unwrap();
     let options = LaunchOptions {
-        configuration: Some(temp.path().to_owned()),
+        configuration: Some(invalid_settings),
         smoke: false,
         ..Default::default()
     };

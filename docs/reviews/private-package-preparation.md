@@ -86,3 +86,22 @@ keeps the production lock unchanged. The existing regressions failed before thes
 changes and all 11 instance-lifecycle tests pass afterward. Formatting and strict
 all-target/all-feature Clippy pass again. The full suite must continue beyond the
 previous stopping point; no complete-suite or coverage success is claimed yet.
+
+## Native Windows smoke checkpoint
+
+All three explicitly ignored `credentials_native` smoke tests pass outside the
+sandbox, exercising disposable vault entries through replacement, restart,
+per-project isolation and deletion. Both ignored `desktop_shell` native Windows
+smokes pass (foreground and initially hidden/background tray reopen). Generated
+light/dark screenshots were inspected and retained as
+`docs/screenshots/windows-native-light.png` and `windows-native-dark.png`. These
+are application frame captures, not proof of physical tray input, login-session
+launch, visible notification delivery or release-package behavior.
+
+The full no-fail-fast run exposed an old desktop test using a directory to exercise
+configuration parsing. It now uses malformed file bytes and passes its focused
+rerun, preserving configuration-error coverage after directory admission tightened.
+Two further targets currently fail: login file storage treats a non-directory
+parent as absent on Windows, and repeated configuration replacement fails under
+concurrent reading. Diagnose and fix these before claiming the full gate. A full
+instrumented Windows run has started; coverage remains unproven.
