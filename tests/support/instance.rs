@@ -92,6 +92,56 @@ fn ownership_path_failures_stop_before_lock_admission() {
         assert!(!files.trace.contains(&"open"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "retained");
     }
+    let guard = InstanceGuard::acquire_with(&path, &mut Faults::default())
+        .unwrap()
+        .unwrap();
+    assert!(
+        InstanceGuard::acquire_with(&path, &mut Faults::default())
+            .unwrap()
+            .is_none()
+    );
+    drop(guard);
+    let artifact = path.with_file_name("settings.json.instance.lock");
+    fs::remove_file(&artifact).unwrap();
+    fs::create_dir(&artifact).unwrap();
+    assert!(matches!(
+        InstanceGuard::acquire_with(&path, &mut Faults::default()),
+        Err(InstanceError)
+    ));
+    let missing = directory.path().join("missing.json");
+    let guard = InstanceGuard::acquire_with(&missing, &mut Faults::default())
+        .unwrap()
+        .unwrap();
+    drop(guard);
+    assert!(matches!(
+        InstanceGuard::acquire_with(
+            &missing,
+            &mut Faults {
+                at: 4,
+                ..Default::default()
+            }
+        ),
+        Err(InstanceError)
+    ));
+    for rejected in [
+        directory.path().to_owned(),
+        directory.path().join("reserved.instance.lock"),
+    ] {
+        assert!(matches!(
+            InstanceGuard::acquire_with(&rejected, &mut Faults::default()),
+            Err(InstanceError)
+        ));
+    }
+    assert!(matches!(
+        InstanceGuard::acquire_with(
+            &path,
+            &mut Faults {
+                absolute: Some(PathBuf::from("/")),
+                ..Default::default()
+            }
+        ),
+        Err(InstanceError)
+    ));
 }
 #[test]
 fn unsupported_os_lock_is_an_error_not_duplicate_or_success() {

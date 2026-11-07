@@ -1,4 +1,22 @@
 use super::*;
+#[test]
+fn input_and_destination_validation_cover_success_and_failure_together() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("executable");
+    assert_eq!(absent(&path), Ok(()));
+    assert_eq!(validate_input(&path), Err(BundleError::Input));
+    assert_eq!(validate_input(directory.path()), Err(BundleError::Input));
+    fs::write(&path, b"invalid image").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_eq!(validate_input(&path), Err(BundleError::Input));
+    assert_eq!(absent(&path), Err(BundleError::Exists));
+    fs::write(&path, macho::thin()).unwrap();
+    assert_eq!(validate_input(&path), Ok(()));
+}
 #[cfg(windows)]
 #[test]
 fn exclusively_open_input_cannot_be_bundled() {

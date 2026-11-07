@@ -1,5 +1,17 @@
 use super::*;
 #[test]
+fn live_request_then_stopped_admission_preserves_closed_error() {
+    let (mut worker, updates) = DiscoveryWorker::spawn(Box::new(Source { control: None }));
+    let id = worker.request("https://fixture.invalid/").unwrap();
+    assert_eq!(updates.recv_timeout(Duration::from_secs(3)).unwrap().id, id);
+    worker.stop();
+    assert_eq!(
+        worker.request("https://fixture.invalid/"),
+        Err(WorkerError::Closed)
+    );
+    worker.join().unwrap();
+}
+#[test]
 fn closed_command_receiver_rejects_a_request_without_false_admission() {
     let (commands, requests) = mpsc::channel();
     drop(requests);

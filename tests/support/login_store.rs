@@ -1,4 +1,19 @@
 use super::*;
+#[test]
+fn native_file_validation_keeps_all_error_kinds_distinct_from_absence() {
+    let directory = tempfile::tempdir().unwrap();
+    assert_eq!(
+        FileStore::new(directory.path().into()).read(),
+        Err(Error::Storage)
+    );
+    let path = directory.path().join("entry");
+    fs::write(&path, vec![b'x'; MAX_ENTRY as usize + 1]).unwrap();
+    assert_eq!(FileStore::new(path.clone()).read(), Err(Error::Storage));
+    fs::write(&path, [255]).unwrap();
+    assert_eq!(FileStore::new(path.clone()).read(), Err(Error::Storage));
+    fs::write(&path, "valid").unwrap();
+    assert_eq!(FileStore::new(path).read(), Ok(Some("valid".into())));
+}
 #[cfg(windows)]
 #[test]
 fn sharing_denied_entry_is_an_error_rather_than_absence() {
