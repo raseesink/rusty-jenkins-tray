@@ -67,3 +67,22 @@ regression changes no production source and is verified separately.
 Hosted current-revision results and actual Windows initialization diagnosis remain
 pending; do not archive this technical investigation or the publisher change based
 on this local checkpoint.
+
+## Current hosted run
+
+Reviewed commits were pushed to the dedicated branch
+`codex/hosted-platform-verification-20261107`, without updating the remote default
+branch. The exact tested revision is
+`959010f2733eeb07818401cfd43ec1e574e30898`.
+[Run 42392834786](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42392834786)
+was confirmed in progress, with Windows job `128463836106` and macOS job
+`128463836245` both installing cargo-llvm-cov at the last observation. This is a
+live-run checkpoint, not successful validation. Re-query that exact run/job state
+before waiting or interpreting its result; do not restart merely because this
+record is old. Later documentation-only commits are not the tested head SHA.
+
+The run includes the reviewed publisher and status-window-icon production source.
+Ordinary Windows publisher tests can establish actual unsigned rejection and
+PowerShell execution; ignored signed-release fixture tests still need independent
+public pins and matching signed archives. Nothing in this run provisions public
+release trust or changes a certificate store.
