@@ -7,4 +7,4 @@
 
 - [x] 2.1 Pass formatting, strict Clippy, complete macOS/native suite and unchanged 100% production line/function/region coverage plus complete Windows source check; record limits accurately.
 - [x] 2.2 Review artifact handling, settings identity, service lifetime and one-shot failure behavior; fix findings with regressions and commit review.
-- [ ] 2.3 Sync and verify the lifecycle delta, archive and commit; update the next notification/platform assessment while preserving outstanding native evidence gates.
+- [x] 2.3 Sync and verify the lifecycle delta, archive and commit; update the next notification/platform assessment while preserving outstanding native evidence gates.
