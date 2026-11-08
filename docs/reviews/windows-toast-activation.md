@@ -75,3 +75,20 @@ remain unfinished. The earlier GitHub push rejection was not treated as approval
 new read-only inspection establishes the configured remote is the authenticated
 account's own private repository with ADMIN permission, providing trust evidence
 for a fresh automatic review of the same verification-branch submission.
+
+## Hosted follow-up
+
+The private-branch push succeeded, and macOS job `128576569097` in run
+42429993736 passes at `1aa140c80542aaa712dfb75e393af97dea98afbb`, including strict
+9,470/9,470 line, 997/997 function and 14,357/14,357 region coverage, all four
+native desktop tests and development packaging. Actual light/dark captures are
+retained under `docs/screenshots/hosted-1aa140c/`. Windows job `128576569310` is
+still running its ordinary suite at the last poll. Tasks 2.3/2.4 stay open.
+
+Read-only upstream inspection also confirms the current mac-usernotifications
+main revision `fc75a619201ef28da21ee596502edd0077a227e3` still calls
+`self.guard.into_receiver()` in its response future. Its most recent commit is
+dated 2026-07-03. An upstream update therefore does not currently resolve the
+identified cancellation/guard-ownership concern. No dependency or macOS minimum
+changed during this investigation. The source inspection does not establish a
+measured OS leak, and no replacement callback binding has been adopted.

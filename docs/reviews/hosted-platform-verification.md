@@ -132,3 +132,33 @@ Wgpu policy, session/theme work and Windows toast activation source. It supersed
 the blocked-handoff checkpoint, not the terminal failure of old run 42392834786
 at `959010f2733eeb07818401cfd43ec1e574e30898`. Follow this exact new handle before
 claiming hosted success, restarting anything or closing platform/publisher gates.
+
+## Hosted macOS result at 1aa140c
+
+Job `128576569097` in run 42429993736 completed successfully. Its retained log
+(`target/hosted-42429993736-macos.log`, downloaded from the completed-job logs API)
+confirms ordinary tests, native credential smoke, full instrumented suite, four
+native desktop tests and signed-bundle alert permission query pass. The native
+desktop tests include the real owned two-process reopen handoff. Strict coverage
+is 9,470/9,470 lines, 997/997 functions and 14,357/14,357 regions (100% each),
+without source exclusions or threshold changes. This supersedes the previous
+hosted macOS native-smoke failure for this exact source revision.
+
+Development packaging and upload also pass. The non-expired private artifact
+`RustyJenkinsTray-macos-dev` has id `13596563693`, size 16,971,327 bytes and API
+digest `sha256:5ebeb8b2cc624132b16e4ca6bd8291ed46d322362e13bc1d0bb31aee9ef8cb84`.
+It is a development artifact, not a publisher-approved/notarized public release.
+The fixture screenshot artifact `desktop-smoke-macos-latest` has id `13596229966`,
+size 169,502 bytes and API digest
+`sha256:5f5fc648afdf06d00543456e6503f2dc0d473f9f419ebf60ba4ec843beacc640`.
+
+The actual hosted light/dark captures were downloaded and inspected: readable
+embedded typography, grouped cards, distinct light/dark surfaces and labelled
+status/actions render as intended. Retained copies:
+`docs/screenshots/hosted-1aa140c/macos-light.png` and `macos-dark.png`.
+These are viewport captures, not proof of menu-bar pixels, notification clicks
+or physical OS focus.
+
+Windows job `128576569310` remains live at the last authoritative poll, running
+`cargo test --all-features --locked`; it has not established native coverage or
+package success. Follow that job/run handle rather than starting another run.
