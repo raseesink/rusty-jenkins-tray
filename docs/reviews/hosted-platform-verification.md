@@ -115,3 +115,20 @@ The locally reviewed smoke revision is
 approval review because this thread did not establish authorization to export
 the repository to that destination. No changed-revision push or run occurred.
 Keep hosted validation pending rather than associating the old run with this fix.
+
+## Approved current handoff
+
+Read-only inspection on 2026-11-08 confirms `raseesink/rusty-jenkins-tray` is
+PRIVATE, owned by authenticated user `raseesink`, with ADMIN permission. Supplying
+that previously missing destination-trust evidence to automatic review approved
+the same dedicated verification-branch push. No unanswered question was treated
+as consent, and the remote default branch was not updated.
+
+The push succeeded at exact revision
+`1aa140c80542aaa712dfb75e393af97dea98afbb`.
+[Run 42429993736](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42429993736)
+is confirmed in progress. This includes the causal native smoke fix, Windows
+Wgpu policy, session/theme work and Windows toast activation source. It supersedes
+the blocked-handoff checkpoint, not the terminal failure of old run 42392834786
+at `959010f2733eeb07818401cfd43ec1e574e30898`. Follow this exact new handle before
+claiming hosted success, restarting anything or closing platform/publisher gates.

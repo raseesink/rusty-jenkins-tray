@@ -6,4 +6,4 @@
 ## 2. Review and archive
 
 - [x] 2.1 Review capture acknowledgement, successful frame admission, shutdown/watchdog bounds and ordinary-runtime isolation; fix findings with regressions, document and commit review.
-- [ ] 2.2 Archive the completed no-delta technical fix and commit; update hosted verification with exact old/new run revisions while retaining all unverified platform/publisher gates.
+- [x] 2.2 Archive the completed no-delta technical fix and commit; update hosted verification with exact old/new run revisions while retaining all unverified platform/publisher gates.

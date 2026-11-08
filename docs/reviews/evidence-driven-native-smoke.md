@@ -49,3 +49,18 @@ hosted handoff is resolved. Local test success does not establish hosted success
 
 Positive publisher-signed verification, public delivery, actual login sessions
 and notification presentation/activation remain separate unverified requirements.
+
+## Hosted handoff resolved
+
+The local prescribed gates and review above are complete. On 2026-11-08, new
+read-only evidence established that the configured remote is the authenticated
+account's own private repository with ADMIN permission. Automatic review then
+approved the same verification-branch push, which succeeded at
+`1aa140c80542aaa712dfb75e393af97dea98afbb`. Exact new handle:
+[run 42429993736](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42429993736),
+confirmed in progress. The earlier terminal failure remains run 42392834786 at
+`959010f2733eeb07818401cfd43ec1e574e30898`.
+
+This resolves the final handoff/archive task for this local technical fix. It is
+not a successful hosted gate claim; Windows renderer, publisher and activation
+changes retain their own pending actual-platform requirements.
