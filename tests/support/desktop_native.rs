@@ -385,6 +385,60 @@ fn native_owner_consumes_reveal_once_preserves_state_and_ignores_it_after_quit()
     }
     assert!(DesktopError::Activation.to_string().contains("reopen"));
 }
+
+#[test]
+fn queued_tray_quit_wins_over_a_same_callback_reveal_request() {
+    struct EventTray(Arc<std::sync::atomic::AtomicBool>);
+    impl Tray for EventTray {
+        fn actions(&mut self) -> Vec<Action> {
+            if self.0.swap(false, Ordering::Relaxed) {
+                vec![Action::Quit]
+            } else {
+                vec![]
+            }
+        }
+        fn update(&mut self, _: BuildStatus, _: u64) -> Result<(), DesktopError> {
+            Ok(())
+        }
+    }
+    use super::super::instance::InstanceGuard;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let owner = Arc::new(InstanceGuard::acquire(&path).unwrap().unwrap());
+    let observed = owner.clone();
+    let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let source = quit.clone();
+    let (configuration, monitor, _, _, _) = prepare(&LaunchOptions {
+        smoke: true,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut desktop = Desktop::new(
+        configuration,
+        Box::new(monitor),
+        Box::new(EventTray(source)),
+    );
+    desktop.visible = false;
+    let mut h = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+        desktop,
+        activation: Some(owner),
+        epoch: Instant::now(),
+        smoke: false,
+        background: true,
+        smoke_output: PathBuf::from("target"),
+        phase: 0,
+        smoke_flags: Arc::new(AtomicU32::new(0)),
+    });
+    InstanceGuard::request_open(&path).unwrap();
+    quit.store(true, Ordering::Relaxed);
+    h.step();
+    assert!(h.state().desktop.quitting);
+    assert!(
+        !h.state().desktop.visible,
+        "pending tray Quit wins before revealing"
+    );
+    assert!(observed.take_open_request().unwrap());
+}
 #[test]
 fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
     for background in [false, true] {

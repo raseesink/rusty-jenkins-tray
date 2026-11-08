@@ -226,19 +226,6 @@ struct NativeApp {
 }
 impl eframe::App for NativeApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        if !self.desktop.quitting
-            && let Some(owner) = &self.activation
-        {
-            match owner.take_open_request() {
-                Ok(true) => self.desktop.action(Action::Open, ctx),
-                Ok(false) => {}
-                Err(_) => {
-                    self.activation = None;
-                    self.desktop.action(Action::Open, ctx);
-                    self.desktop.error = Some(DesktopError::Activation);
-                }
-            }
-        }
         let ms = self.epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
         if self.smoke && self.background && self.phase == 0 && !self.desktop.visible {
             self.smoke_flags.fetch_or(64, Ordering::Relaxed);
@@ -284,6 +271,20 @@ impl eframe::App for NativeApp {
             ms
         };
         self.desktop.tick(ctx, animation_ms);
+        // Drain terminal tray actions before considering an external reveal request.
+        if !self.desktop.quitting
+            && let Some(owner) = &self.activation
+        {
+            match owner.take_open_request() {
+                Ok(true) => self.desktop.action(Action::Open, ctx),
+                Ok(false) => {}
+                Err(_) => {
+                    self.activation = None;
+                    self.desktop.action(Action::Open, ctx);
+                    self.desktop.error = Some(DesktopError::Activation);
+                }
+            }
+        }
         if self.smoke {
             let mut flags = 0;
             if self.desktop.report.is_some() {

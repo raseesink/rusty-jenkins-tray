@@ -2,6 +2,36 @@ use rusty_jenkins_tray::desktop::instance::InstanceGuard;
 use std::{fs, process::Command};
 
 #[test]
+fn public_activation_errors_are_fixed_and_redacted() {
+    use rusty_jenkins_tray::desktop::DesktopError;
+    assert!(DesktopError::AlreadyRunning.to_string().contains("tray"));
+    assert!(DesktopError::Activation.to_string().contains("reopen"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unwritable_mailbox_parent_rejects_submission_without_losing_ownership() {
+    use std::os::unix::fs::PermissionsExt;
+    struct Restore(std::path::PathBuf, fs::Permissions);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, self.1.clone());
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let owner = InstanceGuard::acquire(&path).unwrap().unwrap();
+    let _restore = Restore(
+        root.path().to_owned(),
+        fs::metadata(root.path()).unwrap().permissions(),
+    );
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    assert!(InstanceGuard::request_open(&path).is_err());
+    assert!(!owner.take_open_request().unwrap());
+    assert!(InstanceGuard::acquire(&path).unwrap().is_none());
+}
+
+#[test]
 fn reveal_request_child() {
     if let Some(path) = std::env::var_os("RJT_REVEAL_FIXTURE") {
         InstanceGuard::request_open(std::path::Path::new(&path)).unwrap();

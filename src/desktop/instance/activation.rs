@@ -42,7 +42,7 @@ fn marker(configuration: &Path) -> PathBuf {
 fn valid(metadata: &fs::Metadata) -> bool {
     metadata.is_file() && metadata.len() == 0
 }
-fn submit(path: &Path, files: &mut impl Signals) -> Result<(), InstanceError> {
+fn submit(path: &Path, files: &mut dyn Signals) -> Result<(), InstanceError> {
     match files.create(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -55,7 +55,7 @@ fn submit(path: &Path, files: &mut impl Signals) -> Result<(), InstanceError> {
         Err(error) => Err(error.into()),
     }
 }
-fn take(path: &Path, files: &mut impl Signals) -> Result<bool, InstanceError> {
+fn take(path: &Path, files: &mut dyn Signals) -> Result<bool, InstanceError> {
     let metadata = match files.metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),

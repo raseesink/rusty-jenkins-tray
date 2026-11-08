@@ -91,7 +91,9 @@ fn equivalent_settings_alias_queues_to_the_owned_target() {
     std::os::unix::fs::symlink(&path, &alias).unwrap();
     let owner = InstanceGuard::acquire(&path).unwrap().unwrap();
     InstanceGuard::request_open(&alias).unwrap();
+    InstanceGuard::request_open(&alias).unwrap();
     assert!(owner.take_open_request().unwrap());
+    assert!(!owner.take_open_request().unwrap());
     assert!(!marker(&alias).exists());
     assert!(InstanceGuard::request_open(&root.path().join("absent-parent/../invalid")).is_err());
 }

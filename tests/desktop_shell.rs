@@ -299,6 +299,78 @@ fn executable_background_native_window_and_tray_smoke() {
 }
 
 #[test]
+#[ignore = "requires a native desktop; uses only owned empty settings and reaps both fixture processes"]
+fn duplicate_foreground_native_process_is_consumed_by_the_existing_hidden_owner() {
+    use rusty_jenkins_tray::desktop::instance::InstanceGuard;
+    use std::{
+        process::{Child, Command, Stdio},
+        time::Instant,
+    };
+    struct OwnedChild(Child);
+    impl Drop for OwnedChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    std::fs::write(&path, br#"{"version":1,"servers":[]}"#).unwrap();
+    let mut owner = OwnedChild(
+        Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+            .args(["--background", "--config"])
+            .arg(&path)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !root.path().join("settings.json.startup-journal").exists() {
+        assert!(
+            owner.0.try_wait().unwrap().is_none(),
+            "native owner exited before readiness"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "native owner readiness timed out"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(InstanceGuard::acquire(&path).unwrap().is_none());
+    let mut duplicate = OwnedChild(
+        Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+            .arg("--config")
+            .arg(&path)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    loop {
+        if let Some(status) = duplicate.0.try_wait().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "duplicate did not exit without starting a session"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    while root.path().join("settings.json.instance.open").exists() {
+        assert!(owner.0.try_wait().unwrap().is_none());
+        assert!(
+            Instant::now() < deadline,
+            "native event loop did not consume reveal"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(owner.0.try_wait().unwrap().is_none());
+    assert!(InstanceGuard::acquire(&path).unwrap().is_none());
+    drop(owner);
+    assert!(InstanceGuard::acquire(&path).unwrap().is_some());
+}
+
+#[test]
 fn background_session_reopens_and_tray_failure_reveals_a_hidden_window() {
     for failed in [false, true] {
         let (mut desktop, _, tray) = setup(Configuration::default());
