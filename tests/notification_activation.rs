@@ -118,3 +118,34 @@ fn backend_teardown_failure_is_reported_after_callbacks_are_closed() {
     assert_eq!(service.join(), Err(AlertError::Native));
     assert!(!captured.lock().unwrap().as_ref().unwrap().request());
 }
+
+#[test]
+fn an_unexpected_worker_exit_suppresses_queued_and_later_callback_requests() {
+    struct Panics(Arc<Mutex<Option<ActivationHandle>>>);
+    impl AlertBackend for Panics {
+        fn bind_activation(&mut self, handle: ActivationHandle) {
+            *self.0.lock().unwrap() = Some(handle);
+        }
+        fn permission(&mut self, _: bool) -> Result<Permission, AlertError> {
+            panic!("fixture backend panic")
+        }
+        fn send(&mut self, _: &AlertMessage) -> Result<(), AlertError> {
+            Ok(())
+        }
+    }
+    let captured = Arc::new(Mutex::new(None));
+    let mut service = AlertService::spawn(Box::new(Panics(captured.clone())));
+    let handle = captured.lock().unwrap().clone().unwrap();
+    assert!(handle.request());
+    service.submit(AlertMessage::test(false)).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !service.is_finished() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::yield_now();
+    }
+    assert!(!service.take_activation());
+    assert!(!handle.request());
+    service.poll();
+    assert_eq!(service.error, Some(AlertError::Worker));
+    assert_eq!(service.join(), Err(AlertError::Worker));
+}

@@ -39,8 +39,19 @@ Fresh accepted events are delivered on a background worker even while the window
 
 The command queue and result mailbox each hold at most 32 entries. Overflow/native/permission/worker errors are redacted and visible in the monitor and Settings. Successful unrelated sends do not clear a delivery warning; an explicit permission check can clear it. Events are never retried or replayed automatically. Preference/selection/acknowledgement changes invalidate queued delivery; an OS request already in flight cannot be recalled. Quit discards backlog and joins the worker after its current operation. macOS waits are capped at five seconds; a permission prompt may remain open after timeout, so Check can be used later.
 
-Windows setup registers `org.rustyjenkinstray.app` under the current user's `Software\Classes\AppUserModelId`, with this application's display name. It never borrows PowerShell or another app's identity. This registration is not an installer, and notification click/relaunch actions remain future work.
+Windows setup registers `org.rustyjenkinstray.app` under the current user's `Software\Classes\AppUserModelId`, with this application's display name. It never borrows PowerShell or another app's identity. This registration is not an installer.
 
-Automated macOS tests exercise unbundled errors and query-only signed-bundle permission without prompting or sending banners. Native delivery is covered through injected workers and real platform call paths, but positive visible/audible delivery requires user-granted permission and is not established by those tests. Windows full-app compilation/runtime verification remains outstanding where the host lacks a Windows C toolchain.
+Windows in-session toast activation is implemented through a bounded, payload-free
+Open signal. A live callback requests reveal of its owning running session without
+refreshing Jenkins, changing pages or opening a browser. At most 32 native callback
+registrations are retained; older callbacks are retired. Quit, service teardown
+and unexpected worker exit suppress pending and later callbacks. Clicking an
+already-delivered alert can request Open even after future delivery is disabled.
+Actual Windows OS click delivery and native coverage remain unverified, so this
+implementation is not yet accepted as completed platform behavior. macOS callback
+integration and cross-session notification relaunch remain unfinished; the declared
+macOS 11 minimum is unchanged.
+
+Automated macOS tests exercise unbundled errors and query-only signed-bundle permission without prompting or sending banners. Native delivery is covered through injected workers and real platform call paths, but positive visible/audible delivery requires user-granted permission and is not established by those tests. Complete Windows-target source checks and strict Clippy pass using a local cross-compiler; those checks do not execute Windows code or establish native presentation, activation or coverage.
 
 The actual controls were rendered with isolated fixture state and inspected in [this Settings capture](screenshots/desktop-alerts.png). Its granted state is injected fixture data, not evidence of native authorization.

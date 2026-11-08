@@ -1,0 +1,77 @@
+# Windows toast activation review
+
+Implementation: `5e6d699`, reviewed 2026-11-08 on macOS arm64.
+Actual Windows execution and positive OS click evidence remain pending.
+
+## Ownership and callback admission
+
+Each alert service owns one payload-free atomic Open signal. Native backends bind
+to it before the worker starts. A per-registration ticket can be retired without
+affecting other toasts. Requests coalesce without a growing queue, and callbacks
+perform no filesystem/network/UI work or blocking send. Service stop/drop closes
+the signal atomically, discards pending intent and rejects late tickets.
+
+Desktop consumes activation after tray/close handling and alert polling. Existing
+Open behavior preserves the current page, search/report/activity and accepted
+build identity, without requesting Jenkins refresh. A click on an already-posted
+alert remains explicit user intent after future delivery is disabled. Quit wins
+in the same event-thread iteration.
+
+The Windows adapter registers Activated before Show and retains its toast/token
+lease. It retires the oldest lease before exceeding 32 owned registrations.
+Tickets close before native removal, including failure paths. Failed Show drops
+its unretained lease. Backend shutdown drains all leases even if a removal fails;
+the error reaches the service join result. Destructor removal is best effort and
+does not reactivate a retired ticket or retry a toast.
+
+## Review finding and TDD
+
+Initial bridge tests failed against the missing API
+(`target/toast-activation-red.log`); the actual desktop regression failed because
+the hidden window did not reveal (`target/toast-desktop-red.log`). Windows
+operation tests first failed to compile against missing registration interfaces
+(`target/toast-windows-red.log`); their actual Windows execution is still required.
+
+Review found that an unexpected worker exit could leave a queued callback
+consumable. The regression actually panicked on that assertion after a real
+fixture worker panic (`target/toast-review-worker-red.log`). Consumption and
+unexpected-exit polling now close the endpoint before it can reveal anything.
+Tests also hold an admitted send across stop, check idle/coalesced requests,
+retired tickets, teardown errors, dropped service handles and accepted builds.
+
+Windows source tests cover exact registration-before-show ordering, each failed
+operation, captured-ticket retirement after failed Show, bounded eviction,
+continued teardown after a retirement error and typed delegate invocation. These
+tests type-check here; they have not run on Windows and do not establish an OS
+toast appeared or emitted a click callback.
+
+## Local validation
+
+Formatting, strict all-target/all-feature Clippy and the complete instrumented
+macOS suite pass, including all four native desktop smokes and signed-bundle
+permission query. Strict production coverage is 9,470/9,470 lines, 997/997
+functions and 14,357/14,357 regions (100% each), without exclusions or threshold
+changes. This is macOS-target coverage, not Windows adapter coverage or branch
+coverage. Log: `target/toast-full-macos-coverage.log`.
+
+Complete locked Windows GNU all-target/all-feature source check and strict Clippy
+also pass (`target/toast-windows-source-check.log`). No dependency versions changed;
+the Windows Foundation feature exposes the native typed event API.
+
+## Compatibility and remaining gates
+
+The current macOS response API moves its receiver out of the registration guard;
+source inspection raises cleanup concerns when cancelling that future. No actual
+OS response/leak experiment was performed. The evaluated usernotifications-rs
+0.4.0 manifest/README declares macOS 12+, while the current app declares 11.
+Published user-notify 0.4.2 source has an unconditional delegate Drop panic.
+Neither alternative was added, and no macOS callback behavior or minimum OS
+version changed. The user's minimum-version preference is pending.
+
+Keep tasks 2.3/2.4 open until actual Windows callback/native/full-coverage and
+owned positive-click gates pass. macOS activation, cross-session relaunch,
+publisher fixtures, release provisioning and real login/notification acceptance
+remain unfinished. The earlier GitHub push rejection was not treated as approval:
+new read-only inspection establishes the configured remote is the authenticated
+account's own private repository with ADMIN permission, providing trust evidence
+for a fresh automatic review of the same verification-branch submission.

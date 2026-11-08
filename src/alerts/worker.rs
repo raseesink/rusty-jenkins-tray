@@ -80,6 +80,9 @@ impl AlertService {
         self.management_pending
     }
     pub fn take_activation(&mut self) -> bool {
+        if self.is_finished() {
+            self.activation.close();
+        }
         self.activation.take()
     }
     pub fn check(&mut self) -> Result<(), AlertError> {
@@ -141,6 +144,7 @@ impl AlertService {
             self.error = Some(AlertError::QueueFull);
         }
         if self.is_finished() && !self.control.stop.load(Ordering::Acquire) {
+            self.activation.close();
             self.management_pending = false;
             self.error = Some(AlertError::Worker);
         }
