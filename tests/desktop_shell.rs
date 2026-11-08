@@ -26,6 +26,9 @@ mod status_window_icon_desktop;
 #[path = "support/desktop_theme.rs"]
 mod desktop_theme;
 
+#[path = "support/notification_activation.rs"]
+mod notification_activation;
+
 #[path = "support/keyboard_access.rs"]
 mod keyboard_access;
 

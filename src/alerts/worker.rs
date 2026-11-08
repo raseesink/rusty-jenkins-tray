@@ -1,4 +1,4 @@
-use super::{AlertBackend, AlertError, AlertMessage, Permission};
+use super::{ActivationHandle, AlertBackend, AlertError, AlertMessage, Permission};
 use std::{
     collections::VecDeque,
     sync::{
@@ -50,20 +50,24 @@ struct Control {
     results: Mutex<Mailbox>,
 }
 pub struct AlertService {
+    activation: ActivationHandle,
     commands: SyncSender<Option<Request>>,
     control: Arc<Control>,
-    thread: Option<JoinHandle<()>>,
+    thread: Option<JoinHandle<Result<(), AlertError>>>,
     pub permission: Permission,
     pub error: Option<AlertError>,
     management_pending: bool,
 }
 impl AlertService {
-    pub fn spawn(backend: Box<dyn AlertBackend>) -> Self {
+    pub fn spawn(mut backend: Box<dyn AlertBackend>) -> Self {
+        let activation = ActivationHandle::default();
+        backend.bind_activation(activation.clone());
         let (commands, requests) = mpsc::sync_channel(QUEUE_CAPACITY);
         let control = Arc::new(Control::default());
         let worker_control = control.clone();
         let handle = thread::spawn(move || work(backend, requests, worker_control));
         Self {
+            activation,
             commands,
             control,
             thread: Some(handle),
@@ -74,6 +78,9 @@ impl AlertService {
     }
     pub fn management_pending(&self) -> bool {
         self.management_pending
+    }
+    pub fn take_activation(&mut self) -> bool {
+        self.activation.take()
     }
     pub fn check(&mut self) -> Result<(), AlertError> {
         self.manage(false)
@@ -139,6 +146,7 @@ impl AlertService {
         }
     }
     pub fn stop(&mut self) {
+        self.activation.close();
         self.control.stop.store(true, Ordering::Release);
         let _ = self.commands.try_send(None);
     }
@@ -148,7 +156,10 @@ impl AlertService {
     pub fn join(&mut self) -> Result<(), AlertError> {
         self.stop();
         match self.thread.take() {
-            Some(handle) => handle.join().map_err(|_| AlertError::Worker),
+            Some(handle) => handle
+                .join()
+                .map_err(|_| AlertError::Worker)
+                .and_then(|result| result),
             None => Ok(()),
         }
     }
@@ -168,7 +179,7 @@ fn work(
     mut backend: Box<dyn AlertBackend>,
     requests: Receiver<Option<Request>>,
     control: Arc<Control>,
-) {
+) -> Result<(), AlertError> {
     while let Ok(Some(request)) = requests.recv() {
         if control.stop.load(Ordering::Acquire) {
             break;
@@ -210,6 +221,7 @@ fn work(
                 management,
             });
     }
+    backend.shutdown()
 }
 
 #[cfg(test)]

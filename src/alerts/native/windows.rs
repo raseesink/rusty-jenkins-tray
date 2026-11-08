@@ -1,23 +1,44 @@
-use crate::alerts::{AlertBackend, AlertError, AlertMessage, Permission, toast_xml};
+use crate::alerts::{
+    ActivationHandle, ActivationTicket, AlertBackend, AlertError, AlertMessage, Permission,
+    toast_xml,
+};
+use std::collections::VecDeque;
 use windows::{
     Data::Xml::Dom::XmlDocument,
+    Foundation::TypedEventHandler,
     UI::Notifications::{
         NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
     },
-    core::HSTRING,
+    core::{HSTRING, IInspectable},
 };
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 pub struct NativeAlerts {
     application_id: String,
+    activation: Option<ActivationHandle>,
+    registrations: VecDeque<Box<dyn Registration>>,
 }
 impl Default for NativeAlerts {
     fn default() -> Self {
         Self {
             application_id: crate::bundle::APP_ID.into(),
+            activation: None,
+            registrations: VecDeque::new(),
         }
     }
 }
 impl AlertBackend for NativeAlerts {
+    fn bind_activation(&mut self, handle: ActivationHandle) {
+        self.activation = Some(handle);
+    }
+    fn shutdown(&mut self) -> Result<(), AlertError> {
+        let mut result = Ok(());
+        while let Some(mut registration) = self.registrations.pop_front() {
+            if let Err(error) = registration.retire() {
+                result = Err(error);
+            }
+        }
+        result
+    }
     fn permission(&mut self, request: bool) -> Result<Permission, AlertError> {
         self.permission_with(request, &mut NativeOperations)
     }
@@ -25,11 +46,46 @@ impl AlertBackend for NativeAlerts {
         self.send_with(message, &mut NativeOperations)
     }
 }
+trait Registration: Send {
+    fn retire(&mut self) -> Result<(), AlertError>;
+}
+struct NativeRegistration {
+    toast: ToastNotification,
+    token: Option<i64>,
+    ticket: ActivationTicket,
+}
+impl Registration for NativeRegistration {
+    fn retire(&mut self) -> Result<(), AlertError> {
+        self.ticket.retire();
+        if let Some(token) = self.token.take() {
+            self.toast.RemoveActivated(token).map_err(native_error)?;
+        }
+        Ok(())
+    }
+}
+impl Drop for NativeRegistration {
+    fn drop(&mut self) {
+        let _ = self.retire();
+    }
+}
+fn activation_callback(
+    ticket: ActivationTicket,
+) -> TypedEventHandler<ToastNotification, IInspectable> {
+    TypedEventHandler::new(move |_, _| {
+        ticket.request();
+        Ok(())
+    })
+}
 trait AlertOperations {
     type Key;
     type Xml;
     type Toast;
     type Notifier;
+    fn register_activation(
+        &mut self,
+        toast: &Self::Toast,
+        ticket: ActivationTicket,
+    ) -> windows::core::Result<Box<dyn Registration>>;
     fn open(&mut self, path: &str) -> std::io::Result<Self::Key>;
     fn create(&mut self, path: &str) -> std::io::Result<Self::Key>;
     fn display_name(&mut self, key: &Self::Key) -> std::io::Result<()>;
@@ -48,6 +104,24 @@ impl AlertOperations for NativeOperations {
     type Xml = XmlDocument;
     type Toast = ToastNotification;
     type Notifier = ToastNotifier;
+    fn register_activation(
+        &mut self,
+        toast: &ToastNotification,
+        ticket: ActivationTicket,
+    ) -> windows::core::Result<Box<dyn Registration>> {
+        let callback = activation_callback(ticket.clone());
+        match toast.Activated(&callback) {
+            Ok(token) => Ok(Box::new(NativeRegistration {
+                toast: toast.clone(),
+                token: Some(token),
+                ticket,
+            })),
+            Err(error) => {
+                ticket.retire();
+                Err(error)
+            }
+        }
+    }
     fn open(&mut self, path: &str) -> std::io::Result<RegKey> {
         RegKey::predef(HKEY_CURRENT_USER).open_subkey(path)
     }
@@ -111,16 +185,32 @@ impl NativeAlerts {
             .map_err(native_error)
     }
     fn send_with(
-        &self,
+        &mut self,
         message: &AlertMessage,
         ops: &mut impl AlertOperations,
     ) -> Result<(), AlertError> {
+        if self.registrations.len() == crate::alerts::QUEUE_CAPACITY {
+            self.registrations
+                .pop_front()
+                .expect("full registration window")
+                .retire()?;
+        }
         let xml = ops.document().map_err(native_error)?;
         ops.load(&xml, &toast_xml(message)).map_err(native_error)?;
         let toast = ops.toast(&xml).map_err(native_error)?;
+        let registration = self
+            .activation
+            .as_ref()
+            .map(|handle| ops.register_activation(&toast, handle.ticket()))
+            .transpose()
+            .map_err(native_error)?;
         ops.notifier(&self.application_id)
             .and_then(|notifier| ops.show(&notifier, &toast))
-            .map_err(native_error)
+            .map_err(native_error)?;
+        if let Some(registration) = registration {
+            self.registrations.push_back(registration);
+        }
+        Ok(())
     }
 }
 fn setting_permission(setting: NotificationSetting) -> Permission {
@@ -160,7 +250,10 @@ mod tests {
         let _ = NativeAlerts::default();
         let id = format!("org.rustyjenkinstray.tests.{}", std::process::id());
         let path = format!("Software\\Classes\\AppUserModelId\\{id}");
-        let mut backend = NativeAlerts { application_id: id };
+        let mut backend = NativeAlerts {
+            application_id: id,
+            ..Default::default()
+        };
         assert_eq!(backend.permission(false), Ok(Permission::NotDetermined));
         let _ = backend.permission(true);
         let _ = backend.permission(false);

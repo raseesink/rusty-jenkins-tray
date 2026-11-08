@@ -57,7 +57,9 @@ pub fn escape_xml(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+mod activation;
 mod worker;
+pub use activation::{ActivationHandle, ActivationTicket};
 pub use worker::{AlertService, QUEUE_CAPACITY};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Permission {
@@ -100,6 +102,10 @@ impl std::fmt::Display for AlertError {
 }
 impl std::error::Error for AlertError {}
 pub trait AlertBackend: Send {
+    fn bind_activation(&mut self, _: ActivationHandle) {}
+    fn shutdown(&mut self) -> Result<(), AlertError> {
+        Ok(())
+    }
     fn permission(&mut self, request: bool) -> Result<Permission, AlertError>;
     fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError>;
 }

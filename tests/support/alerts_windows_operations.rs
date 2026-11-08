@@ -3,6 +3,7 @@ struct Calls {
     trace: Vec<&'static str>,
     fail: usize,
     missing: bool,
+    last_ticket: Option<crate::alerts::ActivationTicket>,
 }
 impl Calls {
     fn call(&mut self, step: &'static str) -> windows::core::Result<()> {
@@ -33,6 +34,27 @@ impl AlertOperations for Calls {
     type Xml = ();
     type Toast = ();
     type Notifier = ();
+    fn register_activation(
+        &mut self,
+        _: &(),
+        ticket: crate::alerts::ActivationTicket,
+    ) -> windows::core::Result<Box<dyn Registration>> {
+        self.call("register")?;
+        self.last_ticket = Some(ticket.clone());
+        struct Lease(crate::alerts::ActivationTicket);
+        impl Registration for Lease {
+            fn retire(&mut self) -> Result<(), AlertError> {
+                self.0.retire();
+                Ok(())
+            }
+        }
+        impl Drop for Lease {
+            fn drop(&mut self) {
+                self.0.retire();
+            }
+        }
+        Ok(Box::new(Lease(ticket)))
+    }
     fn open(&mut self, path: &str) -> std::io::Result<()> {
         assert_eq!(path, "Software\\Classes\\AppUserModelId\\fixture");
         self.registry("open")
@@ -71,8 +93,9 @@ impl AlertOperations for Calls {
 }
 #[test]
 fn alert_operation_failures_stop_at_the_exact_native_boundary() {
-    let backend = NativeAlerts {
+    let mut backend = NativeAlerts {
         application_id: "fixture".into(),
+        ..Default::default()
     };
     for (request, expected) in [
         (false, vec!["open", "notifier", "setting"]),
@@ -86,6 +109,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
                 trace: vec![],
                 fail,
                 missing: false,
+                last_ticket: None,
             };
             assert_eq!(
                 backend.permission_with(request, &mut ops),
@@ -105,6 +129,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
         trace: vec![],
         fail: 1,
         missing: true,
+        last_ticket: None,
     };
     assert_eq!(
         backend.permission_with(false, &mut ops),
@@ -117,7 +142,8 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
             &mut Calls {
                 trace: vec![],
                 fail: 1,
-                missing: true
+                missing: true,
+                last_ticket: None,
             }
         ),
         Err(AlertError::Native)
@@ -128,6 +154,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
             trace: vec![],
             fail,
             missing: false,
+            last_ticket: None,
         };
         assert_eq!(
             backend.send_with(&AlertMessage::test(false), &mut ops),
@@ -142,4 +169,133 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
             expected[..if fail == 0 { expected.len() } else { fail }]
         );
     }
+}
+
+#[test]
+fn activation_is_registered_before_show_and_failed_show_retires_without_retention() {
+    let mut backend = NativeAlerts {
+        application_id: "fixture".into(),
+        ..Default::default()
+    };
+    backend.bind_activation(crate::alerts::ActivationHandle::default());
+    let expected = ["document", "load", "toast", "register", "notifier", "show"];
+    for fail in 0..=expected.len() {
+        backend.registrations.clear();
+        let mut ops = Calls {
+            trace: vec![],
+            fail,
+            missing: false,
+            last_ticket: None,
+        };
+        assert_eq!(
+            backend.send_with(&AlertMessage::test(false), &mut ops),
+            if fail == 0 {
+                Ok(())
+            } else {
+                Err(AlertError::Native)
+            }
+        );
+        assert_eq!(
+            ops.trace,
+            expected[..if fail == 0 { expected.len() } else { fail }]
+        );
+        assert_eq!(backend.registrations.len(), usize::from(fail == 0));
+        if let Some(ticket) = &ops.last_ticket {
+            assert_eq!(
+                ticket.request(),
+                fail == 0,
+                "failed show retires the captured callback"
+            );
+        }
+    }
+}
+
+#[test]
+fn registration_window_retirement_errors_and_native_callback_tokens_are_closed() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    struct Tracked {
+        ticket: crate::alerts::ActivationTicket,
+        closed: Arc<AtomicUsize>,
+        fail: bool,
+    }
+    impl Registration for Tracked {
+        fn retire(&mut self) -> Result<(), AlertError> {
+            self.ticket.retire();
+            if self.fail {
+                Err(AlertError::Native)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Drop for Tracked {
+        fn drop(&mut self) {
+            self.ticket.retire();
+            self.closed.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    for fail in [false, true] {
+        let handle = crate::alerts::ActivationHandle::default();
+        let oldest = handle.ticket();
+        let closed = Arc::new(AtomicUsize::new(0));
+        let mut backend = NativeAlerts {
+            application_id: "fixture".into(),
+            ..Default::default()
+        };
+        backend.bind_activation(handle.clone());
+        backend.registrations.push_back(Box::new(Tracked {
+            ticket: oldest.clone(),
+            closed: closed.clone(),
+            fail,
+        }));
+        for index in 1..crate::alerts::QUEUE_CAPACITY {
+            backend.registrations.push_back(Box::new(Tracked {
+                ticket: handle.ticket(),
+                closed: closed.clone(),
+                fail: fail && index == 3,
+            }));
+        }
+        let mut ops = Calls {
+            trace: vec![],
+            fail: 0,
+            missing: false,
+            last_ticket: None,
+        };
+        assert_eq!(
+            backend.send_with(&AlertMessage::test(false), &mut ops),
+            if fail {
+                Err(AlertError::Native)
+            } else {
+                Ok(())
+            }
+        );
+        assert!(!oldest.request());
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.registrations.len(), if fail { 31 } else { 32 });
+        if fail {
+            assert!(ops.trace.is_empty());
+        }
+        assert_eq!(
+            backend.shutdown(),
+            if fail {
+                Err(AlertError::Native)
+            } else {
+                Ok(())
+            }
+        );
+        assert!(backend.registrations.is_empty());
+        drop(backend);
+        assert_eq!(closed.load(Ordering::SeqCst), 32);
+    }
+    let handle = crate::alerts::ActivationHandle::default();
+    let ticket = handle.ticket();
+    let callback = activation_callback(ticket.clone());
+    callback.Invoke(None, None).unwrap();
+    assert!(handle.take());
+    ticket.retire();
+    callback.Invoke(None, None).unwrap();
+    assert!(!handle.take());
 }

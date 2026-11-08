@@ -349,6 +349,14 @@ impl Desktop {
         if let Some(alerts) = &mut self.alerts {
             alerts.poll();
         }
+        if !self.quitting
+            && self
+                .alerts
+                .as_mut()
+                .is_some_and(|alerts| alerts.take_activation())
+        {
+            self.action(Action::Open, ctx);
+        }
         self.updates
             .set_automatic(self.configuration.automatic_update_checks());
         self.updates.tick(
