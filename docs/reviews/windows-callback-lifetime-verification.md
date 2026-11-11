@@ -64,3 +64,28 @@ is confirmed live: macOS job `130384385019` is installing coverage tooling and
 Windows job `130384385147` is setting up its toolchain at the first poll.
 Follow these handles; neither job is terminal yet. The remote default branch
 was not changed. Archive remains pending actual gates.
+
+## Hosted macOS acceptance at 6147c54
+
+Job `130384385019` in run 42978901985 completed successfully. Its direct
+completed-job log was downloaded to `target/hosted-42978901985-macos.log`
+while Windows job `130384385147` remains live. Ordinary tests, native vault,
+four instrumented desktop smokes, signed-bundle query, strict coverage and
+development packaging/upload pass. The retained artifact's coverage JSON was
+parsed independently: all 68 production files contribute to 9,470/9,470 lines,
+997/997 functions and 14,357/14,357 regions; there are no uncovered regions.
+JSON and annotated-source diagnostic artifacts are present as designed.
+
+Artifact `desktop-smoke-macos-latest`, id `13836424504`, is 1,025,115 bytes;
+SHA-256 `f639b30bd9df6b68b3003ab91bfc1df0fb3a526c89fc99141a818eb9283140d5`.
+Downloaded diagnostics and light/dark viewport captures are under
+`target/hosted-42978901985-macos/`. The actual light capture was visually
+inspected: typography, grouped cards, theme control and status/actions render
+correctly. The artifact also contains the dark capture. Existing tracked
+hosted captures remain in `docs/screenshots/hosted-1aa140c/`.
+
+Artifact `RustyJenkinsTray-macos-dev`, id `13836926361`, is 16,971,327 bytes;
+SHA-256 `8bda920e92b5dfbd795944495f6f4961cc6a255a86425557694d94015947bc73`.
+This is development packaging, not proof of approved publisher identity or a
+public release. Windows callback execution/coverage/package acceptance remains
+pending; tasks 1.1 and 2.2 stay open.
