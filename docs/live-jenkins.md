@@ -203,3 +203,25 @@ This is a separate run from desktop quality/native/coverage/package verification
 42978901985. No source or workflow was changed to dispatch it, and the remote
 default branch remains unchanged. Follow these exact job handles and inspect
 actual stage results before claiming hosted or Windows live-controller acceptance.
+
+The macOS job `130388454107` completed successfully at the reviewed revision.
+Its direct job log is retained as `target/hosted-42980157450-macos.log`.
+The pinned WAR and plugin profile were verified before execution. All three
+explicit tests passed against owned Jenkins 2.580.2 controllers:
+
+- Core: anonymous/API-token reads and invalid-token control, CSRF/session controls,
+  successful/failed completion metadata, selected polling/cancellation, numbered
+  abort, observed-ID queue cancellation and active-build unwind cleanup.
+- Plugin hierarchy: 16 active pinned plugins, nested/empty folders, organization
+  and multibranch traversal, encoded slash/percent/Unicode identities, budgets,
+  cancellation and saved/reloaded selected polling.
+- Scoped permissions: filtered inventories and denied writes without side effects,
+  permission revocation/stale observation and recovery without replay, denied
+  queue cancellation, authorized removal and retired-ID protection of replacement
+  work. Every profile confirms owned controller/home/listener cleanup.
+
+The core test deliberately catches an assertion unwind to verify cleanup; the
+expected panic diagnostic is followed by the cleanup pass and successful test
+result. This establishes hosted macOS acceptance for these profiles, not all
+Jenkins versions, SCM checkout/indexing or Windows acceptance. Windows job
+`130388454591` remains live at the latest poll.
