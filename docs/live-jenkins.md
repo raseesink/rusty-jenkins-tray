@@ -192,3 +192,14 @@ a different ID. Requesting cancellation of the retired ID retains the replacemen
 unchanged; cleanup explicitly cancels that new ID and observes absence. See the
 [cycle review](reviews/scoped-queue-cancellation-acceptance.md) for execution and
 coverage evidence.
+
+## Hosted execution checkpoint (2026-11-11)
+
+The existing manual workflow was dispatched against exact reviewed revision
+`6147c542c0d505662f1b2cd1ad4e27fe433c41e8` on the private verification branch:
+[run 42980157450](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42980157450).
+Both jobs are confirmed live: macOS `130388454107` and Windows `130388454591`.
+This is a separate run from desktop quality/native/coverage/package verification
+42978901985. No source or workflow was changed to dispatch it, and the remote
+default branch remains unchanged. Follow these exact job handles and inspect
+actual stage results before claiming hosted or Windows live-controller acceptance.
