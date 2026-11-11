@@ -1,7 +1,7 @@
 ## 1. Native lifetime regressions
 
 - [ ] 1.1 Add failing Windows event-source tests, then refactor shared add/remove ownership; verify actual WinRT registration, failed add/remove, ticket retirement before removal and one-time removal on Drop with Windows tests and full source checks.
-- [ ] 1.2 Make invalid settings-handoff resolution tests portable and retain text/JSON coverage diagnostics in CI; verify portable tests and failure-preserving shell behavior.
+- [x] 1.2 Make invalid settings-handoff resolution tests portable and retain text/JSON coverage diagnostics in CI; verify portable tests and failure-preserving shell behavior.
 
 ## 2. Review and platform acceptance
 

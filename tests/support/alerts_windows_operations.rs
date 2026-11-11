@@ -299,3 +299,113 @@ fn registration_window_retirement_errors_and_native_callback_tokens_are_closed()
     callback.Invoke(None, None).unwrap();
     assert!(!handle.take());
 }
+
+#[test]
+fn native_event_lease_retires_before_removal_and_never_retries_failed_removal() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    type Callback = TypedEventHandler<ToastNotification, IInspectable>;
+    thread_local! {
+        static CALLBACK: std::cell::RefCell<Option<Callback>> = const { std::cell::RefCell::new(None) };
+    }
+    struct Events {
+        fail_add: bool,
+        fail_remove: bool,
+        removals: Arc<AtomicUsize>,
+        ticket: ActivationTicket,
+    }
+    impl ToastEvents for Events {
+        fn add(&self, callback: &Callback) -> windows::core::Result<i64> {
+            CALLBACK.with(|slot| *slot.borrow_mut() = Some(callback.clone()));
+            if self.fail_add {
+                Err(windows::core::Error::from_hresult(windows::core::HRESULT(
+                    -1,
+                )))
+            } else {
+                Ok(123)
+            }
+        }
+        fn remove(&self, token: i64) -> windows::core::Result<()> {
+            assert_eq!(token, 123);
+            assert!(
+                !self.ticket.request(),
+                "ticket must retire before native removal"
+            );
+            self.removals.fetch_add(1, Ordering::SeqCst);
+            if self.fail_remove {
+                Err(windows::core::Error::from_hresult(windows::core::HRESULT(
+                    -1,
+                )))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    for fail_add in [false, true] {
+        for fail_remove in [false, true] {
+            for explicit_retire in [false, true] {
+                let handle = crate::alerts::ActivationHandle::default();
+                let ticket = handle.ticket();
+                let removals = Arc::new(AtomicUsize::new(0));
+                let events = Events {
+                    fail_add,
+                    fail_remove,
+                    removals: removals.clone(),
+                    ticket: ticket.clone(),
+                };
+                let result = NativeRegistration::new(events, ticket.clone());
+                if fail_add {
+                    assert!(result.is_err());
+                    assert!(!ticket.request());
+                } else {
+                    let mut registration = result.unwrap();
+                    CALLBACK
+                        .with(|slot| slot.borrow().as_ref().unwrap().Invoke(None, None).unwrap());
+                    assert!(handle.take());
+                    if explicit_retire {
+                        assert_eq!(
+                            registration.retire(),
+                            if fail_remove {
+                                Err(AlertError::Native)
+                            } else {
+                                Ok(())
+                            }
+                        );
+                        assert_eq!(registration.retire(), Ok(()));
+                    }
+                    drop(registration);
+                    assert!(!ticket.request());
+                }
+                CALLBACK.with(|slot| slot.borrow().as_ref().unwrap().Invoke(None, None).unwrap());
+                assert!(
+                    !handle.take(),
+                    "retained delegate cannot act after add failure or retirement"
+                );
+                assert_eq!(removals.load(Ordering::SeqCst), usize::from(!fail_add));
+            }
+        }
+    }
+}
+
+#[test]
+fn actual_winrt_event_tokens_are_removed_without_showing_a_notification() {
+    let mut ops = NativeOperations;
+    let xml = ops.document().unwrap();
+    ops.load(&xml, &toast_xml(&AlertMessage::test(false)))
+        .unwrap();
+    let toast = ops.toast(&xml).unwrap();
+    let handle = crate::alerts::ActivationHandle::default();
+    let ticket = handle.ticket();
+    let mut registration = ops.register_activation(&toast, ticket.clone()).unwrap();
+    assert!(ticket.request());
+    assert!(handle.take());
+    registration.retire().unwrap();
+    assert!(!ticket.request());
+    registration.retire().unwrap();
+    drop(registration);
+    let ticket = handle.ticket();
+    drop(ops.register_activation(&toast, ticket.clone()).unwrap());
+    assert!(!ticket.request());
+}

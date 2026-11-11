@@ -72,3 +72,4 @@ jobs:
           path: |
             target/desktop-smoke-*.png
             target/windows-package-smoke/*
+            target/coverage/**

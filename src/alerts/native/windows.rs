@@ -49,21 +49,55 @@ impl AlertBackend for NativeAlerts {
 trait Registration: Send {
     fn retire(&mut self) -> Result<(), AlertError>;
 }
-struct NativeRegistration {
-    toast: ToastNotification,
+trait ToastEvents: Send {
+    fn add(
+        &self,
+        callback: &TypedEventHandler<ToastNotification, IInspectable>,
+    ) -> windows::core::Result<i64>;
+    fn remove(&self, token: i64) -> windows::core::Result<()>;
+}
+impl ToastEvents for ToastNotification {
+    fn add(
+        &self,
+        callback: &TypedEventHandler<ToastNotification, IInspectable>,
+    ) -> windows::core::Result<i64> {
+        self.Activated(callback)
+    }
+    fn remove(&self, token: i64) -> windows::core::Result<()> {
+        self.RemoveActivated(token)
+    }
+}
+struct NativeRegistration<T: ToastEvents> {
+    toast: T,
     token: Option<i64>,
     ticket: ActivationTicket,
 }
-impl Registration for NativeRegistration {
+impl<T: ToastEvents> NativeRegistration<T> {
+    fn new(toast: T, ticket: ActivationTicket) -> windows::core::Result<Self> {
+        let callback = activation_callback(ticket.clone());
+        match toast.add(&callback) {
+            Ok(token) => Ok(Self {
+                toast,
+                token: Some(token),
+                ticket,
+            }),
+            Err(error) => {
+                ticket.retire();
+                Err(error)
+            }
+        }
+    }
+}
+impl<T: ToastEvents> Registration for NativeRegistration<T> {
     fn retire(&mut self) -> Result<(), AlertError> {
         self.ticket.retire();
         if let Some(token) = self.token.take() {
-            self.toast.RemoveActivated(token).map_err(native_error)?;
+            self.toast.remove(token).map_err(native_error)?;
         }
         Ok(())
     }
 }
-impl Drop for NativeRegistration {
+impl<T: ToastEvents> Drop for NativeRegistration<T> {
     fn drop(&mut self) {
         let _ = self.retire();
     }
@@ -109,18 +143,7 @@ impl AlertOperations for NativeOperations {
         toast: &ToastNotification,
         ticket: ActivationTicket,
     ) -> windows::core::Result<Box<dyn Registration>> {
-        let callback = activation_callback(ticket.clone());
-        match toast.Activated(&callback) {
-            Ok(token) => Ok(Box::new(NativeRegistration {
-                toast: toast.clone(),
-                token: Some(token),
-                ticket,
-            })),
-            Err(error) => {
-                ticket.retire();
-                Err(error)
-            }
-        }
+        Ok(Box::new(NativeRegistration::new(toast.clone(), ticket)?))
     }
     fn open(&mut self, path: &str) -> std::io::Result<RegKey> {
         RegKey::predef(HKEY_CURRENT_USER).open_subkey(path)

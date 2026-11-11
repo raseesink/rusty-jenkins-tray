@@ -95,5 +95,10 @@ fn equivalent_settings_alias_queues_to_the_owned_target() {
     assert!(owner.take_open_request().unwrap());
     assert!(!owner.take_open_request().unwrap());
     assert!(!marker(&alias).exists());
+}
+
+#[test]
+fn invalid_settings_resolution_cannot_queue_an_open_request() {
+    let root = tempfile::tempdir().unwrap();
     assert!(InstanceGuard::request_open(&root.path().join("absent-parent/../invalid")).is_err());
 }
