@@ -89,3 +89,20 @@ SHA-256 `8bda920e92b5dfbd795944495f6f4961cc6a255a86425557694d94015947bc73`.
 This is development packaging, not proof of approved publisher identity or a
 public release. Windows callback execution/coverage/package acceptance remains
 pending; tasks 1.1 and 2.2 stay open.
+
+## Actual Windows ordinary-suite checkpoint
+
+Job `130384385147` reports `cargo test --all-features --locked` completed with
+success at 2026-11-11T07:40:28Z on exact revision
+`6147c542c0d505662f1b2cd1ad4e27fe433c41e8`; its separate native credential step
+passed at 07:40:32Z. The reviewed revision contains both new event-token tests
+as ordinary unignored Windows library tests, included by that unfiltered suite:
+`actual_winrt_event_tokens_are_removed_without_showing_a_notification` and
+`native_event_lease_retires_before_removal_and_never_retries_failed_removal`.
+Together with complete Windows source/Clippy checks, this completes task 1.1.
+The completed job's detailed log will be retained once GitHub exposes it;
+requesting it while coverage is running returns 404.
+
+Task 2.2 remains open: instrumented/native coverage and extracted static-CRT
+package acceptance are still executing/pending. Passing WinRT add/remove and
+programmatic delegate checks does not establish positive OS toast click delivery.
