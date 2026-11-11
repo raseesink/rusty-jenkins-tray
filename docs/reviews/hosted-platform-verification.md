@@ -159,6 +159,32 @@ status/actions render as intended. Retained copies:
 These are viewport captures, not proof of menu-bar pixels, notification clicks
 or physical OS focus.
 
-Windows job `128576569310` remains live at the last authoritative poll, running
-`cargo test --all-features --locked`; it has not established native coverage or
-package success. Follow that job/run handle rather than starting another run.
+## Terminal Windows result at 1aa140c
+
+Authoritative inspection on 2026-11-11 confirms Windows job `128576569310`
+completed with failure at 2026-11-08T01:02:20Z. Ordinary tests, strict Clippy,
+native credential tests and all three instrumented desktop smokes pass, including
+foreground/background window/tray and the owned two-process reopen handoff.
+The separate Wgpu probe initializes its renderer and tray successfully. This
+supersedes the prior hosted OpenGL initialization failure for this revision.
+
+The failure is the unchanged strict coverage threshold: 9,603/9,629 lines
+(99.73%), 1,018/1,021 functions (99.71%) and 14,561/14,595 regions (99.77%).
+`alerts/native/windows.rs` misses 26 lines, 3 functions and 33 regions;
+`desktop/instance/activation.rs` misses one region. All other production files
+report 100%. Windows package contract/build/extraction/upload steps are skipped;
+they have not passed in this run. Retained downloaded log:
+`target/hosted-42429993736-windows.log`.
+
+Actual Windows light/dark viewport captures were inspected and retained beside
+the macOS images as `docs/screenshots/hosted-1aa140c/windows-light.png` and
+`windows-dark.png`. Both show readable embedded fonts, grouped cards and the
+intended theme/status controls. Artifact `desktop-smoke-windows-latest`, id
+`13598017468`, is 184,326 bytes with SHA-256
+`6400240252f8e65b001ac26884c6fe04b4364e24dc1138735e26bfba976a71d9`.
+These do not prove toast clicks, native tray pixels or physical focus.
+
+Next: `windows-callback-lifetime-verification` exercises actual WinRT event-token
+ownership and injected failures, makes the settings-resolution error regression
+portable, and retains detailed coverage reports. Keep the renderer and toast
+activation changes open until their own coverage/package/click gates pass.

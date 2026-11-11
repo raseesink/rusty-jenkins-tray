@@ -5,6 +5,6 @@
 
 ## 2. Review and platform acceptance
 
-- [ ] 2.1 Pass formatting, strict Clippy, complete local/native suite and unchanged 100% production lines/functions/regions; review ownership and diagnostic exit status, fix findings and commit review evidence.
+- [x] 2.1 Pass formatting, strict Clippy, complete local/native suite and unchanged 100% production lines/functions/regions; review ownership and diagnostic exit status, fix findings and commit review evidence.
 - [ ] 2.2 Execute actual Windows/macOS hosted gates and inspect exact-revision reports and captures; verify strict coverage and extracted Windows package, retaining separate pending positive toast-click/publisher/session requirements.
 - [ ] 2.3 Verify no main-spec behavior changed, archive this technical change and commit only after its required gates pass; reassess parent renderer and toast changes against their own remaining evidence.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+rm -rf -- target/coverage
 cargo llvm-cov clean --workspace
 cargo llvm-cov --all-targets --all-features --locked --no-report
 cargo llvm-cov --test desktop_shell --all-features --locked --no-report -- --ignored
