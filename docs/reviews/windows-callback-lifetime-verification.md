@@ -54,3 +54,13 @@ positive toast click delivery, macOS activation, cross-session relaunch,
 publisher-signed fixtures, public distribution and login sessions remain their
 own incomplete requirements. This technical change deliberately has no spec
 delta; it cannot close the parent toast activation acceptance by itself.
+
+## Submitted verification handle
+
+The approved existing private verification branch now points to exact reviewed
+revision `6147c542c0d505662f1b2cd1ad4e27fe433c41e8`.
+[Run 42978901985](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42978901985)
+is confirmed live: macOS job `130384385019` is installing coverage tooling and
+Windows job `130384385147` is setting up its toolchain at the first poll.
+Follow these handles; neither job is terminal yet. The remote default branch
+was not changed. Archive remains pending actual gates.
