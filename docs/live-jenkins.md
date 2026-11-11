@@ -198,7 +198,7 @@ coverage evidence.
 The existing manual workflow was dispatched against exact reviewed revision
 `6147c542c0d505662f1b2cd1ad4e27fe433c41e8` on the private verification branch:
 [run 42980157450](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42980157450).
-Both jobs are confirmed live: macOS `130388454107` and Windows `130388454591`.
+Both jobs were confirmed live at dispatch: macOS `130388454107` and Windows `130388454591`; completed results follow below.
 This is a separate run from desktop quality/native/coverage/package verification
 42978901985. No source or workflow was changed to dispatch it, and the remote
 default branch remains unchanged. Follow these exact job handles and inspect
@@ -223,5 +223,26 @@ explicit tests passed against owned Jenkins 2.580.2 controllers:
 The core test deliberately catches an assertion unwind to verify cleanup; the
 expected panic diagnostic is followed by the cleanup pass and successful test
 result. This establishes hosted macOS acceptance for these profiles, not all
-Jenkins versions, SCM checkout/indexing or Windows acceptance. Windows job
-`130388454591` remains live at the latest poll.
+Jenkins versions or SCM checkout/indexing. Windows results are recorded below.
+
+
+## Hosted Windows acceptance completed (2026-11-11)
+
+Run 42980157450 is terminal with success on both platforms at exact revision
+`6147c542c0d505662f1b2cd1ad4e27fe433c41e8`. Windows job `130388454591` passes
+all three profiles against pinned Jenkins 2.580.2 and Temurin 25.0.5+8. Its
+completed-job log is retained as `target/hosted-42980157450-windows.log`.
+
+The Windows log explicitly confirms all core, plugin-hierarchy and scoped
+permission stages listed above, including production reads/polling, CSRF/token
+build submission, success/failure metadata, numbered abort, observed-ID queue
+cancellation, all 16 active plugins, encoded branch identities, permission
+revocation/recovery without replay and retired-ID replacement protection.
+Core active-build assertion-unwind cleanup and each profile's owned controller,
+temporary home and listener cleanup pass. Core takes 75.22 seconds, hierarchy
+16.78 seconds and permissions 20.78 seconds after compilation.
+
+This closes the outstanding hosted/Windows execution gap for these exact
+fixture profiles. It does not establish SCM indexing/checkout, other Jenkins
+versions or permission schemes, user notification delivery, login sessions,
+desktop coverage or package verification; those have separate evidence gates.
