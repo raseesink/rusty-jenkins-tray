@@ -22,15 +22,21 @@ impl AlertBackend for NativeAlerts {
         }
     }
     fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError> {
-        let mut notification = Notification::new()
-            .title(&message.title)
-            .message(&message.body);
-        if message.sound {
-            notification = notification.sound(mac_usernotifications::sound::DEFAULT);
-        }
-        wait(notification.send(), Duration::from_secs(5)).map(drop)
+        wait(schedule_delivery(message), Duration::from_secs(5)).map(drop)
     }
 }
+
+async fn schedule_delivery(message: &AlertMessage) -> Result<String, mac_usernotifications::Error> {
+    let mut notification = Notification::new()
+        .title(&message.title)
+        .message(&message.body);
+    if message.sound {
+        notification = notification.sound(mac_usernotifications::sound::DEFAULT);
+    }
+    // This API queues delivery without registering an unused response sender.
+    mac_usernotifications::send(notification).await
+}
+
 fn authorized(granted: bool) -> Permission {
     if granted {
         Permission::Granted
@@ -66,6 +72,19 @@ fn native_error<E>(_: E) -> AlertError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delivery_uses_a_scheduling_receipt_and_rejects_an_unbundled_process() {
+        for sound in [false, true] {
+            let message = AlertMessage::test(sound);
+            let receipt: Result<String, _> =
+                futures_lite::future::block_on(schedule_delivery(&message));
+            assert_eq!(
+                receipt,
+                Err(mac_usernotifications::Error::NoBundleIdentifier)
+            );
+        }
+    }
+
     #[test]
     fn maps_os_authorization_and_bounds_native_waits() {
         use mac_usernotifications::NotificationSettingStatus as S;
