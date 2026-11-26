@@ -147,3 +147,11 @@ is in progress, with Windows job `139987372792` and macOS job
 `139987372455`. The first follow-up run, `45842073597` at `fd0b60b`, lacks
 the portable duplicate-marker test. Use the exact revised run to verify the
 test, coverage and package. The default branch was left at `fef92f1`.
+
+The first follow-up `fd0b60b` finished with 9,643/9,643 lines,
+1,025/1,025 functions and 14,612/14,613 regions. The downloaded coverage
+JSON locates the sole remaining region in desktop instance activation. This
+matches the duplicate-marker fix added in `ca2dc3d`. On the corrected run,
+both hosted coverage steps passed and the Windows package verifier contract
+step completed successfully. The Windows static-CRT release build and
+extracted-package gates are still pending.
