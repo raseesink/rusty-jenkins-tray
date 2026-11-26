@@ -5,5 +5,5 @@
 
 ## 2. Review and evidence
 
-- [ ] 2.1 Review transition and failure handling, add regressions for any findings, and run both script suites.
+- [x] 2.1 Review transition and failure handling, add regressions for any findings, and run both script suites.
 - [ ] 2.2 Update the release guide, validate and sync the delta, and archive the verified change.

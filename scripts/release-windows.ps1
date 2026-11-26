@@ -55,8 +55,23 @@ $macosAssets = @(
 # Returns the release object, or $null when no release exists for the tag.
 function Get-ReleaseState {
     $output = gh release view $tag --json isDraft,assets 2>&1
-    if ($LASTEXITCODE -eq 0) { return ($output | Out-String | ConvertFrom-Json) }
-    if (($output | Out-String) -match 'release not found') { return $null }
+    if ($LASTEXITCODE -eq 0) {
+        $invalid = 'invalid release data; inspect the release before retrying'
+        try { $state = $output | Out-String | ConvertFrom-Json -AsHashtable -NoEnumerate }
+        catch { Fail $invalid }
+        if ($state -isnot [System.Collections.IDictionary] -or
+            $state['isDraft'] -isnot [bool] -or $state['assets'] -isnot [array]) {
+            Fail $invalid
+        }
+        foreach ($attachment in $state['assets']) {
+            if ($attachment -isnot [System.Collections.IDictionary] -or
+                $attachment['name'] -isnot [string] -or $attachment['state'] -isnot [string]) {
+                Fail $invalid
+            }
+        }
+        return $state
+    }
+    if (($output | Out-String).Trim() -ceq 'release not found') { return $null }
     Fail "could not query release ${tag}: $output"
 }
 
@@ -67,6 +82,11 @@ function Check-Release([switch]$AfterUpload) {
         return 'missing'
     }
     if (-not $state.isDraft) { Fail 'release is already published; refusing to change it' }
+    foreach ($attachment in $state.assets) {
+        if ($attachment.state -cne 'uploaded') {
+            Fail 'draft has an incomplete upload; inspect the release before retrying'
+        }
+    }
     $names = @($state.assets | ForEach-Object { $_.name })
     if (-not $AfterUpload) {
         if ($names -ccontains $asset) { Fail "$asset is already attached; refusing to replace it" }

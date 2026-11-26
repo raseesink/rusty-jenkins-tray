@@ -17,7 +17,7 @@ PAIR = {"macos": (MAC, WIN), "windows": (WIN, MAC)}
 
 
 def draft(*names):
-    return {"isDraft": True, "assets": [{"name": name} for name in names]}
+    return {"isDraft": True, "assets": [{"name": name, "state": "uploaded"} for name in names]}
 
 
 def run_fixture(tool, args):
@@ -54,10 +54,13 @@ def run_fixture(tool, args):
     elif args[0] == "release":
         action = args[1]
         if action == "view":
-            if state is None:
+            if "FIXTURE_VIEW_OUTPUT" in os.environ:
+                print(os.environ["FIXTURE_VIEW_OUTPUT"])
+            elif state is None:
                 print("release not found", file=sys.stderr)
                 return 1
-            print(json.dumps(state))
+            else:
+                print(json.dumps(state))
         elif action == "create":
             assert state is None and "--draft" in args and "--verify-tag" in args
             state_file.write_text(json.dumps(draft()))
@@ -65,7 +68,7 @@ def run_fixture(tool, args):
             assert state["isDraft"] and "--clobber" not in args
             artifact = Path(args[3])
             assert artifact.is_file()
-            state["assets"].append({"name": artifact.name})
+            state["assets"].extend(draft(artifact.name)["assets"])
             state_file.write_text(os.environ.get("FIXTURE_UPLOADED_STATE", json.dumps(state)))
         elif action == "edit":
             assert state["isDraft"] and "--draft=false" in args
@@ -185,6 +188,36 @@ class ReleaseTest(unittest.TestCase):
                     self.assert_status(result, False)
                     self.assertEqual(writes, ["upload"])
                     self.assertEqual(final, observed)
+
+    def test_malformed_release_queries_fail_closed(self):
+        for platform in PAIR:
+            for output in ("", "null", '{"isDraft": true, "assets": null}',
+                           '{"isDraft": "false", "assets": []}'):
+                with self.subTest(platform=platform, output=output):
+                    result, trace, writes, _ = self.run_release(
+                        platform, None, FIXTURE_VIEW_OUTPUT=output)
+                    self.assert_status(result, False, "invalid release data")
+                    self.assertNotIn(["cargo", "build"], [row[:2] for row in trace])
+                    self.assertEqual(writes, [])
+
+    def test_package_verifier_failure_stops_windows_upload(self):
+        result, trace, writes, state = self.run_release(
+            "windows", draft(MAC), FIXTURE_VERIFY_ERROR="1")
+        self.assert_status(result, False, "fixture package verifier failed")
+        self.assertIn(["cargo", "build"], [row[:2] for row in trace])
+        self.assertEqual(writes, [])
+        self.assertEqual(state, draft(MAC))
+
+    def test_placeholder_assets_cannot_complete_release(self):
+        for platform, (own, other) in PAIR.items():
+            partial = draft(own, other)
+            partial["assets"][1]["state"] = "starter"
+            with self.subTest(platform=platform):
+                result, _, writes, state = self.run_release(
+                    platform, draft(), FIXTURE_UPLOADED_STATE=json.dumps(partial))
+                self.assert_status(result, False, "incomplete upload")
+                self.assertEqual(writes, ["upload"])
+                self.assertEqual(state, partial)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ development packages.
 
 - A clean checkout of this repository with the Rust toolchain.
 - The GitHub CLI, authenticated with write access to releases: `gh auth login`.
+- macOS: Python 3 on PATH. Windows: PowerShell 7 (`pwsh`).
 - Windows: the MSVC build tools and the `x86_64-pc-windows-msvc` target, and
   an interactive desktop session (the package smoke opens a window and tray
   icon; a headless SSH shell will not work).
@@ -52,8 +53,9 @@ bash scripts/coverage.sh
    pwsh -NoProfile -File scripts/release-windows.ps1
    ```
 
-   The first script creates a **draft** release and attaches its zip. The
-   second attaches its zip and, once both are present, publishes the release.
+   Wait for the first script to finish before starting the second. The
+   first creates a **draft** release and attaches its zip. The second
+   publishes after GitHub reports both exact versioned ZIPs as uploaded.
 
 3. Confirm: `gh release view v0.1.0 --json isDraft,assets` shows a published
    release with `RustyJenkinsTray-macos-<arch>-<version>.zip` and
@@ -73,10 +75,17 @@ any release, when:
   `origin` or points at a different commit there;
 - the release for the tag is already published;
 - its own platform zip is already attached to the draft;
+- the draft contains an extra attachment, an incomplete upload, or a ZIP
+  for a different version or architecture;
 - local output for that version already exists in `target/release-out/`.
 
 The Windows script also fails before uploading if the extracted package fails
 its byte/digest checks or the native smoke (see `docs/packaging.md`).
+
+On macOS, run `python3 scripts/test-manual-release.py` with PowerShell 7 on
+PATH to exercise both release scripts against local fixtures. The fixture
+suite uses the real macOS signature and ZIP tools. Native Windows extraction
+and smoke run on the Windows machine during a release.
 
 ## Recovering from a partial release
 

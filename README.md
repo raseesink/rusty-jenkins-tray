@@ -50,7 +50,7 @@ Windows MSVC builds also require Visual Studio's C++ desktop build tools and a
 Windows SDK. A Visual Studio installation without the C++ tools cannot link Rust
 build scripts or this application; installing Rust alone is insufficient.
 
-Coverage has no project-source exclusions. Line, region, and function coverage are enforced; this is not a branch-coverage claim. CI runs the same checks on macOS and Windows; configured jobs are not evidence of successful remote execution.
+The local gate enforces 100% line, region, and function coverage without project-source exclusions. The project uses [manual platform releases](docs/releasing.md), including an extracted-package smoke on Windows.
 
 For explicit real-controller verification, see [disposable Jenkins acceptance](docs/live-jenkins.md). It requires a verified local Java/WAR runtime and creates only an owned loopback controller; ordinary tests never launch Jenkins.
 

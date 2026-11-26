@@ -45,22 +45,10 @@ esac
 asset="RustyJenkinsTray-macos-$arch-$version.zip"
 counterpart="RustyJenkinsTray-windows-x64-$version.zip"
 
-# Returns release JSON on stdout, or nothing when no release exists for the tag.
-release_state() {
-    local output
-    if output=$(gh release view "$tag" --json isDraft,assets 2>&1); then
-        printf '%s' "$output"
-    elif [[ $output == *'release not found'* ]]; then
-        return 0
-    else
-        fail "could not query release $tag: $output"
-    fi
-}
-
 check_release() {
     local phase=$1 state
-    state=$(release_state) || return 1
-    if [[ -z $state ]]; then
+    if ! state=$(gh release view "$tag" --json isDraft,assets 2>&1); then
+        [[ $state == 'release not found' ]] || fail "could not query release $tag: $state"
         [[ $phase == before ]] || fail 'could not find the draft after upload'
         printf 'missing'
         return
@@ -69,10 +57,21 @@ check_release() {
 import json, sys
 
 phase, raw, own, other = sys.argv[1:]
-state = json.loads(raw)
+try:
+    state = json.loads(raw)
+    if type(state["isDraft"]) is not bool or not isinstance(state["assets"], list):
+        raise ValueError()
+    names = [asset["name"] for asset in state["assets"]]
+    states = [asset["state"] for asset in state["assets"]]
+    if any(not isinstance(value, str) for value in names + states):
+        raise ValueError()
+except (ValueError, KeyError, TypeError):
+    sys.exit("release-macos: invalid release data; inspect the release before retrying")
+
 if not state["isDraft"]:
     sys.exit("release-macos: release is already published; refusing to change it")
-names = [asset["name"] for asset in state["assets"]]
+if any(status != "uploaded" for status in states):
+    sys.exit("release-macos: draft has an incomplete upload; inspect the release before retrying")
 if phase == "before":
     if own in names:
         sys.exit(f"release-macos: {own} is already attached; refusing to replace it")
