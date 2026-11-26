@@ -98,6 +98,19 @@ fn equivalent_settings_alias_queues_to_the_owned_target() {
 }
 
 #[test]
+fn repeated_open_requests_are_consumed_once() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let owner = InstanceGuard::acquire(&path).unwrap().unwrap();
+
+    InstanceGuard::request_open(&path).unwrap();
+    InstanceGuard::request_open(&path).unwrap();
+
+    assert!(owner.take_open_request().unwrap());
+    assert!(!owner.take_open_request().unwrap());
+}
+
+#[test]
 fn invalid_settings_resolution_cannot_queue_an_open_request() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("directory.json");

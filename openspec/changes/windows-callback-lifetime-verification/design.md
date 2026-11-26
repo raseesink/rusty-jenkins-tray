@@ -30,7 +30,10 @@ No migration. Commit proposal, add regressions and capture red evidence where ru
 
 Run 42978901985 completed. The Windows desktop smokes and WinRT tests pass.
 The coverage JSON reports two missing regions: the native registration
-adapter's error propagation and acquisition failure in the library test
-binary's reveal path. Keep the event-source test for failed native add, use
+adapter's error propagation and duplicate-marker acceptance in the library
+test binary's reveal path. LLVM summarizes each function from its best-covered
+copy. The integration binary covers duplicate success, while the unit binary
+covers metadata failure after a duplicate. The unit suite needs both outcomes. Keep the event-source test for failed native add, use
 direct success mapping for the boxed registration, and explicitly test the
-reveal path with an unusable lock artifact after settings resolution succeeds.
+reveal path with repeated requests and with an unusable lock artifact after
+settings resolution succeeds.

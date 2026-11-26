@@ -11,4 +11,4 @@
 
 ## 3. Hosted coverage follow-up
 
-- [ ] 3.1 Reproduce the two missing Windows regions from the hosted reports. Exercise lock-acquisition rejection in the library test binary and forward the native adapter's registration result directly. Run the unchanged local and hosted gates for the follow-up revision.
+- [ ] 3.1 Reproduce the two missing Windows regions from the hosted reports. Exercise duplicate-marker success and lock-acquisition rejection in the library test binary and forward the native adapter's registration result directly. Run the unchanged local and hosted gates for the follow-up revision.

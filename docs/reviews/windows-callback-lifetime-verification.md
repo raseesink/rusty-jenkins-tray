@@ -122,17 +122,19 @@ failed/building and successful status text.
 
 The follow-up uses the failed hosted coverage report as its red evidence.
 The two remaining regions are the `?` in the WinRT adapter's boxed return
-and the ownership-acquisition error in the library unit-test copy of
-`InstanceGuard::request_open`. The integration suite already reaches the latter
-error through a separately instrumented copy. The adapter now maps only the
+and the duplicate-marker success in the library unit-test copy of `submit`.
+LLVM uses the best-covered copy of a function for the summary. Both old copies
+of `submit` cover 17 of 18 regions: the integration copy misses the injected
+metadata error and the unit copy misses coalescing a valid marker. The portable
+coalescing regression exercises the missing unit-test path with actual marker
+creation, duplicate acceptance and one consumption. The adapter now maps only the
 success value into a boxed registration, forwarding the same native error
-with no new fallback. The native winrt round trip exercises the adapter and
+with no new fallback. The native WinRT round trip exercises the adapter and
 the existing event-source fixture checks failed add and ticket retirement.
 The new handoff regression uses an ordinary settings file beside a directory
 at its lock path. It asserts rejection, preservation of both files, and no
 reveal marker. A separate directory at the settings path makes the earlier
-resolution failure deterministic across operating systems. All four
-focused handoff tests passed locally.
+resolution failure deterministic across operating systems. The lock case also puts the acquisition-error path in the library binary.
 
 Task 2.2 and archive remain open until the follow-up revision passes the
 actual hosted strict gates and extracted Windows package verification.
