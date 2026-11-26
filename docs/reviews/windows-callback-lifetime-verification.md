@@ -138,3 +138,12 @@ resolution failure deterministic across operating systems. The lock case also pu
 
 Task 2.2 and archive remain open until the follow-up revision passes the
 actual hosted strict gates and extracted Windows package verification.
+
+## Follow-up hosted handle
+
+The reviewed coverage fix is `ca2dc3d6bcc24e038441e738198154faa6f487aa`.
+Its [hosted run 45842448247](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45842448247)
+is in progress, with Windows job `139987372792` and macOS job
+`139987372455`. The first follow-up run, `45842073597` at `fd0b60b`, lacks
+the portable duplicate-marker test. Use the exact revised run to verify the
+test, coverage and package. The default branch was left at `fef92f1`.
