@@ -26,3 +26,15 @@ See proposal.md. AlertService owns one bounded delivery worker; Desktop drains t
 ## Migration Plan
 
 No settings migration. Commit planning, fail portable/Windows operation regressions, implement, commit, run/review/fix and commit. Sync/archive only after prescribed actual Windows gates; preserve the separately pending macOS compatibility decision and cross-session relaunch scope.
+
+## Interactive verification
+
+Use a Windows-only ignored test with a generated current-user notification
+identity and fixed silent messages. Register an independent observer on the
+same toast so the native click must be observed for positive and negative
+controls. Use the real WinRT registration adapter and show the toast through
+its notifier. For each of three owned notifications, check the live
+registration, a removed registration and a closed owning activation handle.
+Bound each wait and remove owned notification resources and the generated
+registration on scope exit. Keep the test separate from ordinary CI and keep
+platform acceptance open until the test actually receives those clicks.

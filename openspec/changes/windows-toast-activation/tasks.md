@@ -7,5 +7,6 @@
 
 - [x] 2.1 Write failing Windows operation/lifetime tests for registration before Show, bounded eviction, registration/show/retirement errors and teardown; implement native event-token leases and compile/lint the full Windows target.
 - [x] 2.2 Run formatting, strict Clippy and full macOS/native suite with unchanged 100% production line/function/region coverage; review races, ownership and privacy, fix findings and commit the review/evidence document.
+- [ ] 2.5 Add and review an opt-in Windows interactive probe with live, retired and closed activation checks, an independent OS click witness, bounded waits and disposable cleanup.
 - [ ] 2.3 Execute actual Windows callback tests, native/full-coverage gates and a positive owned-toast click with shutdown/retirement controls; record exact revision and results without equating mocks with OS delivery.
 - [ ] 2.4 Sync/verify the completed alert delta, archive and commit only after actual required Windows gates pass; preserve pending macOS activation, relaunch and signing/platform work.
