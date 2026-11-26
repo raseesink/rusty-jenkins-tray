@@ -95,15 +95,14 @@ fn unavailable() -> String {
 }
 pub fn format_timestamp(milliseconds: Option<u64>) -> String {
     let time = milliseconds.and_then(|ms| {
-        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
+        time::UtcDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
     });
     match time {
         Some(dt) => format_utc(dt),
         None => unavailable(),
     }
 }
-pub(super) fn format_utc(time: time::OffsetDateTime) -> String {
-    let dt = time.to_utc();
+pub(super) fn format_utc(dt: time::UtcDateTime) -> String {
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
         dt.year(),

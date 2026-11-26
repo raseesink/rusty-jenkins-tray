@@ -27,6 +27,11 @@ Settings also offers immediate-save build-activity filters. Accepted events appe
 
 The window groups jobs by controller, searches hierarchical names without case sensitivity, offers light/dark themes, and shows raw status, build number and stale errors. Build/project acknowledgement changes effective tray health without overwriting raw rows. Refresh supersedes the accepted worker revision; obsolete results cannot replace current state. Cancel remains cooperative and does not interrupt a blocking read.
 
+**Last check** beside search shows when the worker completed the latest accepted
+batch with monitored jobs. The time is in UTC. Read errors still count as
+attempts and remain visible on the affected jobs. Cancelled, obsolete and empty
+batches leave the previous time in place, and the label starts empty each session.
+
 Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows/focuses it; the menu also offers Settings, About, Hide window, Refresh and Quit. Settings/About open the existing session at that page without refreshing. Settings is disabled in hosts without a settings store. Page navigation clears unsent confirmations and sensitive drafts, while accepted work continues. Active or uncertain import commits take precedence and remain visible in Settings. The tray uses the shared health icon and tooltip, updating all eight building frames every 125ms. eframe's logic callback continues while the window is hidden. A tray update failure brings the window back and disables hiding. Closing without a healthy tray quits.
 
 `--background` starts with the window hidden and the native tray operating. Open Jenkins shows/focuses the same monitoring session. A tray creation failure terminates startup; a later tray failure brings the hidden window forward. Configuration and optional bundle-identity requirements still apply. This flag does not register the application to start at login.

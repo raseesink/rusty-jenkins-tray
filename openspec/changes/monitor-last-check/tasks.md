@@ -4,5 +4,5 @@
 
 ## 2. Review and finalization
 
-- [ ] 2.1 Review report admission and minimum-window layout, fix any findings and run formatting, Clippy, the complete 100% coverage gate and native smoke. Inspect the actual monitor capture.
+- [x] 2.1 Review report admission and minimum-window layout, fix any findings and run formatting, Clippy, the complete 100% coverage gate and native smoke. Inspect the actual monitor capture.
 - [ ] 2.2 Sync the desktop-tray-shell delta, validate the main spec, archive and commit.

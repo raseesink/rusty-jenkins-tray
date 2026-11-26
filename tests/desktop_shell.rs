@@ -143,7 +143,7 @@ fn update(id: u64) -> WorkerUpdate {
     let tray = view.status();
     WorkerUpdate {
         request_id: id,
-        checked_at: time::OffsetDateTime::UNIX_EPOCH,
+        checked_at: time::UtcDateTime::UNIX_EPOCH,
         report: PollReport {
             started_at: Duration::ZERO,
             completed_at: Duration::from_secs(2),
@@ -186,6 +186,13 @@ fn monitor_last_check_uses_accepted_completion_and_preserves_stale_errors() {
         let ctx = harness.ctx.clone();
         assert!(harness.query_by_label_contains("Last check").is_none());
 
+        let mut initial_cancellation = update(0);
+        initial_cancellation.report.cancelled = true;
+        monitor.borrow_mut().updates.push(initial_cancellation);
+        harness.state_mut().tick(&ctx, 8_000);
+        harness.run();
+        assert!(harness.query_by_label_contains("Last check").is_none());
+
         monitor.borrow_mut().updates.push(update(0));
         harness.state_mut().tick(&ctx, 9_000);
         harness.run();
@@ -195,7 +202,7 @@ fn monitor_last_check_uses_accepted_completion_and_preserves_stale_errors() {
         assert!(label.top() >= search.top() && label.top() < search.bottom() + 30.0);
 
         harness.state_mut().action(Action::Refresh, &ctx);
-        let later = time::OffsetDateTime::from_unix_timestamp(1_735_689_600).unwrap();
+        let later = time::UtcDateTime::from_unix_timestamp(1_735_689_600).unwrap();
         let mut obsolete = update(0);
         obsolete.checked_at = later;
         let mut cancelled = update(1);
@@ -222,6 +229,11 @@ fn monitor_last_check_uses_accepted_completion_and_preserves_stale_errors() {
         harness.run();
         assert!(harness.query_by_label(latest).is_some());
         assert!(harness.query_by_label("Stale · Read(Transport)").is_some());
+
+        monitor.borrow_mut().fail = true;
+        harness.state_mut().tick(&ctx, 12_000);
+        harness.run();
+        assert!(harness.query_by_label(latest).is_some());
     }
 }
 

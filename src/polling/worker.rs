@@ -17,7 +17,7 @@ pub enum WorkerError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkerUpdate {
     pub request_id: u64,
-    pub checked_at: time::OffsetDateTime,
+    pub checked_at: time::UtcDateTime,
     pub report: PollReport,
 }
 struct Request {
@@ -58,7 +58,7 @@ impl Worker {
                 if publish
                     .send(WorkerUpdate {
                         request_id,
-                        checked_at: time::OffsetDateTime::now_utc(),
+                        checked_at: time::UtcDateTime::now(),
                         report,
                     })
                     .is_err()

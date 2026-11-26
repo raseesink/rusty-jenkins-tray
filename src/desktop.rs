@@ -98,7 +98,7 @@ pub fn load_configuration(path: Option<&Path>) -> Result<Configuration, DesktopE
 pub struct Desktop {
     pub configuration: Configuration,
     pub report: Option<PollReport>,
-    last_check: Option<time::OffsetDateTime>,
+    last_check: Option<time::UtcDateTime>,
     pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,

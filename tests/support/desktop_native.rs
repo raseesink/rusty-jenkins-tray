@@ -522,7 +522,7 @@ fn final_queued_update_is_delivered_before_closed_error() {
     );
     let update = WorkerUpdate {
         request_id: 0,
-        checked_at: time::OffsetDateTime::UNIX_EPOCH,
+        checked_at: time::UtcDateTime::UNIX_EPOCH,
         report,
     };
     sender.send(update.clone()).unwrap();
