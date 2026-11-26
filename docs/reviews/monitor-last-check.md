@@ -32,3 +32,7 @@ separately.
 
 - [Light monitor](../screenshots/monitor-last-check-light.png)
 - [Dark monitor](../screenshots/monitor-last-check-dark.png)
+
+[Hosted run 45843514734](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45843514734)
+was submitted at archived revision `d95561ed3878b8241afefc701757539db94f6255`.
+Its Windows job is `139991098106` and its macOS job is `139991098567`.
