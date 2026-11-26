@@ -122,12 +122,29 @@ mod tests {
             ),
             Err(AlertError::Native)
         );
+    }
+
+    #[test]
+    fn delivery_timeout_drops_the_pending_future() {
+        use std::cell::Cell;
+
+        struct OnDrop<'a>(&'a Cell<bool>);
+        impl Drop for OnDrop<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+
+        let dropped = Cell::new(false);
+        let guard = OnDrop(&dropped);
+        let pending = std::future::poll_fn(move |_| {
+            let _ = &guard;
+            std::task::Poll::<Result<String, ()>>::Pending
+        });
         assert_eq!(
-            wait(
-                std::future::pending::<Result<(), ()>>(),
-                Duration::from_millis(1)
-            ),
+            wait(pending, Duration::from_millis(1)),
             Err(AlertError::Timeout)
         );
+        assert!(dropped.get());
     }
 }
