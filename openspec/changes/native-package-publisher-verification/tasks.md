@@ -6,7 +6,7 @@
 ## 2. Native verification adapters
 
 - [x] 2.1 Verify local macOS tool flags, write failing exact-operation tests, then implement fixed-path codesign Developer ID/team/app requirement and native execution assessment; verify rejection of actual generated ad-hoc packages and tampered bytes, and fixed error redaction.
-- [ ] 2.2 Write failing Windows operation/result tests, then implement the fixed system Windows PowerShell Authenticode adapter; verify Windows PowerShell 5.1 compatibility, literal path transport, embedded-signature/status/certificate digest requirements, strict bounded output and actual unsigned-package rejection on Windows.
+- [x] 2.2 Write failing Windows operation/result tests, then implement the fixed system Windows PowerShell Authenticode adapter; verify Windows PowerShell 5.1 compatibility, literal path transport, embedded-signature/status/certificate digest requirements, strict bounded output and actual unsigned-package rejection on Windows.
 - [ ] 2.3 Exercise actual publisher-signed macOS and Windows packages with independent public pins, including wrong-pin and post-signing tampering controls; record native positive evidence and missing provisioning explicitly. Keep this task open when signing fixtures or platform access are unavailable; synthetic positive verdicts do not complete it.
 
 ## 3. Quality and lifecycle review

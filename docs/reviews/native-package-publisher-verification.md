@@ -129,3 +129,15 @@ test runs on Windows. The positive publisher fixture gate remains separate.
 The [hosted probe run 45843984836](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45843984836)
 is running at `dcd7c1bdf66f7a4b8004a51603ccb61cc87a4f22`, Windows job
 `139992722090`. The native verdict requires that job's test output.
+
+The unfiltered ordinary Windows suite at `dcd7c1b` completed successfully
+on job `139992722090`. The Windows-only probe is included as an ordinary
+unit test, without an ignore flag. It requires the native parser and literal
+path query to return `5.1 Desktop NotSigned` for a real unsigned Rust
+executable, followed by rejection from the shipping adapter. The same suite
+runs the generated unsigned-package rejection and protocol controls. This
+completes the Windows adapter compatibility task. The job is still running
+the instrumented suite. Retrieve the named test log on completion.
+
+Approved, independently pinned publisher fixtures are still needed on both
+platforms for the positive, wrong-pin and tampered-package cases.

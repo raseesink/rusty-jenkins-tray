@@ -20,3 +20,7 @@ and the signed-bundle notification permission query passed. The coverage gate
 records 9,582/9,582 lines, 1,012/1,012 functions and 14,559/14,559 regions.
 Windows all-target, all-feature source and strict Clippy checks passed. The
 interactive three-click probe remains part of the Windows activation change.
+
+The reviewed revision `24dbd7062b078b6f9574f7a171303e5f877f7dfd` is running
+in [hosted CI 45850171308](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45850171308)
+for the exact Windows and macOS gates.
