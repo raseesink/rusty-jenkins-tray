@@ -859,18 +859,18 @@ impl Desktop {
                         egui::TextEdit::singleline(&mut self.search)
                             .id(egui::Id::unique(keyboard::SEARCH_ID))
                             .hint_text("Project or folder name")
-                            .desired_width(320.0),
+                            .desired_width(260.0),
                     )
                     .labelled_by(label.id)
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
                     if ui.checkbox(&mut self.compact, "Compact view").changed() {
                         compact_job = None;
                     }
+                    self.job_order.show(ui);
                     if let Some(time) = self.last_check {
                         ui.label(RichText::new(format!("Last check · {}", details::format_utc(time))).small().weak())
                             .on_hover_text("When the last check finished. Individual jobs may still have read errors.");
                     }
-                    self.job_order.show(ui);
                 });
                 let query = self.search.to_lowercase();
                 let mut count = 0;
@@ -947,6 +947,9 @@ impl Desktop {
                                                         compact_job = expanded.then(|| key.clone());
                                                     }
                                                     observations(ui);
+                                                    if let Some(date) = self.job_order.date_label(view) {
+                                                        ui.label(RichText::new(date).small().weak());
+                                                    }
                                                 });
                                             } else {
                                                 let response = ui.add(egui::Label::new(

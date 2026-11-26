@@ -6,6 +6,8 @@ use crate::{
 use eframe::egui;
 use std::cmp::Reverse;
 
+type BuildField = fn(&JobSnapshot) -> Option<&BuildSummary>;
+
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) enum JobOrder {
     #[default]
@@ -37,20 +39,37 @@ impl JobOrder {
     }
 
     pub(super) fn sort(self, jobs: &mut [(&JobKey, &JobView)]) {
-        let select: fn(&JobSnapshot) -> Option<&BuildSummary> = match self {
-            Self::Default => return,
-            Self::Build => |snapshot| snapshot.last_build.as_ref(),
-            Self::Success => |snapshot| snapshot.last_successful_build.as_ref(),
-            Self::Failure => |snapshot| snapshot.last_failed_build.as_ref(),
+        let Some((_, select)) = self.field() else {
+            return;
         };
         jobs.sort_by_cached_key(|(_, view)| {
-            Reverse(
-                view.snapshot
-                    .as_ref()
-                    .and_then(select)
-                    .and_then(|build| build.timestamp)
-                    .and_then(super::details::observed_time),
-            )
+            Reverse(timestamp(view, select).and_then(super::details::observed_time))
         });
     }
+
+    pub(super) fn date_label(self, view: &JobView) -> Option<String> {
+        let (label, select) = self.field()?;
+        let date = super::details::format_timestamp(timestamp(view, select));
+        Some(format!("{label} · {date}"))
+    }
+
+    fn field(self) -> Option<(&'static str, BuildField)> {
+        Some(match self {
+            Self::Default => return None,
+            Self::Build => ("Last build time", |snapshot| snapshot.last_build.as_ref()),
+            Self::Success => ("Last success", |snapshot| {
+                snapshot.last_successful_build.as_ref()
+            }),
+            Self::Failure => ("Last failure", |snapshot| {
+                snapshot.last_failed_build.as_ref()
+            }),
+        })
+    }
+}
+
+fn timestamp(view: &JobView, select: BuildField) -> Option<u64> {
+    view.snapshot
+        .as_ref()
+        .and_then(select)
+        .and_then(|build| build.timestamp)
 }

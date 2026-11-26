@@ -200,3 +200,10 @@ activation probe also needs an interactive Windows user session. Positive
 publisher verification requires signed fixtures with independent pins. The
 current repository supports manual downloads and leaves the in-app release
 feed unconfigured.
+
+**Monitor history sorting completed (2026-11-26).** Both monitor layouts can
+sort their filtered controller groups by latest build, success or failure.
+Compact rows show the selected UTC date. Keyboard operation, ties, missing
+dates and stable disclosure passed widget tests. Native macOS smoke and strict
+coverage passed alongside Windows source checks. See the
+[monitor history review](reviews/monitor-build-history-order.md).

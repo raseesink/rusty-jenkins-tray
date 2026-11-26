@@ -15,3 +15,7 @@ The monitor SHALL provide a keyboard-operable session selector for default order
 #### Scenario: Restore the default order
 - **WHEN** the user selects the default order
 - **THEN** the current matching rows return to their usual order without a new poll
+
+#### Scenario: Explain the order in Compact view
+- **WHEN** a build history sort is active in Compact view
+- **THEN** each row shows the corresponding UTC date or its unavailability without opening the job controls

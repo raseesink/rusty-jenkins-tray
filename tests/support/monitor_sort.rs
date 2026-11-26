@@ -69,7 +69,7 @@ fn sorted_monitor() -> (Harness<'static, Desktop>, Rc<RefCell<MonitorState>>) {
 fn assert_rows(h: &Harness<'_, Desktop>, labels: &[&str]) {
     let tops: Vec<_> = labels
         .iter()
-        .map(|label| h.get_all_by_label(*label).next().unwrap().rect().top())
+        .map(|&label| h.get_all_by_label(label).next().unwrap().rect().top())
         .collect();
     assert!(
         tops.windows(2).all(|pair| pair[0] < pair[1]),
@@ -136,4 +136,63 @@ fn date_choices_sort_each_group_and_keep_default_ties_and_missing_dates() {
     assert_eq!(h.state().configuration, configuration);
     assert_eq!(h.state().status(), status);
     assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn compact_sort_shows_the_selected_build_date_and_keeps_keyboard_disclosure() {
+    let (mut h, _) = sorted_monitor();
+    h.get_by_label("Compact view").click();
+    h.run();
+    h.get_by_label("Platform / API").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+
+    h.get_by_role(egui::accesskit::Role::ComboBox).focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    for _ in 0..3 {
+        h.key_press(egui::Key::ArrowDown);
+        h.run();
+        if h.get_by_label("Latest success").is_focused() {
+            break;
+        }
+    }
+    assert!(h.get_by_label("Latest success").is_focused());
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_rows(&h, &["Platform / Docs", "Platform / Web", "Platform / API"]);
+    assert_eq!(h.get_all_by_label("Open project").count(), 1);
+    let target = h.get_by_label("Open project").rect();
+    assert!(target.top() > h.get_by_label("Platform / API").rect().bottom());
+    assert!(target.bottom() < h.get_by_label("Platform / Worker").rect().top());
+    assert!(
+        h.get_all_by_label("Last success · 1970-01-01 00:00:00 UTC")
+            .next()
+            .is_some()
+    );
+    assert!(
+        h.get_all_by_label("Last success · Not available")
+            .next()
+            .is_some()
+    );
+}
+
+#[test]
+fn sort_uses_the_search_row_on_the_standard_window_and_wraps_at_minimum_size() {
+    let (mut h, _) = sorted_monitor();
+    for dark in [false, true] {
+        h.state_mut().dark = dark;
+        h.set_size(egui::vec2(960.0, 680.0)).run();
+        let search = h.get_by_label("Search jobs").rect();
+        let sort = h.get_by_role(egui::accesskit::Role::ComboBox).rect();
+        assert!(
+            sort.y_range().intersects(search.y_range()),
+            "sort {sort:?} vs search {search:?}"
+        );
+        h.set_size(egui::vec2(640.0, 420.0)).run();
+        let sort = h.get_by_role(egui::accesskit::Role::ComboBox).rect();
+        assert!(h.ctx.content_rect().contains_rect(sort));
+    }
 }

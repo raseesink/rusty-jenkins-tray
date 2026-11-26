@@ -34,6 +34,13 @@ feedback continue when the controls are closed. The view choice lasts for the
 current session. [Light preview](screenshots/compact-monitor-light.png) ·
 [Dark preview](screenshots/compact-monitor-dark.png).
 
+Use **Sort jobs** to order each controller's visible jobs by latest build,
+success, or failure. Dated jobs appear newest first, followed by jobs without
+a usable date. Ties keep the default URL order. Compact rows show the chosen
+UTC date. Sorting lasts for the current session and uses the observed report,
+including dates from saved snapshots marked stale. [Light preview](screenshots/monitor-sort-light.png) ·
+[Dark preview](screenshots/monitor-sort-dark.png).
+
 **Last check** beside search shows when the worker completed the latest accepted
 batch with monitored jobs. The time is in UTC. Read errors still count as
 attempts and remain visible on the affected jobs. Cancelled, obsolete and empty
