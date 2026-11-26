@@ -1,6 +1,6 @@
 use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU8, Ordering},
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicU8, Ordering},
 };
 
 const IDLE: u8 = 0;
@@ -21,7 +21,7 @@ impl ActivationHandle {
     pub fn ticket(&self) -> ActivationTicket {
         ActivationTicket {
             handle: self.clone(),
-            retired: Arc::new(AtomicBool::new(false)),
+            retired: Arc::new(Mutex::new(false)),
         }
     }
     pub(crate) fn take(&self) -> bool {
@@ -38,13 +38,43 @@ impl ActivationHandle {
 #[derive(Clone)]
 pub struct ActivationTicket {
     handle: ActivationHandle,
-    retired: Arc<AtomicBool>,
+    retired: Arc<Mutex<bool>>,
 }
 impl ActivationTicket {
     pub fn request(&self) -> bool {
-        !self.retired.load(Ordering::Acquire) && self.handle.request()
+        // Keep the gate through publication so retirement cannot return first.
+        self.retired
+            .try_lock()
+            .is_ok_and(|retired| !*retired && self.handle.request())
     }
     pub fn retire(&self) {
-        self.retired.store(true, Ordering::Release);
+        *self.retired.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn a_callback_does_not_wait_for_the_registration_guard() {
+        let handle = ActivationHandle::default();
+        let ticket = handle.ticket();
+        let guard = ticket.retired.lock().unwrap();
+        let callback = ticket.clone();
+        let (result, returned) = mpsc::channel();
+        let child = std::thread::spawn(move || result.send(callback.request()).unwrap());
+        let observed = returned.recv_timeout(Duration::from_secs(2));
+        drop(guard);
+        child.join().unwrap();
+
+        assert_eq!(observed, Ok(false));
+        assert!(!handle.take());
+        assert!(ticket.request());
+        ticket.retire();
+        assert!(handle.take());
+        assert!(!ticket.request());
+        assert!(!handle.take());
     }
 }
