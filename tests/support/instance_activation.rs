@@ -100,5 +100,28 @@ fn equivalent_settings_alias_queues_to_the_owned_target() {
 #[test]
 fn invalid_settings_resolution_cannot_queue_an_open_request() {
     let root = tempfile::tempdir().unwrap();
-    assert!(InstanceGuard::request_open(&root.path().join("absent-parent/../invalid")).is_err());
+    let directory = root.path().join("directory.json");
+    fs::create_dir(&directory).unwrap();
+    assert!(matches!(
+        InstanceGuard::request_open(&directory),
+        Err(InstanceError)
+    ));
+    assert!(!marker(&directory).exists());
+}
+
+#[test]
+fn resolved_settings_with_unusable_lock_cannot_queue_an_open_request() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    fs::write(&path, b"unchanged").unwrap();
+    let lock = root.path().join("settings.json.instance.lock");
+    fs::create_dir(&lock).unwrap();
+
+    assert!(matches!(
+        InstanceGuard::request_open(&path),
+        Err(InstanceError)
+    ));
+    assert!(!marker(&path).exists());
+    assert!(lock.is_dir());
+    assert_eq!(fs::read(&path).unwrap(), b"unchanged");
 }

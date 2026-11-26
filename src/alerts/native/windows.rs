@@ -143,7 +143,8 @@ impl AlertOperations for NativeOperations {
         toast: &ToastNotification,
         ticket: ActivationTicket,
     ) -> windows::core::Result<Box<dyn Registration>> {
-        Ok(Box::new(NativeRegistration::new(toast.clone(), ticket)?))
+        NativeRegistration::new(toast.clone(), ticket)
+            .map(|registration| Box::new(registration) as Box<dyn Registration>)
     }
     fn open(&mut self, path: &str) -> std::io::Result<RegKey> {
         RegKey::predef(HKEY_CURRENT_USER).open_subkey(path)
