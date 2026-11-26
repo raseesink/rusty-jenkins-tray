@@ -155,3 +155,10 @@ Next action: submit the reviewed revision to the existing private verification b
 
 
 **Hosted real Jenkins Windows acceptance passed (2026-11-11):** run 42980157450 is terminal with success on both platforms at `6147c542c0d505662f1b2cd1ad4e27fe433c41e8`. Windows job `130388454591` passes core reads/CSRF/token builds/abort/queue operations, all 16 pinned plugins and encoded hierarchy identities, scoped permission loss/recovery without replay and retired-ID replacement protection. Actual controller/home/listener cleanup passes for every profile, including active-build assertion unwind. Completed Windows log and exact scope are recorded in `docs/live-jenkins.md`. This closes the Windows/hosted execution gap for those three fixture profiles, while broader versions/SCM indexing and user-session acceptance remain open. Desktop quality run 42978901985 is still executing Windows strict coverage/native smoke; package verification is not yet established.
+
+**Hosted Windows coverage follow-up (2026-11-26).** Run 42978901985 finished.
+Windows WinRT registration, credential storage, foreground/background native
+desktop smokes and the isolated Wgpu probe passed. Strict coverage was 100%
+for lines and functions and 99.99% for regions, so packaging was skipped.
+The follow-up addresses both missed regions with unchanged coverage thresholds.
+See `docs/reviews/windows-callback-lifetime-verification.md` for exact evidence.

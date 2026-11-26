@@ -106,3 +106,33 @@ requesting it while coverage is running returns 404.
 Task 2.2 remains open: instrumented/native coverage and extracted static-CRT
 package acceptance are still executing/pending. Passing WinRT add/remove and
 programmatic delegate checks does not establish positive OS toast click delivery.
+
+## Terminal Windows result and coverage follow-up
+
+[Windows job 130384385147](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/42978901985/job/130384385147)
+at `6147c54` passed strict Clippy, the ordinary and instrumented WinRT tests,
+the native credential round trip, all three native desktop smokes and the
+isolated Wgpu probe. The required strict report failed with 9,641/9,641 lines,
+1,024/1,024 functions and 14,609/14,611 regions (99.99%). The package steps
+were skipped. Artifact 13837024739 (SHA-256
+`4332ab7da8588bef078c05e070578d1d38d022dcee4932e145c333173cfeb12e`)
+contains the coverage JSON, source annotations and both viewport captures.
+The downloaded light capture shows the grouped monitor, toolbar and distinct
+failed/building and successful status text.
+
+The follow-up uses the failed hosted coverage report as its red evidence.
+The two remaining regions are the `?` in the WinRT adapter's boxed return
+and the ownership-acquisition error in the library unit-test copy of
+`InstanceGuard::request_open`. The integration suite already reaches the latter
+error through a separately instrumented copy. The adapter now maps only the
+success value into a boxed registration, forwarding the same native error
+with no new fallback. The native winrt round trip exercises the adapter and
+the existing event-source fixture checks failed add and ticket retirement.
+The new handoff regression uses an ordinary settings file beside a directory
+at its lock path. It asserts rejection, preservation of both files, and no
+reveal marker. A separate directory at the settings path makes the earlier
+resolution failure deterministic across operating systems. All four
+focused handoff tests passed locally.
+
+Task 2.2 and archive remain open until the follow-up revision passes the
+actual hosted strict gates and extracted Windows package verification.
