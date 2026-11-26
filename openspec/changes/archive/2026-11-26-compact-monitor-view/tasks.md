@@ -6,4 +6,4 @@
 ## 2. Verification
 
 - [x] 2.1 Review and fix action, layout, and state issues. Pass native macOS smoke, strict Rust coverage and Windows source checks.
-- [ ] 2.2 Sync the verified capability and archive the change.
+- [x] 2.2 Sync the verified capability and archive the change.
