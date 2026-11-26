@@ -178,3 +178,10 @@ renderer delta against the native smoke, probe and package evidence. Inspect the
 last-check run 45843514734 and Authenticode probe run 45843984836 at their own
 revisions. Positive native notification clicks and signed publisher fixtures
 remain independent acceptance gates.
+
+**Running-build estimate completed (2026-11-26).** The status row now shows
+estimated remaining time or overrun at the last accepted check, above the
+job actions. Review fixed Run build activation during an open abort or queue
+confirmation. Minimum-window widget tests, native light and dark macOS
+captures, the full 100% macOS coverage gate and Windows cross-checks passed.
+See `docs/reviews/running-build-estimate.md`.
