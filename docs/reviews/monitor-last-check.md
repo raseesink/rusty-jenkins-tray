@@ -36,3 +36,9 @@ separately.
 [Hosted run 45843514734](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45843514734)
 was submitted at archived revision `d95561ed3878b8241afefc701757539db94f6255`.
 Its Windows job is `139991098106` and its macOS job is `139991098567`.
+
+Hosted macOS job `139991098567` passed the ordinary tests, native credentials,
+instrumented native smokes, coverage and development packaging. The downloaded
+artifact independently confirms 9,487/9,487 lines, 998/998 functions and
+14,378/14,378 regions across 68 production files and contains both viewport
+captures. At this checkpoint the Windows job is still running ordinary tests.
