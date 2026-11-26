@@ -27,3 +27,6 @@ the completed job.
 
 - [Light monitor](../screenshots/running-build-estimate-light.png)
 - [Dark monitor](../screenshots/running-build-estimate-dark.png)
+
+[Hosted run 45845865766](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45845865766)
+is running against archived revision `d109be9fd3c4b94881dc3d2226efc5340f6c6133`.
