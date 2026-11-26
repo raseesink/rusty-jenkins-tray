@@ -348,12 +348,20 @@ struct Fixture;
 impl SnapshotSource for Fixture {
     fn begin_refresh(&mut self) {}
     fn snapshot(&mut self, _: &str, url: &str) -> Result<JobSnapshot, PollError> {
-        let color = if url.ends_with("job/api/") {
-            "red_anime"
-        } else {
-            "blue"
-        };
-        Ok(serde_json::from_value(serde_json::json!({"name":"Fixture","color":color,"lastBuild":{"number":42,"building":false,"result":if color=="blue" {"SUCCESS"} else {"FAILURE"}}})).expect("static fixture schema"))
+        let building = url.ends_with("job/api/");
+        let timestamp = time::UtcDateTime::now().unix_timestamp().max(0) * 1000;
+        Ok(serde_json::from_value(serde_json::json!({
+            "name": "Fixture",
+            "color": if building { "red_anime" } else { "blue" },
+            "lastBuild": {
+                "number": 42,
+                "building": building,
+                "result": (!building).then_some("SUCCESS"),
+                "timestamp": timestamp,
+                "estimatedDuration": 180_000
+            }
+        }))
+        .expect("static fixture schema"))
     }
 }
 fn fixture_configuration() -> Configuration {

@@ -784,6 +784,8 @@ impl Desktop {
         let mut queue_requests = Vec::new();
         let mut options_requests = Vec::new();
         let mut stop_requests = Vec::new();
+        let destructive_confirmation_open =
+            self.abort_confirmation.is_some() || self.queue_confirmation.is_some();
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
             .show(ui, |ui| {
@@ -911,10 +913,13 @@ impl Desktop {
                                                         "Last build #{}",
                                                         build.number
                                                     ));
-                                                }
-                                                if let Some(estimate) = estimate_at.and_then(|time| details::running_estimate(view, time)) {
-                                                    ui.label(RichText::new(estimate).small().weak())
-                                                        .on_hover_text("Based on the Jenkins estimate and the time of the last check.");
+                                                    if view.error.is_none()
+                                                        && let Some(time) = estimate_at
+                                                        && let Some(estimate) = details::running_estimate(build, time)
+                                                    {
+                                                        ui.label(RichText::new(estimate).small().weak())
+                                                            .on_hover_text("Based on the Jenkins estimate and the time of the last check.");
+                                                    }
                                                 }
                                                 if let Some(error) = view.error {
                                                     ui.label(format!("Stale · {error:?}"));
@@ -937,7 +942,7 @@ impl Desktop {
                                             if let Some(builds) = &self.builds {
                                                 ui.horizontal_wrapped(|ui| {
                                                 if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
-                                                if ui.add_enabled(builds.can_submit() && !self.quitting, egui::Button::new("Run build")).clicked() {
+                                                if ui.add_enabled(builds.can_submit() && !self.quitting && !destructive_confirmation_open, egui::Button::new("Run build")).clicked() {
                                                     build_requests.push(key.clone());
                                                 }
                                                 if ui.add_enabled(builds.can_submit() && !self.quitting && self.abort_target(key).is_some(), egui::Button::new("Abort build"))

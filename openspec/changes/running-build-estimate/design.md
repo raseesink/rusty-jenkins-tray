@@ -14,6 +14,8 @@ Jenkins already supplies last-build scheduling time, a duration estimate and the
 - Widen arithmetic when calculating elapsed milliseconds. Compare elapsed time with the estimated duration before subtracting, without adding timestamps and durations.
 - Display the result near the last-build number using the existing duration formatter. Keep the total estimate in expandable details.
 
+- Put status, build number and timing above the actions. The new order exposed a focus overlap with abort and queue confirmations. Disable the underlying Run build control while either confirmation is open.
+
 ## Risks / Trade-offs
 
 - Running state can change between polls. The estimate describes the last observation and updates with the same cadence as job status.

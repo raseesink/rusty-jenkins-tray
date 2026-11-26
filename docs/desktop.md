@@ -94,6 +94,12 @@ Settings offers separate opt-in alert/sound preferences and Check/Allow/Test con
 
 Each job shows last-success and last-failure references with UTC scheduling timestamps. **Build details** expands with mouse or keyboard to show the observed build result/running state, scheduling timestamp, reported duration, estimate, description, causes and Jenkins-reported culprits. Hover raw status for the same bounded details. Expansion performs no network request and stays independent per job; acknowledgement does not rewrite the raw values.
 
+The status row shows estimated time remaining or time over the estimate for an
+observed running build with usable timing. The estimate reflects the last check
+and updates with polling. Stale, cancelled and completed reports leave the
+card without a running estimate. Run build is unavailable while an abort or
+queue cancellation confirmation is open.
+
 Missing data says Not available; a retained snapshot after a read error has a saved-snapshot warning. Negative/out-of-range estimates are unavailable, and nonpositive estimates are not shown as predictions. Durations show reported milliseconds/whole seconds rather than extrapolated progress. Text is literal, not HTML. Descriptions are limited to 2000 Unicode characters; each cause/name to 256 characters and each distinct list to ten entries, with omission indicators. Culprits reflect Jenkins metadata and do not establish responsibility.
 
 Inspected actual fixture-window captures: [light](screenshots/build-details-light.png), [dark](screenshots/build-details-dark.png). They use local fixture data only.

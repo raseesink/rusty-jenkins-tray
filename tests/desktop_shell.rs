@@ -3451,12 +3451,37 @@ fn running_build_estimate_uses_checked_time_and_hides_unreliable_observations() 
             ));
         let mut future = running.clone();
         future.checked_at = time::UtcDateTime::from_unix_timestamp(95).unwrap();
-        for update in [update(0), cancelled, stale, future] {
+        let mut rejected = vec![update(0), cancelled, stale, future];
+        for (building, timestamp, estimate) in [
+            (None, Some(100_000), Some(30_000)),
+            (Some(true), None, Some(30_000)),
+            (Some(true), Some(100_000), None),
+            (Some(true), Some(100_000), Some(0)),
+            (Some(true), Some(u64::MAX), Some(30_000)),
+        ] {
+            let mut incomplete = running.clone();
+            let build = incomplete
+                .report
+                .jobs
+                .values_mut()
+                .next()
+                .unwrap()
+                .snapshot
+                .as_mut()
+                .unwrap()
+                .last_build
+                .as_mut()
+                .unwrap();
+            (build.building, build.timestamp, build.estimated_duration) =
+                (building, timestamp, estimate);
+            rejected.push(incomplete);
+        }
+        for update in rejected {
             monitor.borrow_mut().updates = vec![update];
             h.state_mut().tick(&ctx, 11_000);
             h.run();
-            for label in [remaining, boundary, overrun] {
-                assert!(h.query_by_label(label).is_none());
+            for label in ["Estimated remaining", boundary, "Over estimate"] {
+                assert!(h.query_by_label_contains(label).is_none());
             }
         }
         monitor.borrow_mut().updates = vec![running.clone()];
@@ -3491,6 +3516,7 @@ fn abort_confirmation_captures_number_and_revalidates_changed_or_stale_reports()
     }
     h.run();
     assert!(h.query_by_label("Abort build #42?").is_some());
+    assert!(h.get_by_label("Run build").accesskit_node().is_disabled());
     assert!(started.try_recv().is_err());
     monitor.borrow_mut().updates = vec![running_update(43)];
     h.state_mut().tick(&egui::Context::default(), 125);
@@ -3962,6 +3988,7 @@ fn queue_cancellation_confirmation_captures_number_and_revalidates_changed_or_st
     }
     h.run();
     assert!(h.query_by_label("Cancel queue item #42?").is_some());
+    assert!(h.get_by_label("Run build").accesskit_node().is_disabled());
     assert!(started.try_recv().is_err());
     monitor.borrow_mut().updates = vec![queued_update(43)];
     h.state_mut().tick(&egui::Context::default(), 125);

@@ -94,11 +94,10 @@ fn unavailable() -> String {
     "Not available".into()
 }
 
-pub(super) fn running_estimate(view: &JobView, checked_at: time::UtcDateTime) -> Option<String> {
-    if view.error.is_some() {
-        return None;
-    }
-    let build = view.snapshot.as_ref()?.last_build.as_ref()?;
+pub(super) fn running_estimate(
+    build: &BuildSummary,
+    checked_at: time::UtcDateTime,
+) -> Option<String> {
     if build.building != Some(true) {
         return None;
     }

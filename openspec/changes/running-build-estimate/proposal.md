@@ -17,6 +17,7 @@ None.
 ### Modified Capabilities
 
 - `job-build-details` gains an at-a-glance estimate for running builds.
+- `jenkins-build-trigger` guards Run build during an open abort or queue confirmation.
 
 ## Impact
 
