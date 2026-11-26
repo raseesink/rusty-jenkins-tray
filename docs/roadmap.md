@@ -30,7 +30,7 @@ Every cycle includes explore/propose/commit, apply via TDD/commit, review/fix, s
 
 ## Current verification limits
 
-Local macOS and Windows full suites, native tray/window and disposable credential smokes, and strict 100% production line/function/region coverage now pass. Windows extracted static-CRT development ZIP and macOS library-prepared signed development bundle runtime checks pass. Remote CI, public signed delivery, real login-session execution and positive notification presentation/activation remain unverified. Real Jenkins core actions, plugin hierarchy discovery and scoped permission loss/recovery now pass in hosted macOS and Windows jobs against disposable controllers. The overall reimplementation remains incomplete.
+The current macOS full suite, native desktop and disposable vault tests, and strict 100% production line, function and region coverage pass. Earlier local Windows builds passed those checks and extracted static-CRT ZIP smoke. The latest completed hosted Windows quality run passed native tests but missed two coverage regions and skipped packaging. The follow-up runs are tracked below. Hosted real Jenkins core actions, plugin hierarchy discovery and scoped permission loss/recovery passed on both platforms at `6147c54`. Actual login sessions, positive notification presentation and activation, and public signed delivery remain open.
 
 ## Next cycle assessment
 
@@ -170,3 +170,11 @@ keep the previous time. Minimum-window widget tests and actual light/dark
 macOS captures pass. The full macOS suite and native smokes reach 100% line,
 function and region coverage, and Windows source and Clippy checks pass.
 See `docs/reviews/monitor-last-check.md`.
+
+**Next platform assessment.** First inspect Windows job `139987372792` in run
+45842448247 for the callback changes, strict coverage and the extracted package.
+If the gates pass, close the technical verification change and reconcile the
+renderer delta against the native smoke, probe and package evidence. Inspect the
+last-check run 45843514734 and Authenticode probe run 45843984836 at their own
+revisions. Positive native notification clicks and signed publisher fixtures
+remain independent acceptance gates.

@@ -125,3 +125,7 @@ rejection through the unchanged shipping command. The
 updated test compiles under the Windows cross-check and strict Clippy. Its
 diagnostic script parses in local PowerShell. Task 2.2 stays open until the
 test runs on Windows. The positive publisher fixture gate remains separate.
+
+The [hosted probe run 45843984836](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45843984836)
+is running at `dcd7c1bdf66f7a4b8004a51603ccb61cc87a4f22`, Windows job
+`139992722090`. The native verdict requires that job's test output.
