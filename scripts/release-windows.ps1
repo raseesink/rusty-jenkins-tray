@@ -25,6 +25,7 @@ Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { Fail 'run this on Windows' }
 
 # --- Preconditions -----------------------------------------------------------
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail 'cargo is required on PATH' }
 if (git status --porcelain) { Fail 'working tree is not clean; commit or stash first' }
 
 $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json

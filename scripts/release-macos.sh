@@ -19,6 +19,7 @@ cd -- "$project_root"
 [[ $(uname -s) == Darwin ]] || fail 'run this on macOS'
 
 # --- Preconditions -----------------------------------------------------------
+command -v cargo > /dev/null || fail 'cargo is required on PATH'
 [[ -z $(git status --porcelain) ]] || fail 'working tree is not clean; commit or stash first'
 
 version=$(cargo metadata --no-deps --format-version 1 --locked |
