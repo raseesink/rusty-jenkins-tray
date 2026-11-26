@@ -36,3 +36,8 @@ profiles with the pinned Jenkins 2.580.2 runtime. This retests core reads and
 build/abort/queue actions, scoped permission loss and recovery, and plugin
 hierarchy discovery on the current checkout. Owned processes, temporary homes
 and listeners were cleaned up, including the deliberate assertion-unwind case.
+
+Hosted macOS job `139999232208` passed on archived revision `d109be9`.
+The downloaded native smoke artifact confirms 9,520/9,520 lines,
+1,001/1,001 functions and 14,441/14,441 regions across 68 production files.
+The Windows job `139999232707` is still running.
