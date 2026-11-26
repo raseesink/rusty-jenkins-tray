@@ -5,4 +5,4 @@
 
 ## 2. Finalization
 
-- [ ] 2.1 Reconcile the Windows activation design, validate the existing retirement requirement, archive this correction and commit.
+- [x] 2.1 Reconcile the Windows activation design, validate the existing retirement requirement, archive this correction and commit.
