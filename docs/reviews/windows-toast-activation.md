@@ -116,3 +116,7 @@ Clippy passed. The native click probe has yet to run in an interactive
 Windows session. It measures native activation and the Open signal, while the
 existing desktop tests verify consumption and the window reveal request.
 See the invocation in `docs/notifications.md`.
+
+The automated controls were submitted in [run 45847422926](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45847422926)
+at `f3bad16835cca5ca5117acfaa482f58df6479e71`. This run keeps the
+interactive test ignored. Task 2.3 still requires the three actual clicks.
