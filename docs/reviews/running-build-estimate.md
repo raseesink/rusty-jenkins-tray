@@ -30,3 +30,9 @@ the completed job.
 
 [Hosted run 45845865766](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45845865766)
 is running against archived revision `d109be9fd3c4b94881dc3d2226efc5340f6c6133`.
+
+Local macOS disposable Jenkins acceptance at `a598a685` passed all three
+profiles with the pinned Jenkins 2.580.2 runtime. This retests core reads and
+build/abort/queue actions, scoped permission loss and recovery, and plugin
+hierarchy discovery on the current checkout. Owned processes, temporary homes
+and listeners were cleaned up, including the deliberate assertion-unwind case.
