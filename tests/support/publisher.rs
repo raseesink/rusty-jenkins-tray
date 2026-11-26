@@ -292,6 +292,67 @@ fn native_operations_use_fixed_tools_arguments_and_stop_on_failure() {
     assert_eq!(calls, 1);
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_powershell_5_1_reads_the_actual_unsigned_executable_by_literal_path() {
+    use base64::Engine;
+
+    let root = tempfile::tempdir().unwrap();
+    let package = root.path().join("owned '$();&[fixture] résumé");
+    std::fs::create_dir(&package).unwrap();
+    std::fs::copy(
+        std::env::current_exe().unwrap(),
+        package.join(crate::windows_package::EXECUTABLE),
+    )
+    .unwrap();
+    let policy = PublisherPolicy::windows(&"ab".repeat(32)).unwrap();
+    let mut gate = Gate {
+        published: 1000,
+        expires: 2000,
+        deadline: Instant::now() + Duration::from_secs(30),
+        now: &mut || 1500,
+        cancelled: &AtomicBool::new(false),
+    };
+    let probe = r#"
+        $ErrorActionPreference = 'Stop'
+        $source = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($env:RJT_PUBLISHER_SCRIPT))
+        $tokens = $null
+        $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+        if ($errors.Count -ne 0) { exit 4 }
+        $signature = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:RJT_PUBLISHER_FILE
+        [Console]::Out.Write(('{0}.{1} {2} {3}' -f $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor, $PSVersionTable.PSEdition, $signature.Status))
+    "#;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(
+        probe
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        verify_native(
+            &policy,
+            &package,
+            &mut gate,
+            std::env::var_os("SystemRoot"),
+            &mut |shipping, gate| {
+                let mut inspection = shipping.clone();
+                let shipping_script =
+                    std::mem::replace(inspection.args.last_mut().unwrap(), encoded.clone().into());
+                inspection
+                    .env
+                    .push(("RJT_PUBLISHER_SCRIPT".into(), shipping_script));
+                assert_eq!(
+                    run_command(&inspection, gate).unwrap(),
+                    b"5.1 Desktop NotSigned"
+                );
+                run_command(shipping, gate)
+            },
+        ),
+        Err(PublisherError::Untrusted)
+    );
+}
+
 #[test]
 fn windows_protocol_requires_exact_versioned_digest_and_literal_path() {
     let flag = AtomicBool::new(false);

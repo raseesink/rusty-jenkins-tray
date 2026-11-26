@@ -106,3 +106,22 @@ only the earlier isolated scratch module. Source revision:
 `docs/reviews/windows-cross-compiler-check.md`. This is type checking on macOS,
 not Windows PowerShell execution, unsigned/signed native verification or native
 coverage. All pending publisher tasks and fixture requirements remain open.
+
+## Native Windows Authenticode compatibility probe
+
+Hosted Windows job `130384385147` at `6147c54` passed the existing
+`generated_structural_fixture_never_counts_as_publisher_approval` test in
+both ordinary and instrumented runs. The child runner maps any nonzero exit
+to Untrusted, so that test alone cannot distinguish the expected unsigned
+verdict from a script or command error.
+
+The new Windows-only test copies the real unsigned Rust test executable into
+a disposable directory with spaces, Unicode and shell punctuation in its name.
+It runs a diagnostic script with the same executable path, no-profile flags,
+module search path and literal file environment variable as the shipping
+command. It parses the exact shipping script in the actual Windows PowerShell
+5.1 Desktop parser and requires a `NotSigned` verdict before checking
+rejection through the unchanged shipping command. The
+updated test compiles under the Windows cross-check and strict Clippy. Its
+diagnostic script parses in local PowerShell. Task 2.2 stays open until the
+test runs on Windows. The positive publisher fixture gate remains separate.
