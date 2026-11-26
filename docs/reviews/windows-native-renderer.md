@@ -69,3 +69,20 @@ earlier missing-compiler limit for source checking only. It does not execute
 the Windows policy tests or establish native rendering, coverage or packaging.
 Tasks 2.2 and 2.3 remain open. See
 `docs/reviews/windows-cross-compiler-check.md` and `docs/windows-cross-check.md`.
+
+## Renderer and packaged startup verified
+
+The isolated Windows Wgpu window and tray probe passed at `6147c54` in
+run 42978901985. The follow-up `ca2dc3d` does not change renderer selection,
+package assembly or smoke logic. The isolated macOS Glow probe also passed
+locally. The automated renderer initialization failure test verifies
+redacted reporting and release of the resolved settings-ownership guard.
+
+[Hosted run 45842448247](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45842448247)
+passed Windows foreground and background native smoke, strict 100% coverage
+and the static-CRT release ZIP smoke from an extracted path. Both native
+package captures are retained with its exact checksums and report counts.
+The Windows renderer requirement and its scenarios are now in the main
+desktop tray spec.
+
+- [Hosted package and coverage evidence](windows-callback-lifetime-verification.md#hosted-acceptance-complete)

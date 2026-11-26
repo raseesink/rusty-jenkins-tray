@@ -42,3 +42,10 @@ instrumented native smokes, coverage and development packaging. The downloaded
 artifact independently confirms 9,487/9,487 lines, 998/998 functions and
 14,378/14,378 regions across 68 production files and contains both viewport
 captures. At this checkpoint the Windows job is still running ordinary tests.
+
+Hosted Windows job `139991098106` also passed at `d95561e`. The downloaded
+report confirms 9,660/9,660 lines, 1,026/1,026 functions and 14,634/14,634
+regions across 69 files. The extracted static-CRT development ZIP passed
+native smoke, and its light capture shows Last check alongside search.
+The ZIP SHA-256 is
+`1b447cb2deaa86f3ae2ae432e828facf15873e10020e35103025f151e3416de4`.

@@ -4,7 +4,7 @@ Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray),
 
 A Rust desktop and native tray shell with [background polling](docs/polling.md), [Jenkins reads](docs/jenkins-client.md), [configuration](docs/configuration.md), [native credentials](docs/credentials.md) and [notification policy and opt-in native alerts](docs/notifications.md). See [desktop runtime instructions](docs/desktop.md) and [the roadmap](docs/roadmap.md) for remaining presentation, platform verification, actions and delivery work.
 
-A signed [macOS development app bundle and unsigned Windows x64 portable ZIP](docs/packaging.md) can be packaged with the Rust commands. Windows CI is configured to build, extract, verify and smoke-test its release artifact before upload; local macOS packaging tests do not establish a successful Windows run.
+A signed [macOS development app bundle and unsigned Windows x64 portable ZIP](docs/packaging.md) can be packaged with the Rust commands. Hosted Windows CI built the static-CRT release, verified its ZIP and smoke-tested the extracted executable. Hosted macOS CI also passed development bundling. See the [platform verification record](docs/reviews/windows-native-renderer.md).
 
 Settings includes explicit [launch-at-login controls](docs/startup.md) for the macOS app bundle and Windows executable. Registration is never enabled automatically.
 
