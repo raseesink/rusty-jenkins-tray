@@ -27,6 +27,13 @@ Settings also offers immediate-save build-activity filters. Accepted events appe
 
 The window groups jobs by controller, searches hierarchical names without case sensitivity, offers light/dark themes, and shows raw status, build number and stale errors. Build/project acknowledgement changes effective tray health without overwriting raw rows. Refresh supersedes the accepted worker revision; obsolete results cannot replace current state. Cancel remains cooperative and does not interrupt a blocking read.
 
+Enable **Compact view** beside search to scan more jobs at once. Select a
+job's title with the mouse or keyboard to show its actions and build details.
+Selecting another title closes the previous job. Build requests and their
+feedback continue when the controls are closed. The view choice lasts for the
+current session. [Light preview](screenshots/compact-monitor-light.png) ·
+[Dark preview](screenshots/compact-monitor-dark.png).
+
 **Last check** beside search shows when the worker completed the latest accepted
 batch with monitored jobs. The time is in UTC. Read errors still count as
 attempts and remain visible on the affected jobs. Cancelled, obsolete and empty
@@ -76,7 +83,7 @@ eframe/egui 0.37 provides Rust widgets, AccessKit and an explicit hidden-window 
 
 ## Browser actions
 
-Each monitored job offers **Open project** and **Open console**. Console navigation uses the displayed last build number, including when the snapshot is stale, and is disabled until a build is known. Double-click the job title to open the console for failed, unstable or running jobs; other jobs open their project page. Acknowledgement does not change this shortcut.
+Each monitored job offers **Open project** and **Open console**. Console navigation uses the displayed last build number, including when the snapshot is stale, and is disabled until a build is known. In the detailed view, double-click the job title to open the console for failed, unstable or running jobs. Other jobs open their project page. Acknowledgement preserves the same shortcut.
 
 Buttons support keyboard activation. Navigation preserves controller context and encoded job directories and ignores URLs supplied in build payloads. Invalid destinations disable the actions. Browser requests use the system default browser through eframe on macOS and Windows; a request does not verify that the external browser opened or loaded Jenkins. Browser authentication uses its own session.
 

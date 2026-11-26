@@ -122,3 +122,65 @@ fn collapsed_compact_row_keeps_pending_and_completed_command_feedback() {
     assert!(h.query_by_label("Build queued.").is_some());
     assert_eq!(monitor.borrow().refreshes, 1);
 }
+
+#[test]
+fn an_open_compact_job_that_leaves_the_report_returns_collapsed() {
+    let (mut desktop, monitor, _) = setup(config());
+    let initial = update(0);
+    monitor.borrow_mut().updates.push(initial.clone());
+    desktop.tick(&egui::Context::default(), 0);
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    h.get_by_label("Platform / API").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Open console").is_some());
+
+    let mut empty = initial.clone();
+    empty.report.jobs.clear();
+    monitor.borrow_mut().updates = vec![empty, initial];
+    h.state_mut().tick(&egui::Context::default(), 0);
+    h.run();
+    assert!(h.query_by_label("Platform / API").is_some());
+    assert!(h.query_by_label("Open console").is_none());
+}
+
+#[test]
+fn compact_selection_clears_when_a_project_is_removed_in_settings() {
+    let config_dir = tempfile::tempdir().unwrap();
+    let path = config_dir.path().join("settings.json");
+    let (desktop, monitor, _) = removal_desktop(&path);
+    let selected = desktop.configuration.clone();
+    let key = update(0).report.jobs.pop_first().unwrap().0;
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    h.get_by_label("Platform / API").click_accesskit();
+    h.run();
+    h.get_by_label("Stop monitoring").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Platform / API").is_none());
+    assert_eq!(monitor.borrow().refreshes, 1);
+    assert!(
+        !h.state().configuration.servers()[&key.controller]
+            .selected
+            .contains_key(&key.relative_url)
+    );
+
+    rusty_jenkins_tray::config::ConfigStore::open(&path)
+        .unwrap()
+        .update(|configuration| {
+            *configuration = selected;
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    let ctx = h.ctx.clone();
+    h.state_mut().settings_changed(&ctx);
+    monitor.borrow_mut().updates.push(update(2));
+    h.state_mut().tick(&ctx, 125);
+    h.run();
+    assert!(h.query_by_label("Platform / API").is_some());
+    assert!(h.query_by_label("Open console").is_none());
+}

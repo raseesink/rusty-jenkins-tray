@@ -500,6 +500,10 @@ impl Desktop {
                                 }
                                 self.activity.push_back(event);
                             }
+                            self.compact_job = self
+                                .compact_job
+                                .take()
+                                .filter(|key| update.report.jobs.contains_key(key));
                             self.report = Some(update.report);
                         }
                     }
@@ -663,6 +667,10 @@ impl Desktop {
                     .get(&key.controller)
                     .is_some_and(|server| server.selected.contains_key(&key.relative_url))
             });
+            self.compact_job = self
+                .compact_job
+                .take()
+                .filter(|key| report.jobs.contains_key(key));
             report.tray = crate::aggregate(report.jobs.values().map(|view| view.status()));
             self.policy
                 .observe(report, self.configuration.notifications());
@@ -926,10 +934,11 @@ impl Desktop {
                                             if self.compact {
                                                 expanded = compact_job.as_ref() == Some(key);
                                                 ui.horizontal_wrapped(|ui| {
-                                                    if ui.toggle_value(&mut expanded, typography::heading(ui, title, 16.0))
+                                                    if ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
                                                         .on_hover_text("Show or hide job actions and details")
-                                                        .changed()
+                                                        .clicked()
                                                     {
+                                                        expanded = !expanded;
                                                         compact_job = expanded.then(|| key.clone());
                                                     }
                                                     observations(ui);
@@ -953,31 +962,31 @@ impl Desktop {
                                             }
                                             if expanded {
                                                 ui.horizontal_wrapped(|ui| {
-                                                let project = destinations.as_ref().map(|d| &d.project);
-                                                if ui.add_enabled(project.is_some(), egui::Button::new("Open project")).clicked()
-                                                    && let Some(url) = project
-                                                {
-                                                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                                }
-                                                let console = destinations.as_ref().and_then(|d| d.console.as_ref());
-                                                if ui.add_enabled(console.is_some(), egui::Button::new("Open console")).clicked()
-                                                    && let Some(url) = console
-                                                {
-                                                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                                }
+                                                    let project = destinations.as_ref().map(|d| &d.project);
+                                                    if ui.add_enabled(project.is_some(), egui::Button::new("Open project")).clicked()
+                                                        && let Some(url) = project
+                                                    {
+                                                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                                    }
+                                                    let console = destinations.as_ref().and_then(|d| d.console.as_ref());
+                                                    if ui.add_enabled(console.is_some(), egui::Button::new("Open console")).clicked()
+                                                        && let Some(url) = console
+                                                    {
+                                                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                                    }
                                                 });
                                             }
                                             if let Some(builds) = &self.builds {
                                                 if expanded {
                                                     ui.horizontal_wrapped(|ui| {
-                                                if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
-                                                if ui.add_enabled(builds.can_submit() && !self.quitting && !destructive_confirmation_open, egui::Button::new("Run build")).clicked() {
-                                                    build_requests.push(key.clone());
-                                                }
-                                                if ui.add_enabled(builds.can_submit() && !self.quitting && self.abort_target(key).is_some(), egui::Button::new("Abort build"))
-                                                    .on_hover_text("Requires a current observed running build. You will confirm its exact build number.").clicked() { abort_requests.push(key.clone()); }
-                                                if ui.add_enabled(builds.can_submit() && !self.quitting && self.queue_target(key).is_some(), egui::Button::new("Cancel queued build"))
-                                                    .on_hover_text("Requires a current observed queue item. You will confirm its exact queue ID.").clicked() { queue_requests.push(key.clone()); }
+                                                        if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
+                                                        if ui.add_enabled(builds.can_submit() && !self.quitting && !destructive_confirmation_open, egui::Button::new("Run build")).clicked() {
+                                                            build_requests.push(key.clone());
+                                                        }
+                                                        if ui.add_enabled(builds.can_submit() && !self.quitting && self.abort_target(key).is_some(), egui::Button::new("Abort build"))
+                                                            .on_hover_text("Requires a current observed running build. You will confirm its exact build number.").clicked() { abort_requests.push(key.clone()); }
+                                                        if ui.add_enabled(builds.can_submit() && !self.quitting && self.queue_target(key).is_some(), egui::Button::new("Cancel queued build"))
+                                                            .on_hover_text("Requires a current observed queue item. You will confirm its exact queue ID.").clicked() { queue_requests.push(key.clone()); }
                                                     });
                                                 }
                                                 if builds.pending_key() == Some(key) {

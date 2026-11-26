@@ -185,3 +185,18 @@ job actions. Review fixed Run build activation during an open abort or queue
 confirmation. Minimum-window widget tests, native light and dark macOS
 captures, the full 100% macOS coverage gate and Windows cross-checks passed.
 See `docs/reviews/running-build-estimate.md`.
+
+**Manual release asset checks and compact monitor completed (2026-11-26).**
+Both release scripts require exactly two complete, matching versioned platform
+ZIPs before publishing. The actual macOS ZIP passed extraction, signature and
+native launch checks in a local rehearsal. The compact monitor restores the
+original's fast group scanning while retaining job actions on demand. See the
+[release review](reviews/exact-manual-release-assets.md) and
+[compact monitor review](reviews/compact-monitor-view.md).
+
+The first GitHub release still needs GitHub CLI authentication and the local
+Windows MSVC build and interactive package smoke. The current Windows toast
+activation probe also needs an interactive Windows user session. Positive
+publisher verification requires signed fixtures with independent pins. The
+current repository supports manual downloads and leaves the in-app release
+feed unconfigured.
