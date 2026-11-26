@@ -7,9 +7,6 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$macosPrefix = 'RustyJenkinsTray-macos-'
-$windowsPrefix = 'RustyJenkinsTray-windows-x64-'
-
 function Fail([string]$Message) {
     [Console]::Error.WriteLine("release-windows: $Message")
     exit 1
@@ -49,7 +46,11 @@ if (-not $remote) { $remote = git ls-remote --tags origin "refs/tags/$tag" }
 if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
 if (($remote -split "`t")[0] -cne $headCommit) { Fail "tag $tag on origin points at a different commit" }
 
-$asset = "$windowsPrefix$version.zip"
+$asset = "RustyJenkinsTray-windows-x64-$version.zip"
+$macosAssets = @(
+    "RustyJenkinsTray-macos-arm64-$version.zip"
+    "RustyJenkinsTray-macos-x86_64-$version.zip"
+)
 
 # Returns the release object, or $null when no release exists for the tag.
 function Get-ReleaseState {
@@ -59,13 +60,30 @@ function Get-ReleaseState {
     Fail "could not query release ${tag}: $output"
 }
 
-$state = Get-ReleaseState
-if ($state) {
-    if (-not $state.isDraft) { Fail 'release is already published; refusing to change it' }
-    if (@($state.assets | Where-Object { $_.name -ceq $asset }).Count -gt 0) {
-        Fail "$asset is already attached; refusing to replace it"
+function Check-Release([switch]$AfterUpload) {
+    $state = Get-ReleaseState
+    if ($null -eq $state) {
+        if ($AfterUpload) { Fail 'could not find the draft after upload' }
+        return 'missing'
     }
+    if (-not $state.isDraft) { Fail 'release is already published; refusing to change it' }
+    $names = @($state.assets | ForEach-Object { $_.name })
+    if (-not $AfterUpload) {
+        if ($names -ccontains $asset) { Fail "$asset is already attached; refusing to replace it" }
+        if ($names.Count -eq 0 -or ($names.Count -eq 1 -and $macosAssets -ccontains $names[0])) {
+            return
+        }
+    } else {
+        if ($names.Count -eq 1 -and $names[0] -ceq $asset) { return }
+        if ($names.Count -eq 2 -and $names -ccontains $asset) {
+            $other = $names -cne $asset
+            if ($other.Count -eq 1 -and $macosAssets -ccontains $other[0]) { return 'ready' }
+        }
+    }
+    Fail 'unexpected draft assets; inspect the release before retrying'
 }
+
+Check-Release | Out-Null
 
 $outDir = "target/release-out/$version"
 $zipPath = "$outDir/$asset"
@@ -90,17 +108,14 @@ Invoke-Checked 'packaging' { cargo run --release --bin package-windows --locked 
 Write-Host "Built and verified $zipPath (smoke captures in $captures)"
 
 # --- Publish -----------------------------------------------------------------
-if (-not (Get-ReleaseState)) {
+if ((Check-Release) -ceq 'missing') {
     Invoke-Checked 'creating the draft release' {
         gh release create $tag --draft --verify-tag --title $tag --notes ''
     }
 }
 Invoke-Checked 'uploading the asset' { gh release upload $tag $zipPath }
 
-$names = @((Get-ReleaseState).assets | ForEach-Object { $_.name })
-$hasMac = @($names | Where-Object { $_.StartsWith($macosPrefix, [StringComparison]::Ordinal) }).Count -gt 0
-$hasWin = @($names | Where-Object { $_.StartsWith($windowsPrefix, [StringComparison]::Ordinal) }).Count -gt 0
-if ($hasMac -and $hasWin) {
+if ((Check-Release -AfterUpload) -ceq 'ready') {
     Invoke-Checked 'publishing the release' { gh release edit $tag --draft=false }
     Write-Host "Published release $tag with both platform zips."
 } else {

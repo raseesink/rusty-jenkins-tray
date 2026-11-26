@@ -5,9 +5,6 @@
 # docs/releasing.md.
 set -euo pipefail
 
-macos_prefix='RustyJenkinsTray-macos-'
-windows_prefix='RustyJenkinsTray-windows-x64-'
-
 fail() {
     echo "release-macos: $*" >&2
     exit 1
@@ -41,7 +38,12 @@ remote_commit=$(git ls-remote --tags origin "refs/tags/$tag^{}" | cut -f1)
 [[ $remote_commit == "$head_commit" ]] || fail "tag $tag on origin points at a different commit"
 
 arch=$(uname -m)
-asset="${macos_prefix}${arch}-${version}.zip"
+case "$arch" in
+    arm64|x86_64) ;;
+    *) fail "unsupported macOS architecture: $arch" ;;
+esac
+asset="RustyJenkinsTray-macos-$arch-$version.zip"
+counterpart="RustyJenkinsTray-windows-x64-$version.zip"
 
 # Returns release JSON on stdout, or nothing when no release exists for the tag.
 release_state() {
@@ -55,17 +57,38 @@ release_state() {
     fi
 }
 
-state=$(release_state)
-if [[ -n $state ]]; then
-    python3 - "$state" "$asset" << 'PY' || exit 1
+check_release() {
+    local phase=$1 state
+    state=$(release_state) || return 1
+    if [[ -z $state ]]; then
+        [[ $phase == before ]] || fail 'could not find the draft after upload'
+        printf 'missing'
+        return
+    fi
+    python3 - "$phase" "$state" "$asset" "$counterpart" << 'PY'
 import json, sys
-state, asset = json.loads(sys.argv[1]), sys.argv[2]
+
+phase, raw, own, other = sys.argv[1:]
+state = json.loads(raw)
 if not state["isDraft"]:
     sys.exit("release-macos: release is already published; refusing to change it")
-if any(a["name"] == asset for a in state["assets"]):
-    sys.exit(f"release-macos: {asset} is already attached; refusing to replace it")
+names = [asset["name"] for asset in state["assets"]]
+if phase == "before":
+    if own in names:
+        sys.exit(f"release-macos: {own} is already attached; refusing to replace it")
+    if names in ([], [other]):
+        sys.exit(0)
+else:
+    if names == [own]:
+        sys.exit(0)
+    if sorted(names) == sorted([own, other]):
+        print("ready")
+        sys.exit(0)
+sys.exit("release-macos: unexpected draft assets; inspect the release before retrying")
 PY
-fi
+}
+
+check_release before > /dev/null
 
 out_dir="target/release-out/$version"
 zip_path="$out_dir/$asset"
@@ -82,17 +105,14 @@ cargo run --release --bin bundle-app --locked -- target/release/rusty-jenkins-tr
 echo "Built $zip_path"
 
 # --- Publish -----------------------------------------------------------------
-if [[ -z $(release_state) ]]; then
+status=$(check_release before)
+if [[ $status == missing ]]; then
     gh release create "$tag" --draft --verify-tag --title "$tag" --notes ''
 fi
 gh release upload "$tag" "$zip_path"
 
-state=$(release_state)
-if python3 - "$state" "$macos_prefix" "$windows_prefix" << 'PY'; then
-import json, sys
-names = [a["name"] for a in json.loads(sys.argv[1])["assets"]]
-sys.exit(0 if all(any(n.startswith(p) for n in names) for p in sys.argv[2:]) else 1)
-PY
+status=$(check_release after)
+if [[ $status == ready ]]; then
     gh release edit "$tag" --draft=false
     echo "Published release $tag with both platform zips."
 else
