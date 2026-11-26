@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Manual macOS release: build, bundle and zip the app from the tagged version
+# commit, then attach it to the draft GitHub Release for that tag. Publishes the
+# release once both platform zips are attached. Runs no tests. See
+# docs/releasing.md.
+set -euo pipefail
+
+macos_prefix='RustyJenkinsTray-macos-'
+windows_prefix='RustyJenkinsTray-windows-x64-'
+
+fail() {
+    echo "release-macos: $*" >&2
+    exit 1
+}
+
+project_root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cd -- "$project_root"
+
+[[ $(uname -s) == Darwin ]] || fail 'run this on macOS'
+
+# --- Preconditions -----------------------------------------------------------
+[[ -z $(git status --porcelain) ]] || fail 'working tree is not clean; commit or stash first'
+
+version=$(cargo metadata --no-deps --format-version 1 --locked |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+[[ -n $version ]] || fail 'could not read the Cargo package version'
+tag="v$version"
+
+head_tag=$(git describe --exact-match --tags HEAD 2> /dev/null || true)
+[[ $head_tag == "$tag" ]] ||
+    fail "HEAD must be exactly tag $tag (Cargo version $version); found '${head_tag:-no tag}'"
+
+command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
+gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
+
+head_commit=$(git rev-parse HEAD)
+remote_commit=$(git ls-remote --tags origin "refs/tags/$tag^{}" | cut -f1)
+[[ -n $remote_commit ]] || remote_commit=$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)
+[[ -n $remote_commit ]] || fail "tag $tag is not on origin; run: git push origin $tag"
+[[ $remote_commit == "$head_commit" ]] || fail "tag $tag on origin points at a different commit"
+
+arch=$(uname -m)
+asset="${macos_prefix}${arch}-${version}.zip"
+
+# Returns release JSON on stdout, or nothing when no release exists for the tag.
+release_state() {
+    local output
+    if output=$(gh release view "$tag" --json isDraft,assets 2>&1); then
+        printf '%s' "$output"
+    elif [[ $output == *'release not found'* ]]; then
+        return 0
+    else
+        fail "could not query release $tag: $output"
+    fi
+}
+
+state=$(release_state)
+if [[ -n $state ]]; then
+    python3 - "$state" "$asset" << 'PY' || exit 1
+import json, sys
+state, asset = json.loads(sys.argv[1]), sys.argv[2]
+if not state["isDraft"]:
+    sys.exit("release-macos: release is already published; refusing to change it")
+if any(a["name"] == asset for a in state["assets"]):
+    sys.exit(f"release-macos: {asset} is already attached; refusing to replace it")
+PY
+fi
+
+out_dir="target/release-out/$version"
+zip_path="$out_dir/$asset"
+app_path="$out_dir/Rusty Jenkins Tray.app"
+[[ ! -e $zip_path && ! -e $app_path ]] ||
+    fail "$out_dir already holds macOS output; remove it to rebuild"
+mkdir -p "$out_dir"
+
+# --- Build (no fmt, clippy, tests or coverage) -------------------------------
+cargo build --release --bin rusty-jenkins-tray --locked
+cargo run --release --bin bundle-app --locked -- target/release/rusty-jenkins-tray "$app_path"
+/usr/bin/codesign --verify --strict "$app_path"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app_path" "$zip_path"
+echo "Built $zip_path"
+
+# --- Publish -----------------------------------------------------------------
+if [[ -z $(release_state) ]]; then
+    gh release create "$tag" --draft --verify-tag --title "$tag" --notes ''
+fi
+gh release upload "$tag" "$zip_path"
+
+state=$(release_state)
+if python3 - "$state" "$macos_prefix" "$windows_prefix" << 'PY'; then
+import json, sys
+names = [a["name"] for a in json.loads(sys.argv[1])["assets"]]
+sys.exit(0 if all(any(n.startswith(p) for n in names) for p in sys.argv[2:]) else 1)
+PY
+    gh release edit "$tag" --draft=false
+    echo "Published release $tag with both platform zips."
+else
+    echo "Attached $asset to draft $tag. Run scripts/release-windows.ps1 on Windows to finish."
+fi

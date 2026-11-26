@@ -1,5 +1,7 @@
 # Validation record
 
+> **Hosted CI retired (2026-11-26).** The push/pull-request `Rust quality` workflow was removed to avoid GitHub Actions minutes. Hosted results below are historical evidence at their recorded revisions. The Windows extract/digest/smoke gate now runs in the local release procedure; see `docs/releasing.md`.
+
 ## About and session diagnostics
 
 - TDD red: journal and desktop tests failed for missing APIs; Settings return exposed a retained removal confirmation. The closed-event journal, aggregate report and About navigation now pass their focused tests.

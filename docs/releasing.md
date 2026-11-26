@@ -1,0 +1,93 @@
+# Releasing
+
+Releases are made by hand from two local machines (a Mac and a Windows
+machine) and published as one GitHub Release for manual download. No GitHub
+Actions run on push, pull request or release, so normal development uses no
+Actions minutes. The only remaining workflow, `Disposable Jenkins acceptance`,
+runs only when dispatched by hand and is not part of releasing.
+
+These releases carry no signed update manifest and are not offered by the
+in-app updater. Builds are ad-hoc signed (macOS) or unsigned (Windows)
+development packages.
+
+## Prerequisites (both machines)
+
+- A clean checkout of this repository with the Rust toolchain.
+- The GitHub CLI, authenticated with write access to releases: `gh auth login`.
+- Windows: the MSVC build tools and the `x86_64-pc-windows-msvc` target, and
+  an interactive desktop session (the package smoke opens a window and tray
+  icon; a headless SSH shell will not work).
+
+## Optional local quality gate
+
+The release scripts run no formatting, Clippy, tests or coverage. When you
+want that assurance, run it yourself before tagging:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-features --locked
+bash scripts/coverage.sh
+```
+
+## Steps
+
+1. Set `version` in `Cargo.toml`, commit, then tag and push the tag:
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+2. On each machine, check out the tag and run its script. Either machine may
+   go first:
+
+   ```bash
+   git fetch --tags && git checkout v0.1.0
+   bash scripts/release-macos.sh
+   ```
+
+   ```powershell
+   git fetch --tags; git checkout v0.1.0
+   pwsh -NoProfile -File scripts/release-windows.ps1
+   ```
+
+   The first script creates a **draft** release and attaches its zip. The
+   second attaches its zip and, once both are present, publishes the release.
+
+3. Confirm: `gh release view v0.1.0 --json isDraft,assets` shows a published
+   release with `RustyJenkinsTray-macos-<arch>-<version>.zip` and
+   `RustyJenkinsTray-windows-x64-<version>.zip`.
+
+Outputs are written under `target/release-out/<version>/`; Windows smoke
+captures are kept in `target/release-out/<version>/windows-smoke` for
+diagnosis.
+
+## What the scripts refuse
+
+Each script exits with a readable reason, before building and without changing
+any release, when:
+
+- the working tree is not clean;
+- `HEAD` is not exactly tag `v<Cargo version>`, or that tag is missing on
+  `origin` or points at a different commit there;
+- the release for the tag is already published;
+- its own platform zip is already attached to the draft;
+- local output for that version already exists in `target/release-out/`.
+
+The Windows script also fails before uploading if the extracted package fails
+its byte/digest checks or the native smoke (see `docs/packaging.md`).
+
+## Recovering from a partial release
+
+An interrupted run leaves at most a draft release, which is not public. Run
+the other platform's script to complete it. To redo one platform, remove its
+asset and local output, then rerun:
+
+```bash
+gh release delete-asset v0.1.0 RustyJenkinsTray-macos-arm64-0.1.0.zip
+rm -rf target/release-out/0.1.0
+```
+
+To roll back the whole change of process, restore `.github/workflows/ci.yml`
+from git history.
