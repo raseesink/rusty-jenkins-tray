@@ -162,3 +162,11 @@ desktop smokes and the isolated Wgpu probe passed. Strict coverage was 100%
 for lines and functions and 99.99% for regions, so packaging was skipped.
 The follow-up addresses both missed regions with unchanged coverage thresholds.
 See `docs/reviews/windows-callback-lifetime-verification.md` for exact evidence.
+
+**Monitor last check completed (2026-11-26).** The original monitor's last-check
+cue now appears beside search with the accepted worker batch's UTC completion
+time. Failed reads remain visible, while cancelled, obsolete and empty batches
+keep the previous time. Minimum-window widget tests and actual light/dark
+macOS captures pass. The full macOS suite and native smokes reach 100% line,
+function and region coverage, and Windows source and Clippy checks pass.
+See `docs/reviews/monitor-last-check.md`.
