@@ -5,4 +5,4 @@
 
 ## 2. Finalization
 
-- [ ] 2.1 Confirm the existing alert specification still applies, archive and commit.
+- [x] 2.1 Confirm the existing alert specification still applies, archive and commit.
