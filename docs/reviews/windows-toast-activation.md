@@ -92,3 +92,27 @@ dated 2026-07-03. An upstream update therefore does not currently resolve the
 identified cancellation/guard-ownership concern. No dependency or macOS minimum
 changed during this investigation. The source inspection does not establish a
 measured OS leak, and no replacement callback binding has been adopted.
+
+## Interactive click acceptance probe
+
+The test uses a generated current-user notification identity and fixed silent
+messages. It calls the shipping WinRT registration and Show operations. An
+independent Activated observer must witness all three clicks, including the
+retired-registration and closed-handle controls. Only the live registration
+may queue Open. Each control has an isolated handle to prevent a late click
+from a prior toast influencing the next result. Ordinary Windows tests verify
+the witness and signal requirements without showing any of these toasts.
+
+The probe waits 30 seconds per click and one second for a signal after the
+witness. It removes each observer and hides its owned toast on scope exit.
+Identity cleanup clears owned notification history on a best-effort basis and
+removes the generated registration. The successful path checks that the
+registry entry is gone. User notification preferences and the production
+application identity are kept outside the probe.
+
+The source check first failed for the missing click validation helper. After
+implementation and review, full Windows-target source checking and strict
+Clippy passed. The native click probe has yet to run in an interactive
+Windows session. It measures native activation and the Open signal, while the
+existing desktop tests verify consumption and the window reveal request.
+See the invocation in `docs/notifications.md`.

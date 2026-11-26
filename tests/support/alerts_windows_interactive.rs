@@ -20,6 +20,41 @@ fn a_missing_native_click_fails_positive_and_negative_controls() {
     }
 }
 
+#[test]
+fn a_witnessed_click_requires_the_expected_open_request_state() {
+    for (expected, queued, outcome) in [
+        (true, true, Ok(())),
+        (false, false, Ok(())),
+        (
+            true,
+            false,
+            Err("The live registration did not queue an Open request"),
+        ),
+        (
+            false,
+            true,
+            Err("An inactive registration queued an Open request"),
+        ),
+    ] {
+        let activation = ActivationHandle::default();
+        if queued {
+            activation.request();
+        }
+        let (click, witness) = mpsc::sync_channel(1);
+        click.try_send(()).unwrap();
+        assert_eq!(
+            check_click(
+                &witness,
+                &activation,
+                expected,
+                Duration::ZERO,
+                Duration::ZERO
+            ),
+            outcome,
+        );
+    }
+}
+
 fn check_click(
     witness: &mpsc::Receiver<()>,
     activation: &ActivationHandle,
@@ -114,15 +149,13 @@ fn interactive_owned_toast_activation() {
         "The interactive test requires Windows notification permission"
     );
     let notifier = ops.notifier(&identity.id).unwrap();
-    let activation = ActivationHandle::default();
-    for (index, title) in [
-        "Live registration",
-        "Retired registration",
-        "Closed session",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for control in [Control::Live, Control::Retired, Control::Closed] {
+        let title = match control {
+            Control::Live => "Live registration",
+            Control::Retired => "Retired registration",
+            Control::Closed => "Closed session",
+        };
+        let activation = ActivationHandle::default();
         let message = AlertMessage {
             title: format!("Rusty Jenkins Tray probe · {title}"),
             body: "Click the body of this notification to continue the test.".into(),
@@ -146,18 +179,17 @@ fn interactive_owned_toast_activation() {
             toast,
             observer,
         };
-        if index == 1 {
-            registration.retire().unwrap();
-        }
-        if index == 2 {
-            activation.close();
+        match control {
+            Control::Live => {}
+            Control::Retired => registration.retire().unwrap(),
+            Control::Closed => activation.close(),
         }
         println!("Click the toast body for {title} within 30 seconds");
         ops.show(&notifier, &shown.toast).unwrap();
         check_click(
             &witness,
             &activation,
-            index == 0,
+            matches!(control, Control::Live),
             Duration::from_secs(30),
             Duration::from_secs(1),
         )
@@ -173,4 +205,10 @@ fn interactive_owned_toast_activation() {
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound),
         "Disposable notification identity still exists"
     );
+}
+
+enum Control {
+    Live,
+    Retired,
+    Closed,
 }

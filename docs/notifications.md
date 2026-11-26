@@ -55,3 +55,23 @@ macOS 11 minimum is unchanged.
 Automated macOS tests exercise unbundled errors and query-only signed-bundle permission without prompting or sending banners. Native delivery is covered through injected workers and real platform call paths, but positive visible/audible delivery requires user-granted permission and is not established by those tests. Complete Windows-target source checks and strict Clippy pass using a local cross-compiler; those checks do not execute Windows code or establish native presentation, activation or coverage.
 
 The actual controls were rendered with isolated fixture state and inspected in [this Settings capture](screenshots/desktop-alerts.png). Its granted state is injected fixture data, not evidence of native authorization.
+
+## Interactive Windows toast check
+
+Run this from a signed-in Windows desktop that permits notifications.
+
+```powershell
+cargo test --lib interactive_owned_toast_activation --locked -- --ignored --nocapture
+```
+
+Click the body of each silent **Rusty Jenkins Tray probe** toast as its title
+appears in the terminal. Each has a 30-second click window. The live
+registration must queue Open. The retired registration and the closed
+activation handle must receive a native click without queuing Open. The test
+uses a generated current-user notification identity and removes its
+registration and owned toasts when it exits. Allow an unsuccessful check
+to time out so cleanup can run.
+
+The probe verifies in-process WinRT click delivery and the Open signal. The
+separate desktop tests cover consuming that signal and requesting window
+reveal. The interactive probe is opt-in and is excluded from normal Windows CI.
