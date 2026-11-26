@@ -6,4 +6,4 @@
 ## 2. Review and archive
 
 - [x] 2.1 Review and fix ordering, keyboard and action identity issues. Run strict macOS coverage and Windows source checks.
-- [ ] 2.2 Sync the verified capability, validate the spec and archive the change.
+- [x] 2.2 Sync the verified capability, validate the spec and archive the change.
