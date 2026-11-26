@@ -855,6 +855,7 @@ impl Desktop {
                 let mut ack_actions = Vec::new();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(report) = &self.report {
+                        let estimate_at = self.last_check.filter(|_| !report.cancelled && !self.worker_failed);
                         for (controller, settings) in self.configuration.servers() {
                             let jobs: Vec<_> = report
                                 .jobs
@@ -894,6 +895,31 @@ impl Desktop {
                                             if friendly.is_some() {
                                                 ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
                                             }
+                                            let status = view.status();
+                                            let detail = details::JobDetails::from_view(view);
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.colored_label(
+                                                    status_color(status.result, self.dark),
+                                                    tray::tooltip(status),
+                                                ).on_hover_text(detail.lines.join("\n"));
+                                                if let Some(build) =
+                                                    view.snapshot.as_ref().and_then(|snapshot| {
+                                                        snapshot.last_build.as_ref()
+                                                    })
+                                                {
+                                                    ui.label(format!(
+                                                        "Last build #{}",
+                                                        build.number
+                                                    ));
+                                                }
+                                                if let Some(estimate) = estimate_at.and_then(|time| details::running_estimate(view, time)) {
+                                                    ui.label(RichText::new(estimate).small().weak())
+                                                        .on_hover_text("Based on the Jenkins estimate and the time of the last check.");
+                                                }
+                                                if let Some(error) = view.error {
+                                                    ui.label(format!("Stale · {error:?}"));
+                                                }
+                                            });
                                             ui.horizontal_wrapped(|ui| {
                                                 let project = destinations.as_ref().map(|d| &d.project);
                                                 if ui.add_enabled(project.is_some(), egui::Button::new("Open project")).clicked()
@@ -932,27 +958,6 @@ impl Desktop {
                                                     }
                                                 }
                                             }
-                                            let status = view.status();
-                                            let detail = details::JobDetails::from_view(view);
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.colored_label(
-                                                    status_color(status.result, self.dark),
-                                                    tray::tooltip(status),
-                                                ).on_hover_text(detail.lines.join("\n"));
-                                                if let Some(build) =
-                                                    view.snapshot.as_ref().and_then(|snapshot| {
-                                                        snapshot.last_build.as_ref()
-                                                    })
-                                                {
-                                                    ui.label(format!(
-                                                        "Last build #{}",
-                                                        build.number
-                                                    ));
-                                                }
-                                                if let Some(error) = view.error {
-                                                    ui.label(format!("Stale · {error:?}"));
-                                                }
-                                            });
                                             ui.horizontal_wrapped(|ui| {
                                                 for history in &detail.history { ui.label(history); }
                                             });

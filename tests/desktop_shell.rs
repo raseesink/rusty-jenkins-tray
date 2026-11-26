@@ -3394,6 +3394,82 @@ fn running_update(number: u64) -> WorkerUpdate {
     build.number = number;
     report
 }
+
+#[test]
+fn running_build_estimate_uses_checked_time_and_hides_unreliable_observations() {
+    let first_check = time::UtcDateTime::from_unix_timestamp(110).unwrap();
+    let remaining = "Estimated remaining · 20 s";
+    let boundary = "At estimated duration";
+    let overrun = "Over estimate by 5 s";
+    let mut running = running_update(42);
+    running.checked_at = first_check;
+    let build = running
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .last_build
+        .as_mut()
+        .unwrap();
+    build.timestamp = Some(100_000);
+    build.estimated_duration = Some(30_000);
+    for dark in [false, true] {
+        let (mut desktop, monitor, _) = setup(config());
+        desktop.dark = dark;
+        let mut h = Harness::builder()
+            .with_size([640.0, 420.0])
+            .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+        let ctx = h.ctx.clone();
+        for (time, label) in [(110, remaining), (130, boundary), (135, overrun)] {
+            let mut update = running.clone();
+            update.checked_at = time::UtcDateTime::from_unix_timestamp(time).unwrap();
+            monitor.borrow_mut().updates = vec![update];
+            h.state_mut().tick(&ctx, 1_000);
+            h.run();
+            let estimate = h.get_by_label(label).rect();
+            assert!(
+                ctx.content_rect().contains_rect(estimate),
+                "{label} at {estimate:?} outside {:?}",
+                ctx.content_rect()
+            );
+            assert!(estimate.top() >= h.get_by_label("Last build #42").rect().top());
+            h.state_mut().tick(&ctx, 10_000);
+            h.run();
+            assert!(h.query_by_label(label).is_some());
+        }
+
+        let mut cancelled = running.clone();
+        cancelled.report.cancelled = true;
+        let mut stale = running.clone();
+        stale.report.jobs.values_mut().next().unwrap().error =
+            Some(rusty_jenkins_tray::polling::PollError::Read(
+                rusty_jenkins_tray::jenkins::ReadError::Transport,
+            ));
+        let mut future = running.clone();
+        future.checked_at = time::UtcDateTime::from_unix_timestamp(95).unwrap();
+        for update in [update(0), cancelled, stale, future] {
+            monitor.borrow_mut().updates = vec![update];
+            h.state_mut().tick(&ctx, 11_000);
+            h.run();
+            for label in [remaining, boundary, overrun] {
+                assert!(h.query_by_label(label).is_none());
+            }
+        }
+        monitor.borrow_mut().updates = vec![running.clone()];
+        h.state_mut().tick(&ctx, 12_000);
+        h.run();
+        assert!(h.query_by_label(remaining).is_some());
+        monitor.borrow_mut().fail = true;
+        h.state_mut().tick(&ctx, 13_000);
+        h.run();
+        assert!(h.query_by_label(remaining).is_none());
+    }
+}
+
 #[test]
 fn abort_confirmation_captures_number_and_revalidates_changed_or_stale_reports() {
     let (mut h, monitor, started, release) = build_harness(Ok(()));

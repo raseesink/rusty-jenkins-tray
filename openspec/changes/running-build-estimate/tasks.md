@@ -1,6 +1,6 @@
 ## 1. Running build estimate
 
-- [ ] 1.1 Write failing monitor tests for remaining, boundary and overrun labels and suppression on unusable reports. Implement presentation without modifying polling.
+- [x] 1.1 Write failing monitor tests for remaining, boundary and overrun labels and suppression on unusable reports. Implement presentation without modifying polling.
 
 ## 2. Review and finalization
 

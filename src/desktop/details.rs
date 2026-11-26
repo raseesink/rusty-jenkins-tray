@@ -93,6 +93,32 @@ fn history(label: &str, build: Option<&BuildSummary>) -> String {
 fn unavailable() -> String {
     "Not available".into()
 }
+
+pub(super) fn running_estimate(view: &JobView, checked_at: time::UtcDateTime) -> Option<String> {
+    if view.error.is_some() {
+        return None;
+    }
+    let build = view.snapshot.as_ref()?.last_build.as_ref()?;
+    if build.building != Some(true) {
+        return None;
+    }
+    let estimate = build.estimated_duration.filter(|ms| *ms > 0)?;
+    let checked_ms = checked_at.unix_timestamp_nanos().div_euclid(1_000_000);
+    let elapsed = u64::try_from(checked_ms - i128::from(build.timestamp?)).ok()?;
+    use std::cmp::Ordering;
+    Some(match elapsed.cmp(&estimate) {
+        Ordering::Less => format!(
+            "Estimated remaining · {}",
+            format_duration(Some(estimate - elapsed))
+        ),
+        Ordering::Equal => "At estimated duration".into(),
+        Ordering::Greater => format!(
+            "Over estimate by {}",
+            format_duration(Some(elapsed - estimate))
+        ),
+    })
+}
+
 pub fn format_timestamp(milliseconds: Option<u64>) -> String {
     let time = milliseconds.and_then(|ms| {
         time::UtcDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
