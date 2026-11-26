@@ -430,8 +430,10 @@ fn real_worker_timer_waits_fifteen_seconds_after_completion() {
         ],
         clock,
     );
+    let before = time::OffsetDateTime::now_utc();
     let (mut worker, events) = Worker::spawn(config(&["job/a/"]), Box::new(source));
     let first = events.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!((before..=time::OffsetDateTime::now_utc()).contains(&first.checked_at));
     let second = events.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!((first.request_id, second.request_id), (0, 0));
     assert!(second.report.started_at >= first.report.completed_at + Duration::from_secs(15));

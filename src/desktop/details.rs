@@ -98,17 +98,21 @@ pub fn format_timestamp(milliseconds: Option<u64>) -> String {
         time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
     });
     match time {
-        Some(dt) => format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
-            dt.year(),
-            u8::from(dt.month()),
-            dt.day(),
-            dt.hour(),
-            dt.minute(),
-            dt.second()
-        ),
+        Some(dt) => format_utc(dt),
         None => unavailable(),
     }
+}
+pub(super) fn format_utc(time: time::OffsetDateTime) -> String {
+    let dt = time.to_utc();
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
+        dt.year(),
+        u8::from(dt.month()),
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second()
+    )
 }
 pub fn format_duration(milliseconds: Option<u64>) -> String {
     let Some(ms) = milliseconds else {

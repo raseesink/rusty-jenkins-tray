@@ -17,6 +17,7 @@ pub enum WorkerError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkerUpdate {
     pub request_id: u64,
+    pub checked_at: time::OffsetDateTime,
     pub report: PollReport,
 }
 struct Request {
@@ -54,7 +55,14 @@ impl Worker {
                 if worker_control.stop.load(Ordering::Acquire) {
                     break;
                 }
-                if publish.send(WorkerUpdate { request_id, report }).is_err() {
+                if publish
+                    .send(WorkerUpdate {
+                        request_id,
+                        checked_at: time::OffsetDateTime::now_utc(),
+                        report,
+                    })
+                    .is_err()
+                {
                     break;
                 }
                 if let Ok(request) = requests.recv_timeout(next_refresh_delay(

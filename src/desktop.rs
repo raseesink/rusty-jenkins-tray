@@ -98,6 +98,7 @@ pub fn load_configuration(path: Option<&Path>) -> Result<Configuration, DesktopE
 pub struct Desktop {
     pub configuration: Configuration,
     pub report: Option<PollReport>,
+    last_check: Option<time::OffsetDateTime>,
     pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,
@@ -148,6 +149,7 @@ impl Desktop {
             monitor,
             tray,
             report: None,
+            last_check: None,
             activity: VecDeque::new(),
             error: None,
             search: String::new(),
@@ -451,6 +453,9 @@ impl Desktop {
                 Ok(updates) => {
                     for update in updates {
                         if update.request_id == self.expected {
+                            if !update.report.cancelled && !update.report.jobs.is_empty() {
+                                self.last_check = Some(update.checked_at);
+                            }
                             self.journal.record(Event::Report {
                                 jobs: update.report.jobs.len(),
                                 errors: update
@@ -830,7 +835,7 @@ impl Desktop {
                     ui.colored_label(ui.visuals().error_fg_color, "Unable to save theme. Check settings and try again.");
                 }
                 ui.separator();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let label = ui.label("Search jobs");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.search)
@@ -840,6 +845,10 @@ impl Desktop {
                     )
                     .labelled_by(label.id)
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
+                    if let Some(time) = self.last_check {
+                        ui.label(RichText::new(format!("Last check · {}", details::format_utc(time))).small().weak())
+                            .on_hover_text("When the last check finished. Individual jobs may still have read errors.");
+                    }
                 });
                 let query = self.search.to_lowercase();
                 let mut count = 0;

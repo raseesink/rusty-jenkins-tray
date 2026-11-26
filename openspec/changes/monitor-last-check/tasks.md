@@ -1,6 +1,6 @@
 ## 1. Last-check time
 
-- [ ] 1.1 Write failing worker and desktop regressions. Carry completion time through the worker report envelope and show it near search. Exercise failed, cancelled, obsolete, empty and delayed reports in both themes.
+- [x] 1.1 Write failing worker and desktop regressions. Carry completion time through the worker report envelope and show it near search. Exercise failed, cancelled, obsolete, empty and delayed reports in both themes.
 
 ## 2. Review and finalization
 

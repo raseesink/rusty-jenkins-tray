@@ -143,6 +143,7 @@ fn update(id: u64) -> WorkerUpdate {
     let tray = view.status();
     WorkerUpdate {
         request_id: id,
+        checked_at: time::OffsetDateTime::UNIX_EPOCH,
         report: PollReport {
             started_at: Duration::ZERO,
             completed_at: Duration::from_secs(2),
@@ -170,6 +171,58 @@ fn setup(c: Configuration) -> (Desktop, Rc<RefCell<MonitorState>>, Rc<RefCell<Tr
         monitor,
         tray,
     )
+}
+
+#[test]
+fn monitor_last_check_uses_accepted_completion_and_preserves_stale_errors() {
+    let initial = "Last check · 1970-01-01 00:00:00 UTC";
+    let latest = "Last check · 2025-01-01 00:00:00 UTC";
+    for dark in [false, true] {
+        let (mut desktop, monitor, _) = setup(config());
+        desktop.dark = dark;
+        let mut harness = Harness::builder()
+            .with_size([640.0, 420.0])
+            .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        let ctx = harness.ctx.clone();
+        assert!(harness.query_by_label_contains("Last check").is_none());
+
+        monitor.borrow_mut().updates.push(update(0));
+        harness.state_mut().tick(&ctx, 9_000);
+        harness.run();
+        let search = harness.get_by_label("Search jobs").rect();
+        let label = harness.get_by_label(initial).rect();
+        assert!(ctx.content_rect().contains_rect(label));
+        assert!(label.top() >= search.top() && label.top() < search.bottom() + 30.0);
+
+        harness.state_mut().action(Action::Refresh, &ctx);
+        let later = time::OffsetDateTime::from_unix_timestamp(1_735_689_600).unwrap();
+        let mut obsolete = update(0);
+        obsolete.checked_at = later;
+        let mut cancelled = update(1);
+        cancelled.report.cancelled = true;
+        cancelled.checked_at = later;
+        let mut empty = update(1);
+        empty.report.jobs.clear();
+        empty.checked_at = later;
+        for update in [obsolete, cancelled, empty] {
+            monitor.borrow_mut().updates.push(update);
+            harness.state_mut().tick(&ctx, 10_000);
+            harness.run();
+            assert!(harness.query_by_label(initial).is_some());
+        }
+
+        let mut failed = update(1);
+        failed.checked_at = later;
+        failed.report.jobs.values_mut().next().unwrap().error =
+            Some(rusty_jenkins_tray::polling::PollError::Read(
+                rusty_jenkins_tray::jenkins::ReadError::Transport,
+            ));
+        monitor.borrow_mut().updates.push(failed);
+        harness.state_mut().tick(&ctx, 11_000);
+        harness.run();
+        assert!(harness.query_by_label(latest).is_some());
+        assert!(harness.query_by_label("Stale · Read(Transport)").is_some());
+    }
 }
 
 #[test]
