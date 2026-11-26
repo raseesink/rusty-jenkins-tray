@@ -1,7 +1,7 @@
 ## 1. Sort monitor rows
 
-- [ ] 1.1 Demonstrate failing widget tests for the three date choices and returning to default order.
-- [ ] 1.2 Implement local date sorting with stable ties and verify both layouts, controller groups, and search.
+- [x] 1.1 Demonstrate failing widget tests for the three date choices and returning to default order.
+- [x] 1.2 Implement local date sorting with stable ties and verify both layouts, controller groups, and search.
 
 ## 2. Review and archive
 

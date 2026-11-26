@@ -119,13 +119,14 @@ pub(super) fn running_estimate(
 }
 
 pub fn format_timestamp(milliseconds: Option<u64>) -> String {
-    let time = milliseconds.and_then(|ms| {
-        time::UtcDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
-    });
-    match time {
+    match milliseconds.and_then(observed_time) {
         Some(dt) => format_utc(dt),
         None => unavailable(),
     }
+}
+
+pub(super) fn observed_time(milliseconds: u64) -> Option<time::UtcDateTime> {
+    time::UtcDateTime::from_unix_timestamp_nanos(i128::from(milliseconds) * 1_000_000).ok()
 }
 pub(super) fn format_utc(dt: time::UtcDateTime) -> String {
     format!(

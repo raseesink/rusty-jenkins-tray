@@ -23,6 +23,7 @@ pub mod login_controls;
 mod names;
 mod native;
 pub mod navigation;
+mod order;
 mod presentation;
 pub mod projects;
 mod queue;
@@ -104,6 +105,7 @@ pub struct Desktop {
     pub search: String,
     compact: bool,
     compact_job: Option<JobKey>,
+    job_order: order::JobOrder,
     pub dark: bool,
     theme_error: bool,
     pub visible: bool,
@@ -157,6 +159,7 @@ impl Desktop {
             search: String::new(),
             compact: false,
             compact_job: None,
+            job_order: order::JobOrder::default(),
             visible: true,
             closed: false,
             settings: None,
@@ -867,6 +870,7 @@ impl Desktop {
                         ui.label(RichText::new(format!("Last check · {}", details::format_utc(time))).small().weak())
                             .on_hover_text("When the last check finished. Individual jobs may still have read errors.");
                     }
+                    self.job_order.show(ui);
                 });
                 let query = self.search.to_lowercase();
                 let mut count = 0;
@@ -875,7 +879,7 @@ impl Desktop {
                     if let Some(report) = &self.report {
                         let estimate_at = self.last_check.filter(|_| !report.cancelled && !self.worker_failed);
                         for (controller, settings) in self.configuration.servers() {
-                            let jobs: Vec<_> = report
+                            let mut jobs: Vec<_> = report
                                 .jobs
                                 .iter()
                                 .filter(|(key, view)| {
@@ -886,6 +890,7 @@ impl Desktop {
                             if jobs.is_empty() {
                                 continue;
                             }
+                            self.job_order.sort(&mut jobs);
                             ui.add_space(10.0);
                             ui.heading(&settings.display_name);
                             ui.label(RichText::new(controller).small().weak());

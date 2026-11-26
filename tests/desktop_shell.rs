@@ -29,6 +29,9 @@ mod desktop_theme;
 #[path = "support/notification_activation.rs"]
 mod notification_activation;
 
+#[path = "support/monitor_sort.rs"]
+mod monitor_sort;
+
 #[path = "support/compact_monitor.rs"]
 mod compact_monitor;
 
