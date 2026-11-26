@@ -248,6 +248,9 @@ fn native_error<E>(_: E) -> AlertError {
     AlertError::Native
 }
 #[cfg(test)]
+#[path = "../../../tests/support/alerts_windows_interactive.rs"]
+mod interactive_tests;
+#[cfg(test)]
 #[path = "../../../tests/support/alerts_windows_operations.rs"]
 mod operation_tests;
 #[cfg(test)]
