@@ -29,6 +29,9 @@ mod desktop_theme;
 #[path = "support/notification_activation.rs"]
 mod notification_activation;
 
+#[path = "support/compact_monitor.rs"]
+mod compact_monitor;
+
 #[path = "support/keyboard_access.rs"]
 mod keyboard_access;
 

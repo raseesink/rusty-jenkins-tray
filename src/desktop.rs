@@ -5,7 +5,7 @@ use crate::{
     config::{ConfigStore, Configuration},
     diagnostics::{Event, Journal},
     notifications::{Notification, NotificationState},
-    polling::{PollReport, WorkerError, WorkerUpdate},
+    polling::{JobKey, PollReport, WorkerError, WorkerUpdate},
     tray,
 };
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
@@ -102,6 +102,8 @@ pub struct Desktop {
     pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,
+    compact: bool,
+    compact_job: Option<JobKey>,
     pub dark: bool,
     theme_error: bool,
     pub visible: bool,
@@ -153,6 +155,8 @@ impl Desktop {
             activity: VecDeque::new(),
             error: None,
             search: String::new(),
+            compact: false,
+            compact_job: None,
             visible: true,
             closed: false,
             settings: None,
@@ -784,6 +788,7 @@ impl Desktop {
         let mut queue_requests = Vec::new();
         let mut options_requests = Vec::new();
         let mut stop_requests = Vec::new();
+        let mut compact_job = self.compact_job.take();
         let destructive_confirmation_open =
             self.abort_confirmation.is_some() || self.queue_confirmation.is_some();
         egui::CentralPanel::default()
@@ -847,6 +852,9 @@ impl Desktop {
                     )
                     .labelled_by(label.id)
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
+                    if ui.checkbox(&mut self.compact, "Compact view").changed() {
+                        compact_job = None;
+                    }
                     if let Some(time) = self.last_check {
                         ui.label(RichText::new(format!("Last check · {}", details::format_utc(time))).small().weak())
                             .on_hover_text("When the last check finished. Individual jobs may still have read errors.");
@@ -878,28 +886,17 @@ impl Desktop {
                                 ui.push_id((&key.controller, &key.relative_url), |ui| {
                                     egui::Frame::group(ui.style())
                                         .fill(ui.visuals().faint_bg_color)
-                                        .inner_margin(16)
+                                        .inner_margin(if self.compact { 6 } else { 16 })
                                         .corner_radius(10)
                                         .show(ui, |ui| {
                                             ui.set_min_width((ui.available_width() - 8.0).max(0.0));
                                             let destinations = navigation::Destinations::for_job(key, view);
                                             let raw_path = view.path.join(" / ");
                                             let friendly = if self.configuration.show_project_display_names() { names::friendly_title(view) } else { None };
-                                            let title = ui.add(egui::Label::new(
-                                                typography::heading(ui, friendly.as_deref().unwrap_or(&raw_path), 20.0),
-                                            ).sense(egui::Sense::click()))
-                                                .on_hover_text("Double-click to open the project or a failed/running build console");
-                                            if title.double_clicked()
-                                                && let Some(destinations) = &destinations
-                                            {
-                                                ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
-                                            }
-                                            if friendly.is_some() {
-                                                ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
-                                            }
+                                            let title = friendly.as_deref().unwrap_or(&raw_path);
                                             let status = view.status();
                                             let detail = details::JobDetails::from_view(view);
-                                            ui.horizontal_wrapped(|ui| {
+                                            let observations = |ui: &mut egui::Ui| {
                                                 ui.colored_label(
                                                     status_color(status.result, self.dark),
                                                     tray::tooltip(status),
@@ -924,8 +921,38 @@ impl Desktop {
                                                 if let Some(error) = view.error {
                                                     ui.label(format!("Stale · {error:?}"));
                                                 }
-                                            });
-                                            ui.horizontal_wrapped(|ui| {
+                                            };
+                                            let mut expanded = true;
+                                            if self.compact {
+                                                expanded = compact_job.as_ref() == Some(key);
+                                                ui.horizontal_wrapped(|ui| {
+                                                    if ui.toggle_value(&mut expanded, typography::heading(ui, title, 16.0))
+                                                        .on_hover_text("Show or hide job actions and details")
+                                                        .changed()
+                                                    {
+                                                        compact_job = expanded.then(|| key.clone());
+                                                    }
+                                                    observations(ui);
+                                                });
+                                            } else {
+                                                let response = ui.add(egui::Label::new(
+                                                    typography::heading(ui, title, 20.0),
+                                                ).sense(egui::Sense::click()))
+                                                    .on_hover_text("Double-click to open the project or a failed/running build console");
+                                                if response.double_clicked()
+                                                    && let Some(destinations) = &destinations
+                                                {
+                                                    ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
+                                                }
+                                            }
+                                            if friendly.is_some() {
+                                                ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
+                                            }
+                                            if !self.compact {
+                                                ui.horizontal_wrapped(observations);
+                                            }
+                                            if expanded {
+                                                ui.horizontal_wrapped(|ui| {
                                                 let project = destinations.as_ref().map(|d| &d.project);
                                                 if ui.add_enabled(project.is_some(), egui::Button::new("Open project")).clicked()
                                                     && let Some(url) = project
@@ -938,9 +965,11 @@ impl Desktop {
                                                 {
                                                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                                                 }
-                                            });
+                                                });
+                                            }
                                             if let Some(builds) = &self.builds {
-                                                ui.horizontal_wrapped(|ui| {
+                                                if expanded {
+                                                    ui.horizontal_wrapped(|ui| {
                                                 if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
                                                 if ui.add_enabled(builds.can_submit() && !self.quitting && !destructive_confirmation_open, egui::Button::new("Run build")).clicked() {
                                                     build_requests.push(key.clone());
@@ -949,7 +978,8 @@ impl Desktop {
                                                     .on_hover_text("Requires a current observed running build. You will confirm its exact build number.").clicked() { abort_requests.push(key.clone()); }
                                                 if ui.add_enabled(builds.can_submit() && !self.quitting && self.queue_target(key).is_some(), egui::Button::new("Cancel queued build"))
                                                     .on_hover_text("Requires a current observed queue item. You will confirm its exact queue ID.").clicked() { queue_requests.push(key.clone()); }
-                                                });
+                                                    });
+                                                }
                                                 if builds.pending_key() == Some(key) {
                                                     ui.label(builds.pending_operation().unwrap_or(builds::BuildOperation::Run).pending_message());
                                                 }
@@ -962,6 +992,9 @@ impl Desktop {
                                                         Err(error) => { ui.colored_label(ui.visuals().error_fg_color, operation.error_message(*error)); }
                                                     }
                                                 }
+                                            }
+                                            if !expanded {
+                                                return;
                                             }
                                             ui.horizontal_wrapped(|ui| {
                                                 for history in &detail.history { ui.label(history); }
@@ -1076,6 +1109,7 @@ impl Desktop {
                 }
                 }
             });
+        self.compact_job = compact_job;
         if self.about_open || self.settings_open {
             // Navigation discards monitor work, but never an explicit shutdown
             // or hide request accepted in this same frame.

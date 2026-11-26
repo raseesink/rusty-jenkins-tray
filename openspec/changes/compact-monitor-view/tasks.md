@@ -1,7 +1,7 @@
 ## 1. Compact monitor
 
-- [ ] 1.1 Add failing real-widget tests for compact summary, keyboard disclosure, search, and unchanged monitor state.
-- [ ] 1.2 Implement session-only compact presentation and reuse the existing project controls. Run the focused tests in both themes.
+- [x] 1.1 Add failing real-widget tests for compact summary, keyboard disclosure, search, and unchanged monitor state.
+- [x] 1.2 Implement session-only compact presentation and reuse the existing project controls. Run the focused tests in both themes.
 
 ## 2. Verification
 
