@@ -25,3 +25,12 @@ See proposal.md. `NativeRegistration` owns a toast, token and retirement ticket,
 ## Migration Plan
 
 No migration. Commit proposal, add regressions and capture red evidence where runnable, refactor, pass local/native coverage and Windows cross-checks, commit implementation, review/fix and commit. Submit the existing approved private verification branch, inspect terminal Windows/macOS results and artifacts, then archive this technical change only when its gates pass. Its empty spec delta requires no main-spec update. Keep parent toast-click and publisher acceptance open.
+
+## Hosted follow-up
+
+Run 42978901985 completed. The Windows desktop smokes and WinRT tests pass.
+The coverage JSON reports two missing regions: the native registration
+adapter's error propagation and acquisition failure in the library test
+binary's reveal path. Keep the event-source test for failed native add, use
+direct success mapping for the boxed registration, and explicitly test the
+reveal path with an unusable lock artifact after settings resolution succeeds.
