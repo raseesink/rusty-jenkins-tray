@@ -155,3 +155,30 @@ matches the duplicate-marker fix added in `ca2dc3d`. On the corrected run,
 both hosted coverage steps passed and the Windows package verifier contract
 step completed successfully. The Windows static-CRT release build and
 extracted-package gates are still pending.
+
+## Hosted acceptance complete
+
+[Run 45842448247](https://github.com/raseesink/rusty-jenkins-tray/actions/runs/45842448247)
+completed successfully at `ca2dc3d6bcc24e038441e738198154faa6f487aa`.
+Windows job `139987372792` passed the WinRT registration and removal
+tests and the duplicate-marker regression in both the ordinary and
+instrumented suites. Native credential round trips and foreground,
+background and duplicate-instance desktop smokes passed. The downloaded
+Windows report confirms 9,643/9,643 lines, 1,025/1,025 functions and
+14,613/14,613 regions across 69 production files.
+
+The Windows release binary was built with static CRT. The packaged ZIP
+passed manifest and executable validation, byte comparison, and a native
+smoke run on the extracted executable from outside its package directory.
+The downloaded ZIP is 9,604,370 bytes with SHA-256
+`44899941cba0e340c8ff9572a2e8299d7eeb6e408a0ba652072f379977ec6c1b`.
+The recomputed executable SHA-256 matches the manifest. Both extracted
+viewport captures were inspected and retained.
+
+- [Extracted Windows app in light theme](../screenshots/hosted-ca2dc3d/windows-package-light.png)
+- [Extracted Windows app in dark theme](../screenshots/hosted-ca2dc3d/windows-package-dark.png)
+
+macOS job `139987372455` passed ordinary and instrumented tests, native
+credential and desktop smokes, and development bundling. This technical
+change has no requirement delta. Positive OS toast activation, login-session
+behavior and approved publisher packages have separate acceptance gates.
