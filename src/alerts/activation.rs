@@ -77,4 +77,26 @@ mod tests {
         assert!(!ticket.request());
         assert!(!handle.take());
     }
+
+    #[test]
+    fn a_poisoned_ticket_fails_closed_without_affecting_other_tickets() {
+        let handle = ActivationHandle::default();
+        let ticket = handle.ticket();
+        assert!(
+            std::panic::catch_unwind(|| {
+                let _guard = ticket.retired.lock().unwrap();
+                panic!("fixture interruption while owning the ticket");
+            })
+            .is_err()
+        );
+        assert!(!ticket.request());
+        ticket.retire();
+        assert!(*ticket.retired.lock().unwrap_err().into_inner());
+
+        let other = handle.ticket();
+        assert!(other.request());
+        handle.close();
+        assert!(!other.request());
+        assert!(!handle.take());
+    }
 }
