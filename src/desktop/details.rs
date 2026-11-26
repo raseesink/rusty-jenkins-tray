@@ -94,6 +94,22 @@ fn unavailable() -> String {
     "Not available".into()
 }
 
+pub(super) fn queue_status(view: &JobView) -> Option<String> {
+    if view.error.is_some() {
+        return None;
+    }
+    let item = view.snapshot.as_ref()?.queue_item.as_ref()?;
+    let label = if item.stuck {
+        "Queued · Possibly stuck"
+    } else {
+        "Queued"
+    };
+    Some(match text(item.why.as_deref(), 256) {
+        Some(reason) => format!("{label} · {reason}"),
+        None => label.into(),
+    })
+}
+
 pub(super) fn running_estimate(
     build: &BuildSummary,
     checked_at: time::UtcDateTime,

@@ -97,12 +97,16 @@ fn lists_typed_children_and_sends_token_to_the_context_api() {
 
 #[test]
 fn reads_rich_snapshot_preserving_encoded_job_path_and_optional_history() {
-    let body = r#"{"name":"feature/main","color":"red_anime","queueItem":{"stuck":true},"lastBuild":{"number":42,"timestamp":1700000000000,"duration":123,"estimatedDuration":456,"result":null,"building":true,"url":"https://ci/job/a/42/","description":"Building release"},"lastSuccessfulBuild":{"number":40,"result":"SUCCESS"},"lastFailedBuild":{"number":41,"result":"FAILURE"}}"#;
+    let body = r#"{"name":"feature/main","color":"red_anime","queueItem":{"stuck":true,"why":"Waiting for an executor"},"lastBuild":{"number":42,"timestamp":1700000000000,"duration":123,"estimatedDuration":456,"result":null,"building":true,"url":"https://ci/job/a/42/","description":"Building release"},"lastSuccessfulBuild":{"number":40,"result":"SUCCESS"},"lastFailedBuild":{"number":41,"result":"FAILURE"}}"#;
     let (url, server) = fixture(response(200, body), Duration::ZERO);
     let snapshot = client(&url)
         .snapshot(&format!("{url}job/feature%2Fmain"))
         .unwrap();
     assert_eq!(snapshot.name, "feature/main");
+    assert_eq!(
+        snapshot.queue_item.as_ref().unwrap().why.as_deref(),
+        Some("Waiting for an executor")
+    );
     assert_eq!(
         snapshot.status(),
         rusty_jenkins_tray::BuildStatus {
@@ -151,7 +155,7 @@ fn reads_exact_queue_identity_without_changing_health_or_history() {
             assert_eq!(snapshot.last_failed_build.unwrap().number, 41);
             let request = server.join().unwrap();
             assert!(request.starts_with("GET /jenkins/job/a/api/json?tree="));
-            assert!(request.contains("queueItem%5Bid%2Cstuck%5D"));
+            assert!(request.contains("queueItem%5Bid%2Cstuck%2Cwhy%5D"));
         }
     }
 }

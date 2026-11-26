@@ -877,7 +877,8 @@ impl Desktop {
                 let mut ack_actions = Vec::new();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(report) = &self.report {
-                        let estimate_at = self.last_check.filter(|_| !report.cancelled && !self.worker_failed);
+                        let current = !report.cancelled && !self.worker_failed;
+                        let estimate_at = self.last_check.filter(|_| current);
                         for (controller, settings) in self.configuration.servers() {
                             let mut jobs: Vec<_> = report
                                 .jobs
@@ -967,6 +968,9 @@ impl Desktop {
                                             }
                                             if !self.compact {
                                                 ui.horizontal_wrapped(observations);
+                                            }
+                                            if current && let Some(queue) = details::queue_status(view) {
+                                                ui.add(egui::Label::new(RichText::new(queue).small()).wrap());
                                             }
                                             if expanded {
                                                 ui.horizontal_wrapped(|ui| {

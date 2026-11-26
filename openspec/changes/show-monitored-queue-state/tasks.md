@@ -1,7 +1,7 @@
 ## 1. Queue visibility
 
-- [ ] 1.1 Demonstrate failing HTTP and widget tests for the optional queue reason and the monitor queue cue.
-- [ ] 1.2 Implement the snapshot read and local presentation. Verify queue, running, stale, cancelled and missing observations.
+- [x] 1.1 Demonstrate failing HTTP and widget tests for the optional queue reason and the monitor queue cue.
+- [x] 1.2 Implement the snapshot read and local presentation. Verify queue, running, stale, cancelled and missing observations.
 
 ## 2. Verification
 

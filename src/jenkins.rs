@@ -93,6 +93,7 @@ pub struct QueueItem {
     pub id: Option<u64>,
     #[serde(default)]
     pub stuck: bool,
+    pub why: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -186,7 +187,7 @@ impl JenkinsClient {
     }
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
-        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
+        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck,why],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

@@ -29,6 +29,9 @@ mod desktop_theme;
 #[path = "support/notification_activation.rs"]
 mod notification_activation;
 
+#[path = "support/monitor_queue_state.rs"]
+mod monitor_queue_state;
+
 #[path = "support/monitor_sort.rs"]
 mod monitor_sort;
 
@@ -3921,6 +3924,7 @@ fn queued_update(number: u64) -> WorkerUpdate {
         .queue_item = Some(rusty_jenkins_tray::jenkins::QueueItem {
         id: Some(number),
         stuck: false,
+        why: None,
     });
     report
 }
