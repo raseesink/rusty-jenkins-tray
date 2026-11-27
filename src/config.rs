@@ -129,7 +129,7 @@ impl Configuration {
         self.status_window_icon = enabled;
     }
 
-    /// Add a validated import without replacing endpoints or activity preferences.
+    /// Add a validated import while preserving existing endpoints and event filters.
     pub fn merge_import(&mut self, source: &Self, preferences: bool) -> Result<(), ConfigError> {
         if source
             .servers
@@ -153,6 +153,8 @@ impl Configuration {
             self.refresh_interval_seconds = source.refresh_interval_seconds;
             self.automatic_update_checks = source.automatic_update_checks;
             self.delivery = source.delivery;
+            self.notifications.treat_unstable_as_failed =
+                source.notifications.treat_unstable_as_failed;
         }
         Ok(())
     }

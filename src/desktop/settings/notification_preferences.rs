@@ -21,6 +21,12 @@ impl ControllerSettings {
             .checkbox(&mut candidate.enabled, "Record build activity")
             .changed();
         ui.add_enabled_ui(candidate.enabled, |ui| {
+            changed |= ui
+                .checkbox(
+                    &mut candidate.treat_unstable_as_failed,
+                    "Treat unstable builds as failed for notifications",
+                )
+                .changed();
             for kind in NotificationKind::ALL {
                 let mut enabled = !candidate.muted.contains(&kind);
                 if ui.checkbox(&mut enabled, kind.label()).changed() {

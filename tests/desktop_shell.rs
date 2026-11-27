@@ -1756,7 +1756,7 @@ fn committed_preferences_filter_activity_without_replay_or_extra_refresh() {
         .unwrap()
         .set_notifications(NotificationSettings {
             enabled: false,
-            muted: Default::default(),
+            ..Default::default()
         })
         .unwrap();
     desktop.settings_changed(&ctx);

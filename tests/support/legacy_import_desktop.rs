@@ -65,7 +65,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             "Certificate bypass",
             "Custom sound files",
             "Sound-only delivery",
-            "unstable-notification",
+            "Treat unstable builds as failed: On",
             "Status window icon: On",
             "Saved acknowledgements",
         ] {
@@ -80,10 +80,10 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         ] {
             assert!(h.query_by_label_contains(secret).is_none());
         }
-        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
+        h.get_by_label("Replace the preferences shown above")
             .scroll_to_me();
         h.run();
-        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
+        h.get_by_label("Replace the preferences shown above")
             .focus();
         h.run();
         h.key_press(egui::Key::Space);
@@ -120,6 +120,12 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         assert_eq!(h.state().configuration.refresh_interval_seconds(), 45);
         assert!(!h.state().configuration.automatic_update_checks());
         assert!(h.state().configuration.status_window_icon());
+        assert!(
+            h.state()
+                .configuration
+                .notifications()
+                .treat_unstable_as_failed
+        );
         assert_eq!(monitor.borrow().refreshes, 1);
         assert_eq!(h.state().configuration.servers().len(), 1);
         assert_eq!(

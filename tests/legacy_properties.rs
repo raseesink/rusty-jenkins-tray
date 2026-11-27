@@ -73,8 +73,13 @@ fn empty_properties_and_original_boolean_defaults_are_distinct_from_json_default
         assert!(!candidate.configuration.show_project_display_names());
         assert!(!candidate.configuration.delivery().enabled);
         assert!(candidate.configuration.status_window_icon());
-        assert!(candidate.notices.contains(&ImportNotice::UnstablePolicy));
-        assert_eq!(candidate.notices.len(), 1);
+        assert!(
+            candidate
+                .configuration
+                .notifications()
+                .treat_unstable_as_failed
+        );
+        assert!(candidate.notices.is_empty());
     }
     for (value, expected) in [
         ("true", true),
@@ -92,7 +97,10 @@ fn empty_properties_and_original_boolean_defaults_are_distinct_from_json_default
         let candidate = decode_properties(bytes.as_bytes()).unwrap();
         assert_eq!(candidate.configuration.status_window_icon(), expected);
         assert_eq!(
-            candidate.notices.contains(&ImportNotice::UnstablePolicy),
+            candidate
+                .configuration
+                .notifications()
+                .treat_unstable_as_failed,
             expected
         );
     }
@@ -115,7 +123,7 @@ fn repeated_and_unused_fields_follow_original_effective_values_without_exposing_
         c.notices
             .contains(&ImportNotice::IgnoredLegacyProperties(3))
     );
-    assert_eq!(c.notices.len(), 3);
+    assert_eq!(c.notices.len(), 2);
     for text in [
         "orphan-secret",
         "future.private",

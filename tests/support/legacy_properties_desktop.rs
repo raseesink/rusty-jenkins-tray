@@ -72,6 +72,10 @@ fn properties_format_is_explicit_preview_is_invalidated_and_confirmed_import_kee
         assert!(h.query_by_label("Project display names: Off").is_some());
         assert!(h.query_by_label("Status window icon: On").is_some());
         assert!(
+            h.query_by_label("Treat unstable builds as failed: On")
+                .is_some()
+        );
+        assert!(
             h.query_by_label("Desktop alerts: Off · Sound: Off")
                 .is_some()
         );
@@ -124,10 +128,10 @@ fn properties_format_is_explicit_preview_is_invalidated_and_confirmed_import_kee
         h.get_by_label("Inspect file").click();
         h.run();
         wait(&mut h);
-        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
+        h.get_by_label("Replace the preferences shown above")
             .scroll_to_me();
         h.run();
-        h.get_by_label("Replace refresh, update-check, presentation and desktop alert preferences")
+        h.get_by_label("Replace the preferences shown above")
             .click();
         h.run();
         h.get_by_label("Confirm import").scroll_to_me();
@@ -141,6 +145,12 @@ fn properties_format_is_explicit_preview_is_invalidated_and_confirmed_import_kee
         wait(&mut h);
         assert!(h.query_by_label("Import completed.").is_some());
         assert_eq!(h.state().configuration.refresh_interval_seconds(), 27);
+        assert!(
+            h.state()
+                .configuration
+                .notifications()
+                .treat_unstable_as_failed
+        );
         assert_eq!(monitor.borrow().refreshes, 1);
         assert_eq!(
             vault

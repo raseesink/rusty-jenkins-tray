@@ -6,6 +6,58 @@ use rusty_jenkins_tray::{
 };
 use serde_json::json;
 use std::{collections::BTreeSet, fs};
+
+#[test]
+fn keyboard_classification_choice_is_saved_and_failed_changes_roll_back() {
+    use eframe::egui;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    fs::write(
+        &path,
+        br#"{"version":2,"servers":[],"notifications":{"enabled":true,"muted":[]}}"#,
+    )
+    .unwrap();
+    let editor = ControllerSettings::open(&path).unwrap();
+    let mut h = Harness::builder()
+        .with_size([960.0, 1000.0])
+        .build_ui_state(
+            |ui, editor: &mut ControllerSettings| {
+                editor.show(ui);
+            },
+            editor,
+        );
+    let choice = "Treat unstable builds as failed for notifications";
+    h.get_by_label(choice).focus();
+    h.run();
+    h.key_press(egui::Key::Space);
+    h.run();
+    let recorded = |bytes: &[u8]| {
+        serde_json::from_slice::<serde_json::Value>(bytes).unwrap()["notifications"]
+            ["treat_unstable_as_failed"].as_bool()
+    };
+    let saved = fs::read(&path).unwrap();
+    assert_eq!(recorded(&saved), Some(true));
+    assert_eq!(
+        ControllerSettings::open(&path)
+            .unwrap()
+            .configuration()
+            .notifications(),
+        h.state().configuration().notifications()
+    );
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    h.get_by_label(choice).click_accesskit();
+    h.run();
+    assert!(
+        h.query_by_label("Unable to save settings. Check the settings file and try again.")
+            .is_some()
+    );
+    assert_eq!(
+        serde_json::to_value(h.state().configuration().notifications()).unwrap()["treat_unstable_as_failed"],
+        true
+    );
+}
 #[test]
 fn legacy_settings_upgrade_only_after_successful_edit_and_preferences_survive_restart() {
     let directory = tempfile::tempdir().unwrap();
@@ -21,6 +73,7 @@ fn legacy_settings_upgrade_only_after_successful_edit_and_preferences_survive_re
     let expected = NotificationSettings {
         enabled: false,
         muted: NotificationKind::ALL.into_iter().collect(),
+        treat_unstable_as_failed: false,
     };
     store
         .update(|config| {
@@ -170,7 +223,7 @@ fn rejected_legacy_edit_preserves_bytes_and_default_preferences() {
     let result: Result<(), ConfigError> = store.update(|configuration| {
         configuration.set_notifications(NotificationSettings {
             enabled: false,
-            muted: Default::default(),
+            ..Default::default()
         });
         Err(ConfigError::InvalidSelection)
     });

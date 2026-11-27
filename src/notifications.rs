@@ -59,12 +59,15 @@ pub struct Notification {
 pub struct NotificationSettings {
     pub enabled: bool,
     pub muted: BTreeSet<NotificationKind>,
+    #[serde(default)]
+    pub treat_unstable_as_failed: bool,
 }
 impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
             enabled: true,
             muted: BTreeSet::new(),
+            treat_unstable_as_failed: false,
         }
     }
 }
@@ -103,11 +106,22 @@ fn eligible(view: &JobView) -> Option<Completed> {
         && current.build.result == view.status().result)
         .then_some(current.build)
 }
-fn completion_kind(previous: Option<Completed>, current: BuildResult) -> Option<NotificationKind> {
+fn completion_kind(
+    previous: Option<Completed>,
+    current: BuildResult,
+    treat_unstable_as_failed: bool,
+) -> Option<NotificationKind> {
     use BuildResult as R;
     use NotificationKind as K;
-    let previous = previous.map(|build| build.result);
-    match (previous, current) {
+    let classify = |result| {
+        if treat_unstable_as_failed && result == R::Unstable {
+            R::Failed
+        } else {
+            result
+        }
+    };
+    let previous = previous.map(|build| classify(build.result));
+    match (previous, classify(current)) {
         (Some(R::Failed), R::Failed) => Some(K::StillFailing),
         (Some(R::Failed), R::Unstable) => Some(K::Improved),
         (Some(R::Unstable), R::Unstable) => Some(K::StillUnstable),
@@ -127,10 +141,14 @@ struct History {
 impl History {
     fn seed(current: Option<Observed>) -> Self {
         let mut history = Self::default();
-        history.advance(current);
+        history.advance(current, false);
         history
     }
-    fn advance(&mut self, current: Option<Observed>) -> Option<NotificationKind> {
+    fn advance(
+        &mut self,
+        current: Option<Observed>,
+        treat_unstable_as_failed: bool,
+    ) -> Option<NotificationKind> {
         let current = current?;
         let number = current.build.number;
         if self.highest.is_some_and(|highest| number < highest) {
@@ -144,7 +162,11 @@ impl History {
         if self.completed.is_some_and(|build| number <= build.number) {
             return None;
         }
-        let kind = completion_kind(self.completed, current.build.result)?;
+        let kind = completion_kind(
+            self.completed,
+            current.build.result,
+            treat_unstable_as_failed,
+        )?;
         self.completed = Some(current.build);
         Some(kind)
     }
@@ -194,7 +216,9 @@ impl NotificationState {
                     entry.insert(History::seed(current));
                     None
                 }
-                Entry::Occupied(mut entry) => entry.get_mut().advance(current),
+                Entry::Occupied(mut entry) => entry
+                    .get_mut()
+                    .advance(current, settings.treat_unstable_as_failed),
             };
             if let Some(kind) = kind
                 && settings.enabled

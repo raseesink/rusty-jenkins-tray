@@ -27,6 +27,36 @@ fn parse(value: &Value) -> Result<rusty_jenkins_tray::legacy_import::ImportCandi
 }
 
 #[test]
+fn classification_requires_opt_in_and_preserves_local_event_filters() {
+    use rusty_jenkins_tray::notifications::{NotificationKind, NotificationSettings};
+    use std::collections::BTreeSet;
+
+    let source = parse(&json!({
+        "servers": [],
+        "notificationSettings": {"treatUnstableAsFailed": true}
+    }))
+    .unwrap()
+    .configuration;
+    for replace in [false, true] {
+        let mut current = Configuration::default();
+        let local = NotificationSettings {
+            enabled: false,
+            muted: BTreeSet::from([NotificationKind::Aborted]),
+            ..Default::default()
+        };
+        current.set_notifications(local.clone());
+        current.merge_import(&source, replace).unwrap();
+        assert_eq!(
+            current.notifications(),
+            &NotificationSettings {
+                treat_unstable_as_failed: replace,
+                ..local
+            }
+        );
+    }
+}
+
+#[test]
 fn original_settings_secrets_and_compatibility_notices_are_preserved_separately() {
     let candidate = parse(&fixture()).unwrap();
     let controller = "https://ci.example/jenkins/";
@@ -43,9 +73,11 @@ fn original_settings_secrets_and_compatibility_notices_are_preserved_separately(
     assert!(!candidate.configuration.automatic_update_checks());
     assert!(candidate.configuration.delivery().enabled);
     assert!(candidate.configuration.delivery().sound);
-    assert_eq!(
-        candidate.configuration.notifications(),
-        Configuration::default().notifications()
+    assert!(
+        candidate
+            .configuration
+            .notifications()
+            .treat_unstable_as_failed
     );
     assert_eq!(
         candidate.credentials[controller].username(),
@@ -61,7 +93,7 @@ fn original_settings_secrets_and_compatibility_notices_are_preserved_separately(
     }];
     assert_eq!(options.token(), "build-secret");
     assert_eq!(options.cause(), "requested");
-    assert_eq!(candidate.notices.len(), 4);
+    assert_eq!(candidate.notices.len(), 3);
     assert!(candidate.configuration.show_project_display_names());
     assert!(
         candidate

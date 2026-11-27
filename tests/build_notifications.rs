@@ -52,6 +52,43 @@ fn feed(state: &mut NotificationState, view: JobView) -> Vec<Kind> {
 }
 
 #[test]
+fn opt_in_unstable_classification_uses_raw_history_without_replay() {
+    let mut state = NotificationState::default();
+    let separate = NotificationSettings::default();
+    let grouped: NotificationSettings = serde_json::from_value(serde_json::json!({
+        "enabled": true, "muted": [], "treat_unstable_as_failed": true
+    }))
+    .unwrap();
+    let first = one(job(1, "FAILURE", false));
+    assert!(state.observe(&first, &separate).is_empty());
+    assert!(state.observe(&first, &grouped).is_empty());
+    for (number, raw, result, kind) in [
+        (2, "UNSTABLE", BuildResult::Unstable, Kind::StillFailing),
+        (3, "FAILURE", BuildResult::Failed, Kind::StillFailing),
+        (4, "UNSTABLE", BuildResult::Unstable, Kind::StillFailing),
+    ] {
+        let observation = one(job(number, raw, false));
+        let events = state.observe(&observation, &grouped);
+        assert_eq!((events[0].kind, events[0].result), (kind, result));
+        assert_eq!(state.tray().result, result);
+    }
+    assert!(
+        state
+            .observe(&one(job(4, "UNSTABLE", false)), &separate)
+            .is_empty()
+    );
+    let events = state.observe(&one(job(5, "UNSTABLE", false)), &separate);
+    assert_eq!(events[0].kind, Kind::StillUnstable);
+    let mut muted = grouped;
+    muted.muted.insert(Kind::StillFailing);
+    assert!(
+        state
+            .observe(&one(job(6, "FAILURE", false)), &muted)
+            .is_empty()
+    );
+}
+
+#[test]
 fn all_terminal_transitions_have_exact_categories_and_owned_identity() {
     for (previous, expected) in [
         (

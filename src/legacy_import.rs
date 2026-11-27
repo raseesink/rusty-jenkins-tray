@@ -29,7 +29,6 @@ pub enum ImportNotice {
     CertificateValidationRequired(String),
     CustomSounds,
     SoundRequiresDesktopAlerts,
-    UnstablePolicy,
     Acknowledgements,
     LegacyPropertyOverrides(usize),
     IgnoredLegacyProperties(usize),
@@ -115,15 +114,17 @@ fn convert(document: Document) -> Result<ImportCandidate, ImportError> {
     candidate
         .configuration
         .set_status_window_icon(document.general.update_main_window_icon);
+    candidate
+        .configuration
+        .set_notifications(crate::notifications::NotificationSettings {
+            treat_unstable_as_failed: document.notifications.treat_unstable_as_failed,
+            ..Default::default()
+        });
     for (enabled, notice) in [
         (
             document.notifications.sound_notifications
                 && !document.notifications.balloon_notifications,
             ImportNotice::SoundRequiresDesktopAlerts,
-        ),
-        (
-            document.notifications.treat_unstable_as_failed,
-            ImportNotice::UnstablePolicy,
         ),
         (
             [
