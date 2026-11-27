@@ -6,4 +6,4 @@
 ## 2. Verification
 
 - [x] 2.1 Review the distributed wording against the startup and release paths. Run package fixtures, macOS coverage and Windows source checks.
-- [ ] 2.2 Sync and validate the package spec, then archive the change.
+- [x] 2.2 Sync and validate the package spec, then archive the change.

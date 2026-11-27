@@ -227,7 +227,12 @@ restores the prior disclosure when cleared. Review fixed explicit
 accessibility actions and preserved the compact layout at minimum size.
 See the [controller groups review](reviews/monitor-controller-groups.md).
 
-The Windows portable ZIP still tells users to install an OpenGL driver,
-although the app now uses Wgpu on Windows. Bring the bundled instructions
-and packaging guide into line with the verified renderer and the local
-release process.
+**Windows portable instructions completed (2026-11-28).** The README inside
+the ZIP and the packaging guide now describe the Wgpu graphics requirement,
+the local static-runtime build and the default roaming settings path. See the
+[Windows package instructions review](reviews/windows-package-instructions.md).
+
+The release scripts still use Git's preferred tag for `HEAD`. A disposable
+Git repository reproduced a refusal when an annotated build marker took
+precedence over the correct version tag. Resolve the exact version ref and
+check Git command failures before either script starts packaging.

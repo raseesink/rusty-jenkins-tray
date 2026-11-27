@@ -30,3 +30,12 @@ Windows CI SHALL be configured to build the actual release x64 app with static C
 #### Scenario: Extracted app fails its smoke
 - **WHEN** the Windows smoke times out, exits unsuccessfully or fails byte/digest verification
 - **THEN** the workflow fails before uploading the portable package
+
+### Requirement: Document current Windows startup requirements
+
+The README inside the portable ZIP and the packaging guide SHALL identify compatibility with a native graphics adapter supported by Wgpu and describe the static C runtime used in local Windows release builds. The packaged README SHALL describe the extract-and-run workflow and unsigned development status.
+
+#### Scenario: A user extracts the development ZIP
+
+- **WHEN** the user checks the bundled README for startup prerequisites
+- **THEN** it describes the Wgpu graphics requirement and the local static-runtime build
