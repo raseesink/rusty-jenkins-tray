@@ -59,7 +59,11 @@ The archive contains exactly the executable, `manifest.json` and `README.txt` un
 
 The command reads only the input file and never collects adjacent files, settings or vault entries. It stages beside the output and finalizes/synchronizes before publication without replacing existing files, directories or symlinks. Input bytes are read once for validation, hashing and archiving. Use an unused output name; failures return redacted errors and remove private staging.
 
-Normal startup keeps the existing standard per-user settings path and Windows Credential Manager identity. Closing hides to tray; tray Open restores the window and Quit ends monitoring. Deleting the extracted folder removes the application files while retaining settings/credentials.
+The default settings path is `%APPDATA%\RustyJenkinsTray\settings.json`.
+Credentials are stored in Windows Credential Manager. Closing the window
+hides it to the tray. **Open** restores the window and **Quit** ends monitoring.
+Deleting the extracted folder removes the application files and leaves settings
+and credentials in their per-user locations.
 
 For fixture-only verification on Windows:
 

@@ -17,9 +17,9 @@ const INSTRUCTIONS: &str = concat!(
     "Extract this entire ZIP to a folder, then run rusty-jenkins-tray.exe.\r\n",
     "Requires Windows 10 or later and a graphics adapter supported by Wgpu.\r\n",
     "Local release builds use a static C runtime.\r\n",
-    "Settings use the standard per-user RustyJenkinsTray/settings.json location.\r\n",
+    "The default settings file is %APPDATA%\\RustyJenkinsTray\\settings.json.\r\n",
     "Credentials remain in Windows Credential Manager.\r\n",
-    "Closing the window hides it to the tray. Use the tray menu to reopen or quit.\r\n",
+    "Closing the window hides it to the tray. Use Open to reopen or Quit to exit.\r\n",
     "Delete this folder to remove the executable. Settings and credentials remain.\r\n",
     "The manifest records the executable's SHA-256 for an integrity check.\r\n",
 );

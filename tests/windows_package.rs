@@ -114,6 +114,8 @@ fn archive_has_only_declared_files_exact_bytes_digest_and_reproducible_metadata(
     assert!(readme.contains("a graphics adapter supported by Wgpu"));
     assert!(readme.contains("Local release builds use a static C runtime."));
     assert!(!readme.contains("working OpenGL driver"));
+    assert!(readme.contains(r"%APPDATA%\RustyJenkinsTray\settings.json"));
+    assert!(readme.contains("Open to reopen or Quit to exit."));
     zip.extract(dir.path().join("extracted")).unwrap();
     assert_eq!(
         fs::read(
