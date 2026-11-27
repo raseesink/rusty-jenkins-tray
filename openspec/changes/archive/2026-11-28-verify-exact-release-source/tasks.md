@@ -6,4 +6,4 @@
 ## 2. Verification
 
 - [x] 2.1 Review and test malformed or failing Git responses, local and remote mismatches, and both lightweight and annotated tags.
-- [ ] 2.2 Sync and validate the spec, then archive the change.
+- [x] 2.2 Sync and validate the spec, then archive the change.

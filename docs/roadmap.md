@@ -232,7 +232,13 @@ the ZIP and the packaging guide now describe the Wgpu graphics requirement,
 the local static-runtime build and the default roaming settings path. See the
 [Windows package instructions review](reviews/windows-package-instructions.md).
 
-The release scripts still use Git's preferred tag for `HEAD`. A disposable
-Git repository reproduced a refusal when an annotated build marker took
-precedence over the correct version tag. Resolve the exact version ref and
-check Git command failures before either script starts packaging.
+**Release source verification completed (2026-11-28).** Both scripts check a
+clean worktree and the exact version ref locally and on origin. Real Git
+rehearsals covered competing tags and dirty or missing-ref refusals. The
+local release fixtures passed and the macOS preflight task is complete.
+See the [source verification review](reviews/manual-release-source-gate.md).
+
+The original notification settings also let users treat unstable builds as
+failed for notification decisions. The Rust importer currently reports that
+preference as unsupported. Explore adding it while keeping Jenkins' raw
+result visible in the monitor and tray.
