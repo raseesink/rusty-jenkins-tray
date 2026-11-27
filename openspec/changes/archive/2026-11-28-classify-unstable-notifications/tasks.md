@@ -7,4 +7,4 @@
 ## 2. Verification
 
 - [x] 2.1 Review import, event filters and no-replay behavior, fix findings and run macOS coverage and Windows source gates.
-- [ ] 2.2 Sync and validate both main specs, then archive the change.
+- [x] 2.2 Sync and validate both main specs, then archive the change.

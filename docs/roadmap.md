@@ -238,7 +238,13 @@ rehearsals covered competing tags and dirty or missing-ref refusals. The
 local release fixtures passed and the macOS preflight task is complete.
 See the [source verification review](reviews/manual-release-source-gate.md).
 
-The original notification settings also let users treat unstable builds as
-failed for notification decisions. The Rust importer currently reports that
-preference as unsupported. Explore adding it while keeping Jenkins' raw
-result visible in the monitor and tray.
+**Unstable notification classification completed (2026-11-28).** Build
+activity settings can group unstable and failed results when classifying new
+events. Jenkins' raw result remains visible, accepted alerts still deliver,
+and both legacy formats can import the choice. See the
+[classification review](reviews/unstable-notification-classification.md).
+
+Current Windows source checks pass. Exact-revision native Windows tray and
+toast verification, publisher-signed fixtures, and the first manually
+published release still need their platform or account prerequisites.
+The original custom-sound choices remain a separate parity gap.
