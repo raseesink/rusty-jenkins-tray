@@ -21,8 +21,9 @@ values, usernames, build causes and sound file paths are not displayed.
 Confirm import adds new server addresses and their selected projects. Any address
 already in the destination rejects the entire import before vault writes; resolve
 the overlap separately. Existing unrelated servers, selections and activity filters
-stay intact. Refresh/update-check/project-display-name/native-alert preference replacement is off by
-default and has a separate checkbox. Secret import is on by default and can be
+stay intact. **Replace the preferences shown above** defaults off. It covers
+refresh, updates, presentation, unstable notification classification and
+native alert preferences. Secret import is on by default and can be
 declined; existing vault payloads are always kept. Native notification permission
 is not requested. The preview owns the decoded candidate, so changing the source
 file after inspection does not change what confirmation applies. Editing the path
@@ -57,7 +58,8 @@ or vault writes. Normal startup continues to read only the Rust versioned settin
 format; migration is always explicit.
 
 Candidates retain normalized endpoints, labels, selected job URLs and known leaf
-names, supported refresh/update-check/project-display-name settings and native alert preferences. The
+names, supported refresh/update-check/project-display-name settings, unstable
+notification classification and native alert preferences. The
 original file lacks hierarchy components, so names such as `feature/foo` remain
 one component; later discovery can refresh their display paths. Omitted settings
 use original constructor defaults: 15 seconds, update checks enabled, native
@@ -72,9 +74,8 @@ source buffer; decoder-owned secret fields and the Base64 output buffer use
 zeroizing containers. This is not a guarantee of erasing allocator/parser scratch
 storage, OS copies, original files or caller-created copies.
 
-Compatibility notices identify certificate-bypass controllers and flag custom
-sound paths and unstable-notification policy
-and persisted acknowledgements. A separate notice identifies legacy sound-only
+Compatibility notices identify certificate-bypass controllers, custom sound
+paths and persisted acknowledgements. A separate notice identifies legacy sound-only
 settings: Rust sounds require enabled desktop alerts, while the original played
 sounds independently. Import retains both switches without silently enabling
 balloons. No certificate bypass, custom sound file access
@@ -131,7 +132,7 @@ limitations described above.
 Only case-insensitive `true`, `1` or `yes` mean true; every other present boolean
 string means false. Missing refresh defaults to 15 seconds, update checks to on,
 project display names/native alerts/sound to off, and window-icon/unstable policy
-to on. The last two are surfaced through compatibility notices. Sound paths do
+to on. Preview shows the source choices before preference replacement. Sound paths do
 not imply enabled alerts or sound; those switches, project tokens/causes and
 acknowledgements were not consumed by the old properties loader. Such added keys
 are reported as unused rather than guessed. An explicitly selected empty

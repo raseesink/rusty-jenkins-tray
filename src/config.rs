@@ -153,8 +153,7 @@ impl Configuration {
             self.refresh_interval_seconds = source.refresh_interval_seconds;
             self.automatic_update_checks = source.automatic_update_checks;
             self.delivery = source.delivery;
-            self.notifications.treat_unstable_as_failed =
-                source.notifications.treat_unstable_as_failed;
+            self.set_treat_unstable_as_failed(source.notifications.treat_unstable_as_failed);
         }
         Ok(())
     }
@@ -182,6 +181,9 @@ impl Configuration {
     }
     pub fn notifications(&self) -> &NotificationSettings {
         &self.notifications
+    }
+    pub(crate) fn set_treat_unstable_as_failed(&mut self, enabled: bool) {
+        self.notifications.treat_unstable_as_failed = enabled;
     }
     pub fn set_notifications(&mut self, settings: NotificationSettings) {
         self.notifications = settings;

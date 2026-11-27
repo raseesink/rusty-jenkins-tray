@@ -19,6 +19,13 @@ Unknown/not-built outcomes, absent build details, stale errors, cancelled batche
 
 `NotificationSettings` defaults to enabled with no muted kinds. Disabling its master switch or adding kinds to `muted` filters delivery while still advancing history. Enabling notifications later does not replay old activity.
 
+Enable **Treat unstable builds as failed for notifications** in Build activity
+to group unstable and failed results when classifying future events. For
+example, a failed build followed by an unstable build produces **Build still
+failing**. The tray, job row and acknowledgement rules continue to use the
+original Jenkins result. The choice defaults off and saves without a refresh.
+Already accepted alerts keep their original event and continue to delivery.
+
 `acknowledge_build(key)` accepts a fresh completed failed, unstable or aborted build whose result matches current job health. It binds acknowledgement to the exact number/result. A different build/result expires it. This acknowledgement makes fresh tray health successful while retaining independent building/stuck flags. `clear_build_acknowledgement(key)` restores ordinary health immediately.
 
 `set_project_acknowledged(key, true)` silences the selected project across builds and contributes successful/idle tray state until explicitly cleared. Both acknowledgement modes suppress matching notifications. `is_acknowledged` reports effective acknowledgement: errors or cancelled state always remain visible even when acknowledgement is stored. Recovery to the same build restores its acknowledgement. Deselection clears all history and acknowledgement for that controller/job key; reselection starts silently.

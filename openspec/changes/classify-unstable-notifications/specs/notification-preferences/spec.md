@@ -11,3 +11,7 @@ Settings SHALL let the user persist a choice to classify unstable builds as fail
 #### Scenario: The user enables the option after an unstable build
 - **WHEN** the user saves the preference and Jenkins repeats the same completed build
 - **THEN** the app emits no new event for that build
+
+#### Scenario: An accepted alert is waiting for permission
+- **WHEN** the user changes only the unstable classification and an accepted alert is waiting for permission
+- **THEN** the pending alert continues with its original classification

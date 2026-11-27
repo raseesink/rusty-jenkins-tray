@@ -576,6 +576,17 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
     assert!(h.state().configuration.status_window_icon());
     assert_eq!(monitor.borrow().refreshes, 0);
     assert_eq!(h.state().activity.len(), activity);
+    h.get_by_label("Treat unstable builds as failed for notifications")
+        .click_accesskit();
+    h.run();
+    assert!(
+        h.state()
+            .configuration
+            .notifications()
+            .treat_unstable_as_failed
+    );
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(h.state().activity.len(), activity);
     release.send(()).unwrap();
     delivered_after
         .recv_timeout(Duration::from_secs(2))

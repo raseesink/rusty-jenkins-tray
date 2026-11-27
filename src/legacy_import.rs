@@ -116,10 +116,7 @@ fn convert(document: Document) -> Result<ImportCandidate, ImportError> {
         .set_status_window_icon(document.general.update_main_window_icon);
     candidate
         .configuration
-        .set_notifications(crate::notifications::NotificationSettings {
-            treat_unstable_as_failed: document.notifications.treat_unstable_as_failed,
-            ..Default::default()
-        });
+        .set_treat_unstable_as_failed(document.notifications.treat_unstable_as_failed);
     for (enabled, notice) in [
         (
             document.notifications.sound_notifications

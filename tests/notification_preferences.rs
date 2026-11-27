@@ -122,6 +122,7 @@ fn malformed_preferences_and_unknown_versions_are_rejected_without_replacement()
         json!({"version":2,"servers":[]}),
         json!({"version":2,"servers":[],"notifications":null}),
         json!({"version":2,"servers":[],"notifications":{"enabled":"yes","muted":[]}}),
+        json!({"version":2,"servers":[],"notifications":{"enabled":true,"muted":[],"treat_unstable_as_failed":"yes"}}),
         json!({"version":2,"servers":[],"notifications":{"enabled":true,"muted":["unknown"]}}),
         json!({"version":2,"servers":[],"notifications":{"enabled":true,"muted":[],"token":"secret"}}),
     ] {

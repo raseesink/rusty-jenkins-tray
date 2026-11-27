@@ -619,6 +619,12 @@ impl Desktop {
         local_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
         local_only.set_status_window_icon(settings.configuration().status_window_icon());
         local_only.set_dark_theme(settings.configuration().dark_theme());
+        local_only.set_treat_unstable_as_failed(
+            settings
+                .configuration()
+                .notifications()
+                .treat_unstable_as_failed,
+        );
         if local_only != self.configuration && &local_only == settings.configuration() {
             self.configuration = local_only;
             self.dark = self.configuration.dark_theme();
