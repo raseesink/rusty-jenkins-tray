@@ -146,6 +146,12 @@ Accepted requests show **Abort request accepted for build #N. Check Jenkins for 
 
 ## Cancel an observed queued build
 
+Both monitor layouts show **Queued** for a current queue item, even if a build
+is running or the queue ID is unavailable. The row shows **Possibly stuck** when
+Jenkins marks the item stuck and includes any readable Jenkins reason as bounded
+plain text. The monitor hides queue cues when the observation is stale,
+cancelled or retained after a worker failure.
+
 Use **Cancel queued build**, review the exact job/controller and queue ID, then activate **Confirm cancellation**. **Keep queued** or the prompt's close button dismisses it without a request. Queue cancellation requires a healthy monitor, a selected job in the latest accepted non-cancelled report, no read error and an explicit ID from 1 through 9223372036854775807. A job can have a running build and another queued item; cancellation only addresses that queue ID and never stops the running build. Stuck state, status color and acknowledgement do not determine eligibility.
 
 If the current observation changes or disappears, the prompt keeps the captured ID and disables Confirm. Cancel and choose the current item deliberately. Opening abort or queue cancellation replaces the other prompt. Hide, Settings navigation, deselection and Quit discard undispatched confirmation. Long identities scroll so controls remain reachable.

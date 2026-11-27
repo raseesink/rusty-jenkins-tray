@@ -93,7 +93,15 @@ pub struct QueueItem {
     pub id: Option<u64>,
     #[serde(default)]
     pub stuck: bool,
+    #[serde(default, deserialize_with = "queue_reason")]
     pub why: Option<String>,
+}
+
+fn queue_reason<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
+    serde_json::Value::deserialize(source).map(|value| match value {
+        serde_json::Value::String(reason) => Some(reason),
+        _ => None,
+    })
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]

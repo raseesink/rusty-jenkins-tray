@@ -15,3 +15,7 @@ Both monitor layouts SHALL show when a healthy, current job snapshot has an obse
 #### Scenario: Queue metadata becomes stale
 - **WHEN** the current report retains a queue item from an unsuccessful read
 - **THEN** the row still indicates the failed read and omits the current queue cue
+
+#### Scenario: Jenkins returns an unusable queue reason
+- **WHEN** an observed queue item includes a reason other than a readable string
+- **THEN** the app keeps the item identity and state and omits the reason

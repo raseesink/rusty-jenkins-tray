@@ -80,3 +80,39 @@ fn queue_presence_and_reason_are_visible_with_a_running_build_in_both_layouts() 
         );
     }
 }
+
+#[test]
+fn cancelled_queue_snapshot_does_not_retain_a_stuck_cue_in_the_job_row() {
+    let (mut desktop, monitor, _) = setup(config());
+    let mut cancelled = observation(serde_json::json!({"id": 42, "stuck": true, "why": "busy"}));
+    cancelled.report.cancelled = true;
+    monitor.borrow_mut().updates.push(cancelled);
+    desktop.tick(&egui::Context::default(), 0);
+    let h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    let row_top = h.get_by_label("Platform / API").rect().top();
+    assert!(
+        !h.query_all_by_label("Jenkins: Failed | Building | Stuck")
+            .any(|node| node.rect().top() > row_top)
+    );
+    assert!(
+        h.get_all_by_label("Jenkins: Failed | Building")
+            .any(|node| node.rect().top() > row_top)
+    );
+    assert!(h.query_by_label_contains("Queued ·").is_none());
+}
+
+#[test]
+fn queue_reason_is_bounded_as_literal_unicode_text() {
+    let (mut desktop, monitor, _) = setup(config());
+    let why = format!("literal\u{0000}{}", "🛠".repeat(400));
+    monitor
+        .borrow_mut()
+        .updates
+        .push(observation(serde_json::json!({"stuck": true, "why": why})));
+    desktop.tick(&egui::Context::default(), 0);
+    let h = Harness::builder()
+        .allow_missing_glyphs()
+        .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    let expected = format!("Queued · Possibly stuck · literal {}…", "🛠".repeat(247));
+    assert!(h.get_all_by_label(&expected).next().is_some());
+}

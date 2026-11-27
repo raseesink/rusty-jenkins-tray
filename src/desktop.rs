@@ -908,7 +908,8 @@ impl Desktop {
                                             let raw_path = view.path.join(" / ");
                                             let friendly = if self.configuration.show_project_display_names() { names::friendly_title(view) } else { None };
                                             let title = friendly.as_deref().unwrap_or(&raw_path);
-                                            let status = view.status();
+                                            let mut status = view.status();
+                                            status.stuck &= current;
                                             let detail = details::JobDetails::from_view(view);
                                             let observations = |ui: &mut egui::Ui| {
                                                 ui.colored_label(

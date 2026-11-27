@@ -5,5 +5,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Review and fix display and state issues. Run the strict macOS gate and Windows source checks.
+- [x] 2.1 Review and fix display and state issues. Run the strict macOS gate and Windows source checks.
 - [ ] 2.2 Sync and validate the spec, then archive the completed change.

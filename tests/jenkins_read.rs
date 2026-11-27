@@ -484,3 +484,21 @@ fn optional_display_name_absence_and_invalid_types_have_explicit_semantics() {
         server.join().unwrap();
     }
 }
+
+#[test]
+fn malformed_optional_queue_reason_does_not_invalidate_queue_identity() {
+    for why in ["null", "42", r#"{"message":"executor busy"}"#] {
+        let body = format!(
+            r#"{{"name":"job","color":"blue","queueItem":{{"id":73,"stuck":true,"why":{why}}}}}"#
+        );
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        let snapshot = client(&url)
+            .snapshot(&format!("{url}job/example/"))
+            .unwrap();
+        assert!(snapshot.status().stuck);
+        let queue = snapshot.queue_item.unwrap();
+        assert_eq!(queue.id, Some(73));
+        assert!(queue.why.is_none());
+        server.join().unwrap();
+    }
+}
