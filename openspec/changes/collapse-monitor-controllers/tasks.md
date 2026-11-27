@@ -1,7 +1,7 @@
 ## 1. Controller disclosure
 
-- [ ] 1.1 Demonstrate missing keyboard and search behavior in widget tests with two controllers.
-- [ ] 1.2 Implement the shared controller disclosure for both layouts and keep it independent of monitoring.
+- [x] 1.1 Demonstrate missing keyboard and search behavior in widget tests with two controllers.
+- [x] 1.2 Implement the shared controller disclosure for both layouts and keep it independent of monitoring.
 
 ## 2. Verification
 

@@ -29,6 +29,8 @@ mod desktop_theme;
 #[path = "support/notification_activation.rs"]
 mod notification_activation;
 
+#[path = "support/monitor_controller_groups.rs"]
+mod monitor_controller_groups;
 #[path = "support/monitor_queue_state.rs"]
 mod monitor_queue_state;
 

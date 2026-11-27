@@ -9,7 +9,11 @@ use crate::{
     tray,
 };
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
-use std::{collections::VecDeque, path::Path, time::Duration};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    path::Path,
+    time::Duration,
+};
 
 mod about;
 mod alert_controls;
@@ -105,6 +109,7 @@ pub struct Desktop {
     pub search: String,
     compact: bool,
     compact_job: Option<JobKey>,
+    collapsed_controllers: BTreeSet<String>,
     job_order: order::JobOrder,
     pub dark: bool,
     theme_error: bool,
@@ -159,6 +164,7 @@ impl Desktop {
             search: String::new(),
             compact: false,
             compact_job: None,
+            collapsed_controllers: BTreeSet::new(),
             job_order: order::JobOrder::default(),
             visible: true,
             closed: false,
@@ -629,6 +635,8 @@ impl Desktop {
             alerts.invalidate();
         }
         self.configuration = settings.configuration().clone();
+        self.collapsed_controllers
+            .retain(|controller| self.configuration.servers().contains_key(controller));
         self.dark = self.configuration.dark_theme();
         self.policy
             .restore_project_acknowledgements(self.configuration.project_acknowledgements());
@@ -891,12 +899,20 @@ impl Desktop {
                             if jobs.is_empty() {
                                 continue;
                             }
-                            self.job_order.sort(&mut jobs);
+                            count += jobs.len();
                             ui.add_space(10.0);
-                            ui.heading(&settings.display_name);
-                            ui.label(RichText::new(controller).small().weak());
+                            let expanded = if query.is_empty() {
+                                controller_disclosure(ui, &mut self.collapsed_controllers, controller, &settings.display_name)
+                            } else {
+                                ui.heading(&settings.display_name);
+                                true
+                            };
+                            ui.add(egui::Label::new(RichText::new(controller).small().weak()).wrap());
+                            if !expanded {
+                                continue;
+                            }
+                            self.job_order.sort(&mut jobs);
                             for (key, view) in jobs {
-                                count += 1;
                                 ui.push_id((&key.controller, &key.relative_url), |ui| {
                                     egui::Frame::group(ui.style())
                                         .fill(ui.visuals().faint_bg_color)
@@ -1200,6 +1216,38 @@ impl Desktop {
         self.show_queue_confirmation(&ctx);
     }
 }
+fn controller_disclosure(
+    ui: &mut egui::Ui,
+    collapsed: &mut BTreeSet<String>,
+    controller: &str,
+    name: &str,
+) -> bool {
+    let mut expanded = !collapsed.contains(controller);
+    let marker = if expanded { '▾' } else { '▸' };
+    let title = typography::heading(ui, &format!("{marker} {name}"), 20.0);
+    let response = ui
+        .push_id(("monitor-controller", controller), |ui| {
+            ui.add(egui::Button::new(title).wrap())
+        })
+        .inner;
+    if response.clicked() {
+        if expanded {
+            collapsed.insert(controller.to_owned());
+        } else {
+            collapsed.remove(controller);
+        }
+        expanded = !expanded;
+        ui.request_repaint();
+    }
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::Role::DisclosureTriangle);
+        node.set_label(name);
+        node.set_description(controller);
+        node.set_expanded(expanded);
+    });
+    expanded
+}
+
 fn status_color(result: BuildResult, dark: bool) -> Color32 {
     match (result, dark) {
         (BuildResult::Successful, false) => Color32::from_rgb(23, 111, 76),
