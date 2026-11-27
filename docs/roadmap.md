@@ -220,3 +220,14 @@ timestamp in UTC while the item is current. Absent, malformed and
 unrepresentable times leave the rest of the queue cue readable. The
 disposable Jenkins fixture verified the timestamp and exact-ID cancellation.
 See the [queue entry time review](reviews/monitor-queue-entry-time.md).
+
+**Controller disclosure completed (2026-11-28).** Both monitor layouts let
+users collapse controller groups independently. Search reveals matches and
+restores the prior disclosure when cleared. Review fixed explicit
+accessibility actions and preserved the compact layout at minimum size.
+See the [controller groups review](reviews/monitor-controller-groups.md).
+
+The Windows portable ZIP still tells users to install an OpenGL driver,
+although the app now uses Wgpu on Windows. Bring the bundled instructions
+and packaging guide into line with the verified renderer and the local
+release process.
