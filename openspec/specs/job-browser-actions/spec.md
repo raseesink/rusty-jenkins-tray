@@ -22,7 +22,7 @@ Each job card SHALL offer keyboard-accessible Open project and Open console acti
 - **THEN** Open project remains available and Open console is disabled
 
 ### Requirement: Provide contextual default navigation
-Double-clicking a job title SHALL request the observed build console when raw job status is failed, unstable, or building and a last build exists. Otherwise it SHALL request the project page. Acknowledgement SHALL NOT alter this decision. A single click SHALL NOT navigate.
+Double-clicking a job title in either monitor layout SHALL request the observed build console when raw job status is failed, unstable, or building and a last build exists. Otherwise it SHALL request the project page. Acknowledgement SHALL NOT alter this decision. A single click SHALL NOT navigate.
 
 #### Scenario: Acknowledged failure
 - **WHEN** the user double-clicks the title of an acknowledged failed job with a known last build
@@ -31,6 +31,10 @@ Double-clicking a job title SHALL request the observed build console when raw jo
 #### Scenario: Healthy job
 - **WHEN** the user double-clicks the title of a successful idle job
 - **THEN** the browser request targets its project page
+
+#### Scenario: Compact project disclosure
+- **WHEN** the user double-clicks a compact job title
+- **THEN** the first click toggles disclosure and emits no browser request, and the second click opens the contextual destination without toggling disclosure again
 
 ### Requirement: Constrain browser destinations
 Navigation SHALL derive from the configured HTTP(S) controller and a relative selected job directory. It SHALL reject empty, absolute, root-relative, traversal, query, fragment and backslash job references, credential-bearing controllers and destinations outside the controller context. It SHALL NOT use API-provided build URLs or copy vault credentials into browser URLs. Invalid destinations SHALL disable navigation without exposing unsafe URLs.

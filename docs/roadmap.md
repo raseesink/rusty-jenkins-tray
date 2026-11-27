@@ -248,3 +248,9 @@ Current Windows source checks pass. Exact-revision native Windows tray and
 toast verification, publisher-signed fixtures, and the first manually
 published release still need their platform or account prerequisites.
 The original custom-sound choices remain a separate parity gap.
+
+**Compact job navigation completed (2026-11-28).** Double-click opens the
+contextual Jenkins destination in either layout. Compact titles still
+disclose actions by single click or keyboard. The macOS native coverage
+gate and Windows source checks passed. See the
+[compact job navigation review](reviews/compact-job-navigation.md).
