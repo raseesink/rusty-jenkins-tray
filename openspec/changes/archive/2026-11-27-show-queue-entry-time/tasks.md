@@ -6,4 +6,4 @@
 ## 2. Verification
 
 - [x] 2.1 Review the release paths and minimum-window layout, fix findings with regressions, and run the macOS coverage and Windows source gates.
-- [ ] 2.2 Sync and validate the main spec, then archive the change.
+- [x] 2.2 Sync and validate the main spec, then archive the change.
