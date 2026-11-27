@@ -35,14 +35,17 @@ tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
 command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
 gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
 
-remote_commit=$(git ls-remote --tags origin "refs/tags/$tag^{}" | cut -f1) ||
+remote_ref="refs/tags/$tag^{}"
+remote=$(git ls-remote --tags origin "$remote_ref") ||
     fail "could not query origin tag $tag"
-if [[ -z $remote_commit ]]; then
-    remote_commit=$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1) ||
+if [[ -z $remote ]]; then
+    remote_ref="refs/tags/$tag"
+    remote=$(git ls-remote --tags origin "$remote_ref") ||
         fail "could not query origin tag $tag"
 fi
-[[ -n $remote_commit ]] || fail "tag $tag is not on origin; run: git push origin $tag"
-[[ $remote_commit == "$head_commit" ]] || fail "tag $tag on origin points at a different commit"
+[[ -n $remote ]] || fail "tag $tag is not on origin; run: git push origin $tag"
+[[ $remote == "$head_commit"$'\t'"$remote_ref" ]] ||
+    fail "origin tag $tag does not match HEAD"
 
 arch=$(uname -m)
 case "$arch" in

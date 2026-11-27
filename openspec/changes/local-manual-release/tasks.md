@@ -5,7 +5,7 @@
 
 ## 2. macOS release script
 
-- [ ] 2.1 Add `scripts/release-macos.sh` precondition checks (clean tree, `HEAD` exactly at `v<cargo version>`, tag present on origin at the same commit, release not published, macOS asset not already attached); verify each refusal by running it on an untagged commit and a dirty tree and observing a non-zero exit with a readable reason and no release created
+- [x] 2.1 Add `scripts/release-macos.sh` precondition checks (clean tree, `HEAD` exactly at `v<cargo version>`, tag present on origin at the same commit, release not published, macOS asset not already attached); verify each refusal by running it on an untagged commit and a dirty tree and observing a non-zero exit with a readable reason and no release created
 - [x] 2.2 Add build/bundle/zip steps writing `target/release-out/<version>/RustyJenkinsTray-macos-<arch>-<version>.zip` with no fmt/clippy/test/coverage; verify the zip unpacks to a `.app` that passes `codesign --verify` and launches
 - [x] 2.3 Add draft-create, upload (no clobber) and publish-when-both-present steps per design decision 3; verify by `bash -n` and a dry review of the `gh` command sequence
 

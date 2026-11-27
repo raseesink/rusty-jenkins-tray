@@ -33,12 +33,30 @@ def run_fixture(tool, args):
     elif tool == "git":
         if args[0] == "status" and os.environ.get("FIXTURE_STATUS_ERROR"):
             return 128
-        output = {
-            "status": os.environ.get("FIXTURE_DIRTY", ""),
-            "describe": os.environ.get("FIXTURE_TAG", "v0.1.0"),
-            "rev-parse": "fake-commit",
-            "ls-remote": "fake-commit\trefs/tags/v0.1.0^{}",
-        }[args[0]]
+        if args[0] == "rev-parse":
+            output = "fake-commit"
+            if args[-1].startswith("refs/tags/"):
+                output = os.environ.get("FIXTURE_LOCAL_TAG_COMMIT", "fake-commit")
+            if not output:
+                return 128
+        elif args[0] == "ls-remote":
+            ref = args[-1]
+            peeled = ref.endswith("^{}")
+            mode = os.environ.get("FIXTURE_REMOTE_TAG", "annotated")
+            if mode == "failed" or (mode == "failed-lightweight" and not peeled):
+                return 128
+            if mode == "missing" or (mode in ("lightweight", "failed-lightweight") and peeled):
+                return 0
+            output = {
+                "malformed": "fake-commit",
+                "wrong-ref": "fake-commit\trefs/tags/marker",
+                "mismatch": f"other-commit\t{ref}",
+            }.get(mode, f"fake-commit\t{ref}")
+        else:
+            output = {
+                "status": os.environ.get("FIXTURE_DIRTY", ""),
+                "describe": os.environ.get("FIXTURE_TAG", "v0.1.0"),
+            }[args[0]]
         if output:
             print(output)
     elif tool == "cargo":
@@ -174,6 +192,35 @@ class ReleaseTest(unittest.TestCase):
                 self.assertNotIn(["cargo", "build"], [row[:2] for row in trace])
                 self.assertEqual(writes, [])
                 self.assertIsNone(state)
+
+    def test_lightweight_tag_uses_the_exact_origin_ref(self):
+        for platform in PAIR:
+            with self.subTest(platform=platform):
+                result, trace, writes, _ = self.run_release(
+                    platform, None, FIXTURE_REMOTE_TAG="lightweight")
+                self.assert_status(result, True)
+                self.assertIn(["git", "ls-remote", "--tags", "origin", "refs/tags/v0.1.0"], trace)
+                self.assertEqual(writes, ["create", "upload"])
+
+    def test_invalid_release_source_refuses_before_packaging(self):
+        for platform in PAIR:
+            for fixture, message in (
+                ({"FIXTURE_DIRTY": "?? local-file"}, "working tree is not clean"),
+                ({"FIXTURE_LOCAL_TAG_COMMIT": ""}, "could not resolve local tag"),
+                ({"FIXTURE_LOCAL_TAG_COMMIT": "other-commit"}, "HEAD must be at the commit tagged"),
+                ({"FIXTURE_REMOTE_TAG": "missing"}, "is not on origin"),
+                ({"FIXTURE_REMOTE_TAG": "mismatch"}, "origin tag v0.1.0 does not match HEAD"),
+                ({"FIXTURE_REMOTE_TAG": "failed"}, "could not query origin tag"),
+                ({"FIXTURE_REMOTE_TAG": "failed-lightweight"}, "could not query origin tag"),
+                ({"FIXTURE_REMOTE_TAG": "malformed"}, "origin tag v0.1.0 does not match HEAD"),
+                ({"FIXTURE_REMOTE_TAG": "wrong-ref"}, "origin tag v0.1.0 does not match HEAD"),
+            ):
+                with self.subTest(platform=platform, fixture=fixture):
+                    result, trace, writes, state = self.run_release(platform, None, **fixture)
+                    self.assert_status(result, False, message)
+                    self.assertNotIn(["cargo", "build"], [row[:2] for row in trace])
+                    self.assertEqual(writes, [])
+                    self.assertIsNone(state)
 
     def test_unexpected_drafts_stop_before_build(self):
         for platform, (own, other) in PAIR.items():

@@ -79,6 +79,9 @@ any release, when:
   for a different version or architecture;
 - local output for that version already exists in `target/release-out/`.
 
+Other tags on the release commit are allowed. Both scripts require successful
+Git checks for the clean tree and exact version ref on `origin` before building.
+
 The Windows script also fails before uploading if the extracted package fails
 its byte/digest checks or the native smoke (see `docs/packaging.md`).
 

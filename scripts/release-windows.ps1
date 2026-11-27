@@ -44,14 +44,18 @@ if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Fail 'the GitHub CLI 
 gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { Fail 'gh is not authenticated; run: gh auth login' }
 
-$remote = git ls-remote --tags origin "refs/tags/$tag^{}"
+$remoteRef = "refs/tags/$tag^{}"
+$remote = git ls-remote --tags origin $remoteRef
 if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
 if (-not $remote) {
-    $remote = git ls-remote --tags origin "refs/tags/$tag"
+    $remoteRef = "refs/tags/$tag"
+    $remote = git ls-remote --tags origin $remoteRef
     if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
 }
 if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
-if (($remote -split "`t")[0] -cne $headCommit) { Fail "tag $tag on origin points at a different commit" }
+if ($remote -isnot [string] -or $remote -cne "$headCommit`t$remoteRef") {
+    Fail "origin tag $tag does not match HEAD"
+}
 
 $asset = "RustyJenkinsTray-windows-x64-$version.zip"
 $macosAssets = @(
