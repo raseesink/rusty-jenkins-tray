@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Prove the compact title misses browser navigation with real successive pointer clicks.
-- [ ] 1.2 Share contextual navigation across layouts and preserve single-click and keyboard disclosure.
+- [x] 1.1 Prove the compact title misses browser navigation with real successive pointer clicks.
+- [x] 1.2 Share contextual navigation across layouts and preserve single-click and keyboard disclosure.
 
 ## 2. Review and verification
 

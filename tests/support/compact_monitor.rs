@@ -184,3 +184,27 @@ fn compact_selection_clears_when_a_project_is_removed_in_settings() {
     assert!(h.query_by_label("Platform / API").is_some());
     assert!(h.query_by_label("Open console").is_none());
 }
+
+#[test]
+fn compact_title_double_click_opens_the_contextual_destination_once() {
+    let mut h = navigation_harness();
+    h.get_by_label("Acknowledge project").click_accesskit();
+    h.run();
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Open console").is_none());
+
+    for disclosed in [true, false] {
+        h.state_mut().1.clear();
+        h.run_steps(30);
+        h.get_by_label("Platform / API").click();
+        h.run();
+        assert!(h.state().1.is_empty());
+        assert_eq!(h.query_by_label("Open console").is_some(), disclosed);
+
+        h.get_by_label("Platform / API").click();
+        h.run();
+        assert_eq!(h.state().1, ["https://ci.example/job/api/42/console"]);
+        assert_eq!(h.query_by_label("Open console").is_some(), disclosed);
+    }
+}

@@ -960,13 +960,13 @@ impl Desktop {
                                                 }
                                             };
                                             let mut expanded = true;
-                                            if self.compact {
+                                            let double_clicked = if self.compact {
                                                 expanded = compact_job.as_ref() == Some(key);
                                                 ui.horizontal_wrapped(|ui| {
-                                                    if ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
-                                                        .on_hover_text("Show or hide job actions and details")
-                                                        .clicked()
-                                                    {
+                                                    let response = ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
+                                                        .on_hover_text("Click for job actions and details. Double-click to open Jenkins.");
+                                                    let double_clicked = response.double_clicked();
+                                                    if response.clicked() && !double_clicked {
                                                         expanded = !expanded;
                                                         compact_job = expanded.then(|| key.clone());
                                                     }
@@ -974,17 +974,19 @@ impl Desktop {
                                                     if let Some(date) = self.job_order.date_label(view) {
                                                         ui.label(RichText::new(date).small().weak());
                                                     }
-                                                });
+                                                    double_clicked
+                                                }).inner
                                             } else {
-                                                let response = ui.add(egui::Label::new(
+                                                ui.add(egui::Label::new(
                                                     typography::heading(ui, title, 20.0),
                                                 ).sense(egui::Sense::click()))
-                                                    .on_hover_text("Double-click to open the project or a failed/running build console");
-                                                if response.double_clicked()
-                                                    && let Some(destinations) = &destinations
-                                                {
-                                                    ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
-                                                }
+                                                    .on_hover_text("Double-click to open the project or a failed/running build console")
+                                                    .double_clicked()
+                                            };
+                                            if double_clicked
+                                                && let Some(destinations) = &destinations
+                                            {
+                                                ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
                                             }
                                             if friendly.is_some() {
                                                 ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
