@@ -964,7 +964,7 @@ impl Desktop {
                                                 expanded = compact_job.as_ref() == Some(key);
                                                 ui.horizontal_wrapped(|ui| {
                                                     let response = ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
-                                                        .on_hover_text("Click for job actions and details. Double-click to open Jenkins.");
+                                                        .on_hover_text("Click to show or hide job actions. Double-click to open Jenkins.");
                                                     let double_clicked = response.double_clicked();
                                                     if response.clicked() && !double_clicked {
                                                         expanded = !expanded;

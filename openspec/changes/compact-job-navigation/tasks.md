@@ -5,5 +5,5 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Review pointer and keyboard handling, including invalid destinations, and fix any findings.
-- [ ] 2.2 Run formatting, strict Clippy, full macOS coverage and Windows cross-checks.
+- [x] 2.1 Review pointer and keyboard handling, including invalid destinations, and fix any findings.
+- [x] 2.2 Run formatting, strict Clippy, full macOS coverage and Windows cross-checks.
