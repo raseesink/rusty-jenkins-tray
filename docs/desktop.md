@@ -27,6 +27,11 @@ Settings also offers immediate-save build-activity filters. Accepted events appe
 
 The window groups jobs by controller, searches hierarchical names without case sensitivity, offers light/dark themes, and shows raw status, build number and stale errors. Build/project acknowledgement changes effective tray health without overwriting raw rows. Refresh supersedes the accepted worker revision; obsolete results cannot replace current state. Cancel remains cooperative and does not interrupt a blocking read.
 
+Select a controller heading with the mouse or keyboard to collapse or expand
+its jobs. Collapsing affects the visible rows in both layouts while monitoring
+and accepted build actions continue. Search shows matching rows regardless of
+disclosure, and clearing the search restores the session's group choices.
+
 Enable **Compact view** beside search to scan more jobs at once. Select a
 job's title with the mouse or keyboard to show its actions and build details.
 Selecting another title closes the previous job. Build requests and their

@@ -1227,10 +1227,15 @@ fn controller_disclosure(
     let title = typography::heading(ui, &format!("{marker} {name}"), 20.0);
     let response = ui
         .push_id(("monitor-controller", controller), |ui| {
+            ui.spacing_mut().button_padding.y = 0.0;
             ui.add(egui::Button::new(title).wrap())
         })
         .inner;
-    if response.clicked() {
+    use egui::accesskit::Action::{Collapse, Expand};
+    let change = if expanded { Collapse } else { Expand };
+    if response.clicked()
+        || ui.input(|input| input.has_accesskit_action_request(response.id, change))
+    {
         if expanded {
             collapsed.insert(controller.to_owned());
         } else {
@@ -1244,6 +1249,8 @@ fn controller_disclosure(
         node.set_label(name);
         node.set_description(controller);
         node.set_expanded(expanded);
+        node.add_action(Expand);
+        node.add_action(Collapse);
     });
     expanded
 }
