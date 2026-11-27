@@ -95,6 +95,12 @@ pub struct QueueItem {
     pub stuck: bool,
     #[serde(default, deserialize_with = "queue_reason")]
     pub why: Option<String>,
+    #[serde(
+        default,
+        rename = "inQueueSince",
+        deserialize_with = "queue_entry_time"
+    )]
+    pub in_queue_since: Option<u64>,
 }
 
 fn queue_reason<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
@@ -102,6 +108,11 @@ fn queue_reason<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<St
         serde_json::Value::String(reason) => Some(reason),
         _ => None,
     })
+}
+
+fn queue_entry_time<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<u64>, D::Error> {
+    let value = serde_json::Value::deserialize(source)?;
+    Ok(value.as_u64().filter(|ms| *ms > 0))
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -195,7 +206,7 @@ impl JenkinsClient {
     }
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
-        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck,why],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
+        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck,why,inQueueSince],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

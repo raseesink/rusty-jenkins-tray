@@ -104,10 +104,16 @@ pub(super) fn queue_status(view: &JobView) -> Option<String> {
     } else {
         "Queued"
     };
-    Some(match text(item.why.as_deref(), 256) {
-        Some(reason) => format!("{label} · {reason}"),
-        None => label.into(),
-    })
+    let mut cue = label.to_owned();
+    if let Some(since) = item.in_queue_since.and_then(observed_time) {
+        cue.push_str(" · Since ");
+        cue.push_str(&format_utc(since));
+    }
+    if let Some(reason) = text(item.why.as_deref(), 256) {
+        cue.push_str(" · ");
+        cue.push_str(&reason);
+    }
+    Some(cue)
 }
 
 pub(super) fn running_estimate(

@@ -3925,6 +3925,7 @@ fn queued_update(number: u64) -> WorkerUpdate {
         id: Some(number),
         stuck: false,
         why: None,
+        in_queue_since: Some(1_700_000_000_123),
     });
     report
 }

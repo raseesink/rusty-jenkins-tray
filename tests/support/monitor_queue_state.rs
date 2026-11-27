@@ -19,7 +19,10 @@ fn queue_presence_and_reason_are_visible_with_a_running_build_in_both_layouts() 
     for compact in [false, true] {
         let (mut desktop, monitor, _) = setup(config());
         let reason = "<agent> busy.\nWaiting for an executor.";
-        let base = observation(serde_json::json!({"why": reason}));
+        let base = observation(serde_json::json!({
+            "why": reason,
+            "inQueueSince": 1_700_000_000_123_u64,
+        }));
         monitor.borrow_mut().updates.push(base.clone());
         desktop.tick(&egui::Context::default(), 0);
         let mut h = Harness::builder()
@@ -34,7 +37,8 @@ fn queue_presence_and_reason_are_visible_with_a_running_build_in_both_layouts() 
                 .next()
                 .is_some()
         );
-        let rendered = "Queued · <agent> busy. Waiting for an executor.";
+        let rendered =
+            "Queued · Since 2023-11-14 22:13:20 UTC · <agent> busy. Waiting for an executor.";
         h.get_all_by_label(rendered).next().unwrap().scroll_to_me();
         h.run();
         let cue = h.get_all_by_label(rendered).next().unwrap();
@@ -56,9 +60,10 @@ fn queue_presence_and_reason_are_visible_with_a_running_build_in_both_layouts() 
                 h.query_by_label_contains("Waiting for an executor")
                     .is_none()
             );
+            assert!(h.query_by_label_contains("Since 2023-11-14").is_none());
         }
         monitor.borrow_mut().updates.push(observation(
-            serde_json::json!({"stuck": true, "why": " \n " }),
+            serde_json::json!({"stuck": true, "why": " \n ", "inQueueSince": u64::MAX}),
         ));
         h.state_mut().tick(&ctx, 250);
         h.run();

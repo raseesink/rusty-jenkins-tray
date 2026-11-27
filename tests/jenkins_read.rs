@@ -142,11 +142,13 @@ fn reads_exact_queue_identity_without_changing_health_or_history() {
     for id in [0, 1, 9_007_199_254_740_993, u64::MAX] {
         for stuck in [false, true] {
             let body = format!(
-                r#"{{"name":"job","color":"red_anime","queueItem":{{"id":{id},"stuck":{stuck}}},"lastBuild":{{"number":42}},"lastSuccessfulBuild":{{"number":40}},"lastFailedBuild":{{"number":41}}}}"#
+                r#"{{"name":"job","color":"red_anime","queueItem":{{"id":{id},"stuck":{stuck},"inQueueSince":1700000000123}},"lastBuild":{{"number":42}},"lastSuccessfulBuild":{{"number":40}},"lastFailedBuild":{{"number":41}}}}"#
             );
             let (url, server) = fixture(response(200, &body), Duration::ZERO);
             let snapshot = client(&url).snapshot(&format!("{url}job/a/")).unwrap();
-            assert_eq!(snapshot.queue_item.as_ref().unwrap().id, Some(id));
+            let queue = snapshot.queue_item.as_ref().unwrap();
+            assert_eq!(queue.id, Some(id));
+            assert_eq!(queue.in_queue_since, Some(1_700_000_000_123));
             assert_eq!(snapshot.status().result, BuildResult::Failed);
             assert!(snapshot.status().building);
             assert_eq!(snapshot.status().stuck, stuck);
@@ -155,7 +157,7 @@ fn reads_exact_queue_identity_without_changing_health_or_history() {
             assert_eq!(snapshot.last_failed_build.unwrap().number, 41);
             let request = server.join().unwrap();
             assert!(request.starts_with("GET /jenkins/job/a/api/json?tree="));
-            assert!(request.contains("queueItem%5Bid%2Cstuck%2Cwhy%5D"));
+            assert!(request.contains("queueItem%5Bid%2Cstuck%2Cwhy%2CinQueueSince%5D"));
         }
     }
 }
@@ -499,6 +501,31 @@ fn malformed_optional_queue_reason_does_not_invalidate_queue_identity() {
         let queue = snapshot.queue_item.unwrap();
         assert_eq!(queue.id, Some(73));
         assert!(queue.why.is_none());
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn invalid_queue_times_preserve_identity_status_and_reason() {
+    for since in [
+        "",
+        ",\"inQueueSince\":null",
+        ",\"inQueueSince\":0",
+        ",\"inQueueSince\":-1",
+        ",\"inQueueSince\":0.5",
+        ",\"inQueueSince\":\"1700000000123\"",
+        ",\"inQueueSince\":{}",
+    ] {
+        let body = format!(
+            r#"{{"name":"job","color":"blue","queueItem":{{"id":73,"stuck":true,"why":"busy"{since}}}}}"#
+        );
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        let snapshot = client(&url).snapshot(&url).unwrap();
+        assert!(snapshot.status().stuck);
+        let queue = snapshot.queue_item.unwrap();
+        assert_eq!(queue.id, Some(73));
+        assert_eq!(queue.why.as_deref(), Some("busy"));
+        assert_eq!(queue.in_queue_since, None);
         server.join().unwrap();
     }
 }
