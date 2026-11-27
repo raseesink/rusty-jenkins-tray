@@ -111,8 +111,9 @@ fn queue_reason<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<St
 }
 
 fn queue_entry_time<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<u64>, D::Error> {
-    let value = serde_json::Value::deserialize(source)?;
-    Ok(value.as_u64().filter(|ms| *ms > 0))
+    let value = Box::<serde_json::value::RawValue>::deserialize(source)?;
+    // Parse this optional field separately so JSON numbers outside u64 do not fail the snapshot.
+    Ok(value.get().parse::<u64>().ok().filter(|ms| *ms > 0))
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]

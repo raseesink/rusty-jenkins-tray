@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
 #[path = "live_plugins.rs"]
@@ -482,17 +482,22 @@ pub fn acceptance(runtime: Runtime) {
     assert_eq!(aborted.status().result, BuildResult::Aborted);
     println!("PASS numbered abort and observed aborted completion");
 
+    let before_queue = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     anonymous
         .trigger_build(&server.job("queued"))
         .expect("blocked fixture submission");
-    let id = observe("observed queue identity", || {
+    let (id, queued_since) = observe("observed queue identity", || {
         anonymous
             .snapshot(&server.job("queued"))
             .unwrap()
             .queue_item
-            .and_then(|q| q.id)
+            .and_then(|q| Some((q.id?, q.in_queue_since)))
     });
     assert!(id > 0);
+    let queued_since = Duration::from_millis(queued_since.expect("Jenkins queue entry time"));
+    let after_queue = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    assert!(queued_since + Duration::from_millis(1) >= before_queue);
+    assert!(queued_since <= after_queue);
     anonymous
         .cancel_queue_item(id)
         .expect("exact-ID queue cancellation acknowledgement");
@@ -511,7 +516,7 @@ pub fn acceptance(runtime: Runtime) {
             .last_build
             .is_none()
     );
-    println!("PASS anonymous observed-ID queue cancellation and subsequent absence");
+    println!("PASS observed queue entry time, exact-ID cancellation and subsequent absence");
 
     // Review probe: failure must clean an actively running build process, not
     // only an idle Java controller after all builds finished.

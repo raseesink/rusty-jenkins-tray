@@ -513,6 +513,7 @@ fn invalid_queue_times_preserve_identity_status_and_reason() {
         ",\"inQueueSince\":0",
         ",\"inQueueSince\":-1",
         ",\"inQueueSince\":0.5",
+        ",\"inQueueSince\":1e400",
         ",\"inQueueSince\":\"1700000000123\"",
         ",\"inQueueSince\":{}",
     ] {
@@ -528,4 +529,9 @@ fn invalid_queue_times_preserve_identity_status_and_reason() {
         assert_eq!(queue.in_queue_since, None);
         server.join().unwrap();
     }
+
+    let malformed = r#"{"name":"job","color":"blue","queueItem":{"inQueueSince":truX}}"#;
+    let (url, server) = fixture(response(200, malformed), Duration::ZERO);
+    assert_eq!(client(&url).snapshot(&url), Err(ReadError::InvalidPayload));
+    server.join().unwrap();
 }
