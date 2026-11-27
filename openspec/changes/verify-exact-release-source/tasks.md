@@ -1,7 +1,7 @@
 ## 1. Source preflight
 
-- [ ] 1.1 Reproduce the competing-tag and failed status checks with release fixtures.
-- [ ] 1.2 Validate clean status and resolve the exact local and remote version refs in both scripts.
+- [x] 1.1 Reproduce the competing-tag and failed status checks with release fixtures.
+- [x] 1.2 Validate clean status and resolve the exact local and remote version refs in both scripts.
 
 ## 2. Verification
 

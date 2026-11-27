@@ -23,26 +23,33 @@ if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { Fail 'run this on Windows' 
 
 # --- Preconditions -----------------------------------------------------------
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail 'cargo is required on PATH' }
-if (git status --porcelain) { Fail 'working tree is not clean; commit or stash first' }
+$worktree = git status --porcelain --untracked-files=all
+if ($LASTEXITCODE -ne 0) { Fail 'could not verify a clean working tree' }
+if ($worktree) { Fail 'working tree is not clean; commit or stash first' }
 
 $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { Fail 'could not read the Cargo package version' }
 $version = $metadata.packages[0].version
 $tag = "v$version"
 
-$headTag = git describe --exact-match --tags HEAD 2>$null
-if ($LASTEXITCODE -ne 0) { $headTag = '' }
-if ($headTag -cne $tag) {
-    Fail "HEAD must be exactly tag $tag (Cargo version $version); found '$(if ($headTag) { $headTag } else { 'no tag' })'"
+$headCommit = git rev-parse --verify 'HEAD^{commit}'
+if ($LASTEXITCODE -ne 0) { Fail 'could not resolve HEAD' }
+$tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}" 2>$null
+if ($LASTEXITCODE -ne 0) { Fail "could not resolve local tag $tag" }
+if ($tagCommit -cne $headCommit) {
+    Fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
 }
 
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Fail 'the GitHub CLI (gh) is required' }
 gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { Fail 'gh is not authenticated; run: gh auth login' }
 
-$headCommit = git rev-parse HEAD
 $remote = git ls-remote --tags origin "refs/tags/$tag^{}"
-if (-not $remote) { $remote = git ls-remote --tags origin "refs/tags/$tag" }
+if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
+if (-not $remote) {
+    $remote = git ls-remote --tags origin "refs/tags/$tag"
+    if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
+}
 if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
 if (($remote -split "`t")[0] -cne $headCommit) { Fail "tag $tag on origin points at a different commit" }
 

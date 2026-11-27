@@ -17,23 +17,30 @@ cd -- "$project_root"
 
 # --- Preconditions -----------------------------------------------------------
 command -v cargo > /dev/null || fail 'cargo is required on PATH'
-[[ -z $(git status --porcelain) ]] || fail 'working tree is not clean; commit or stash first'
+worktree=$(git status --porcelain --untracked-files=all) ||
+    fail 'could not verify a clean working tree'
+[[ -z $worktree ]] || fail 'working tree is not clean; commit or stash first'
 
 version=$(cargo metadata --no-deps --format-version 1 --locked |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
 [[ -n $version ]] || fail 'could not read the Cargo package version'
 tag="v$version"
 
-head_tag=$(git describe --exact-match --tags HEAD 2> /dev/null || true)
-[[ $head_tag == "$tag" ]] ||
-    fail "HEAD must be exactly tag $tag (Cargo version $version); found '${head_tag:-no tag}'"
+head_commit=$(git rev-parse --verify 'HEAD^{commit}') || fail 'could not resolve HEAD'
+tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
+    fail "could not resolve local tag $tag"
+[[ $tag_commit == "$head_commit" ]] ||
+    fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
 
 command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
 gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
 
-head_commit=$(git rev-parse HEAD)
-remote_commit=$(git ls-remote --tags origin "refs/tags/$tag^{}" | cut -f1)
-[[ -n $remote_commit ]] || remote_commit=$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)
+remote_commit=$(git ls-remote --tags origin "refs/tags/$tag^{}" | cut -f1) ||
+    fail "could not query origin tag $tag"
+if [[ -z $remote_commit ]]; then
+    remote_commit=$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1) ||
+        fail "could not query origin tag $tag"
+fi
 [[ -n $remote_commit ]] || fail "tag $tag is not on origin; run: git push origin $tag"
 [[ $remote_commit == "$head_commit" ]] || fail "tag $tag on origin points at a different commit"
 

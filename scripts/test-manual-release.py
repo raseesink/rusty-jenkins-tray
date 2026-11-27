@@ -31,6 +31,8 @@ def run_fixture(tool, args):
     if tool == "uname":
         print({"-s": "Darwin", "-m": "arm64"}[args[0]])
     elif tool == "git":
+        if args[0] == "status" and os.environ.get("FIXTURE_STATUS_ERROR"):
+            return 128
         output = {
             "status": os.environ.get("FIXTURE_DIRTY", ""),
             "describe": os.environ.get("FIXTURE_TAG", "v0.1.0"),
@@ -153,6 +155,25 @@ class ReleaseTest(unittest.TestCase):
                     self.assert_status(result, True)
                     self.assertEqual(writes, actions)
                     self.assertEqual(state, expected)
+
+    def test_competing_tag_uses_the_exact_version_ref(self):
+        for platform in PAIR:
+            with self.subTest(platform=platform):
+                result, trace, writes, _ = self.run_release(
+                    platform, None, FIXTURE_TAG="build-marker")
+                self.assert_status(result, True)
+                self.assertIn(["git", "rev-parse", "--verify", "refs/tags/v0.1.0^{commit}"], trace)
+                self.assertEqual(writes, ["create", "upload"])
+
+    def test_failed_git_status_refuses_before_packaging(self):
+        for platform in PAIR:
+            with self.subTest(platform=platform):
+                result, trace, writes, state = self.run_release(
+                    platform, None, FIXTURE_STATUS_ERROR="1")
+                self.assert_status(result, False, "could not verify a clean working tree")
+                self.assertNotIn(["cargo", "build"], [row[:2] for row in trace])
+                self.assertEqual(writes, [])
+                self.assertIsNone(state)
 
     def test_unexpected_drafts_stop_before_build(self):
         for platform, (own, other) in PAIR.items():
