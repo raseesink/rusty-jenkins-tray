@@ -207,3 +207,15 @@ Compact rows show the selected UTC date. Keyboard operation, ties, missing
 dates and stable disclosure passed widget tests. Native macOS smoke and strict
 coverage passed alongside Windows source checks. See the
 [monitor history review](reviews/monitor-build-history-order.md).
+
+**Monitor queue state completed (2026-11-27).** Both layouts show queued work
+and a readable Jenkins reason alongside the independent build state. Review
+preserved observation identity when the reason is malformed and removed a
+stuck cue from cancelled reports. The native macOS coverage gate, disposable
+Jenkins core suite and Windows source checks passed. See the
+[queue state review](reviews/monitor-queue-state.md).
+
+The next monitor parity gap is the queue entry time. The original app shows
+the Jenkins queue timestamp in the stuck-job tooltip. Explore restoring that
+timestamp on fresh observations while keeping optional metadata independent
+of cancellation.
