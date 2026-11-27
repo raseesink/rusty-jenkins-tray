@@ -111,6 +111,9 @@ fn archive_has_only_declared_files_exact_bytes_digest_and_reproducible_metadata(
         .read_to_string(&mut readme)
         .unwrap();
     assert!(readme.contains("unsigned") && readme.contains("Credential Manager"));
+    assert!(readme.contains("a graphics adapter supported by Wgpu"));
+    assert!(readme.contains("Local release builds use a static C runtime."));
+    assert!(!readme.contains("working OpenGL driver"));
     zip.extract(dir.path().join("extracted")).unwrap();
     assert_eq!(
         fs::read(

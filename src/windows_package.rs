@@ -12,7 +12,17 @@ use zip::{ZipWriter, write::SimpleFileOptions};
 const USAGE: &str = "Usage: package-windows EXECUTABLE OUTPUT.zip";
 pub const ROOT: &str = "RustyJenkinsTray/";
 pub const EXECUTABLE: &str = "rusty-jenkins-tray.exe";
-const INSTRUCTIONS: &str = "Rusty Jenkins Tray - unsigned Windows x64 development package\r\n\r\nExtract this entire ZIP to a folder, then run rusty-jenkins-tray.exe.\r\nRequires Windows 10 or later and a working OpenGL driver.\r\nCI builds with a static C runtime. This archive is not a signed installer.\r\nSettings use the standard per-user RustyJenkinsTray/settings.json location;\r\ncredentials remain in Windows Credential Manager, never in this folder.\r\nClosing the window hides to the tray; use the tray menu to reopen or Quit.\r\nDelete this folder to remove the executable; settings and credentials remain.\r\nManifest SHA-256 checks bytes, not publisher trust.\r\n";
+const INSTRUCTIONS: &str = concat!(
+    "Rusty Jenkins Tray - unsigned Windows x64 development package\r\n\r\n",
+    "Extract this entire ZIP to a folder, then run rusty-jenkins-tray.exe.\r\n",
+    "Requires Windows 10 or later and a graphics adapter supported by Wgpu.\r\n",
+    "Local release builds use a static C runtime.\r\n",
+    "Settings use the standard per-user RustyJenkinsTray/settings.json location.\r\n",
+    "Credentials remain in Windows Credential Manager.\r\n",
+    "Closing the window hides it to the tray. Use the tray menu to reopen or quit.\r\n",
+    "Delete this folder to remove the executable. Settings and credentials remain.\r\n",
+    "The manifest records the executable's SHA-256 for an integrity check.\r\n",
+);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PackageError {

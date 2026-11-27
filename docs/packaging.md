@@ -50,7 +50,10 @@ try {
 cargo run --bin package-windows --locked -- target/x86_64-pc-windows-msvc/release/rusty-jenkins-tray.exe target/package/RustyJenkinsTray-windows-x64-dev.zip
 ```
 
-Extract the complete ZIP and run `RustyJenkinsTray/rusty-jenkins-tray.exe`. This unsigned development package targets Windows 10 or later with an OpenGL driver. It has no installer, code signature, login registration or automatic updates. Windows policy may require a trusted publisher for distribution; signing remains release work.
+Extract the complete ZIP and run `RustyJenkinsTray/rusty-jenkins-tray.exe`. The
+unsigned development package requires Windows 10 or later and a graphics adapter
+supported by Wgpu. Local release builds use a static C runtime. See the
+[manual release procedure](releasing.md).
 
 The archive contains exactly the executable, `manifest.json` and `README.txt` under `RustyJenkinsTray/`. The manifest records the Cargo version, application ID, architecture, fixed executable name and SHA-256 of the archived bytes. It is an integrity record, not proof of publisher trust. The packager validates PE headers/sections, x64 PE32+ architecture, executable/non-DLL characteristics, GUI/CUI subsystem and a file-backed executable entry. It does not prove arbitrary DLL dependency closure or Windows loader acceptance. Identical input bytes generate identical ZIP bytes. The command can run on macOS to package an already-built Windows executable; that does not run Windows code.
 
