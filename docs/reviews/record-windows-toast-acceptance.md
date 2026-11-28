@@ -24,3 +24,7 @@ x64 COFF objects. The optional link attempt stopped because the local
 llvm-mingw installation lacked the Rust GNU target's libgcc and libgcc_eh
 archives. Interactive Windows activation still requires the signed-in
 Windows session and actual clicks.
+
+Both macOS gates passed 653 test executions, with all 10,869 lines,
+1,157 functions and 16,566 regions covered. The Intel gate ran under
+Rosetta. All 48 OpenSpec capabilities passed strict validation.

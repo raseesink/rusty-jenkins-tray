@@ -363,3 +363,10 @@ macOS development ZIPs were refused. See the
 The Windows acceptance run and actual publisher-signed package fixtures
 remain the next platform evidence. The checkout still needs production
 feed trust before the desktop can offer published updates.
+
+**Recorded Windows toast acceptance completed (2026-11-28).** The local
+Windows runner can capture the manual three-click probe with the coverage
+and package evidence of the same revision. The PowerShell tests verify
+the evidence contract and source checks. The next milestone requires
+running the opt-in probe on an interactive Windows desktop. See the
+[recorded Windows toast review](reviews/record-windows-toast-acceptance.md).

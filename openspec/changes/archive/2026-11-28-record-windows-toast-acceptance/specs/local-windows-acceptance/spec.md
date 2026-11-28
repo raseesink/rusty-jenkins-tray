@@ -13,3 +13,18 @@ The Windows acceptance command SHALL offer an opt-in manual toast stage after au
 
 - **WHEN** the probe fails, runs zero tests or omits a click witness
 - **THEN** the opt-in run fails at the toast stage and preserves the existing coverage and package evidence
+
+#### Scenario: The checkout changes before the manual probe
+
+- **WHEN** the checkout differs from the recorded clean revision after package smoke
+- **THEN** the runner fails the manual stage before launching the probe
+
+## MODIFIED Requirements
+
+### Requirement: Bind evidence to the tested revision
+
+Evidence SHALL identify the start commit and platform target, record each completed stage, and indicate success only after the final source check and extracted-package verification pass. A command SHALL preserve existing evidence directories and restore its caller's directory and process settings. Positive publisher signatures and real Jenkins acceptance SHALL remain separate. An automated result without a requested toast probe SHALL NOT imply a manual click result.
+
+#### Scenario: Source changes during a run
+- **WHEN** HEAD or worktree cleanliness changes before the final source check
+- **THEN** the command fails and leaves a record of its original commit and completed stages

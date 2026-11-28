@@ -6,4 +6,4 @@
 ## 2. Review and verify
 
 - [x] 2.1 Review target, source binding and failure routing. Fix findings and run the PowerShell contract suite, Windows source checks and strict OpenSpec validation.
-- [ ] 2.2 Retain macOS coverage evidence and the separate real Windows click requirement. Sync and archive this runner change after review.
+- [x] 2.2 Retain macOS coverage evidence and the separate real Windows click requirement. Sync and archive this runner change after review.
