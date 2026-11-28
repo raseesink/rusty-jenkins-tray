@@ -5,5 +5,5 @@
 
 ## 2. Review and verify
 
-- [ ] 2.1 Verify filtering, bounded payloads, batch isolation and single-event behavior.
-- [ ] 2.2 Pass the full macOS coverage gate, formatting, strict Clippy and Windows source checks.
+- [x] 2.1 Verify filtering, bounded payloads, batch isolation and single-event behavior.
+- [x] 2.2 Pass the full macOS coverage gate, formatting, strict Clippy and Windows source checks.

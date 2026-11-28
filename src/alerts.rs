@@ -20,11 +20,17 @@ impl AlertMessage {
         sound: bool,
     ) -> Self {
         let [first, second] = previews.map(|(event, controller)| {
+            let path = event.path.join(" / ");
+            let job = match path.char_indices().rev().nth(39) {
+                Some((start, first)) if start > 0 => {
+                    format!("…{}", plain(&path[start + first.len_utf8()..], 39))
+                }
+                _ => plain(&path, 40),
+            };
             format!(
-                "{} · #{} · {}",
+                "{} · #{} · {job}",
                 plain(controller, 30),
                 event.build_number,
-                plain(&event.path.join(" / "), 40),
             )
         });
         let mut body = format!("{first} | {second}");

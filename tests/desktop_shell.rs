@@ -2627,20 +2627,7 @@ fn simultaneous_regressions_share_a_native_alert_but_keep_individual_activity() 
         {
             let mut view = prototype.clone();
             view.path = vec![name.into()];
-            let successful = (index == 3) == (number == 2);
-            let (color, result) = if successful {
-                ("blue", "SUCCESS")
-            } else {
-                ("red", "FAILURE")
-            };
-            view.snapshot = Some(
-                serde_json::from_value(serde_json::json!({
-                    "name": name,
-                    "color": color,
-                    "lastBuild": {"number": number, "building": false, "result": result}
-                }))
-                .unwrap(),
-            );
+            set_alert_build(&mut view, name, number, (index == 3) == (number == 2));
             let mut key = key.clone();
             key.relative_url = format!("job/{index}/");
             refresh.report.jobs.insert(key, view);
@@ -2648,15 +2635,7 @@ fn simultaneous_regressions_share_a_native_alert_but_keep_individual_activity() 
         monitor.borrow_mut().updates.push(refresh);
         desktop.tick(&ctx, number * 125);
     }
-    // The management check is queued after the notifications and completes
-    // only after the worker has processed them.
-    desktop.alerts.as_mut().unwrap().check().unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while desktop.alerts.as_ref().unwrap().management_pending() {
-        assert!(std::time::Instant::now() < deadline);
-        desktop.tick(&ctx, 375);
-        std::thread::yield_now();
-    }
+    finish_queued_alerts(&mut desktop, &ctx);
     let state = state.lock().unwrap();
     assert_eq!(state.messages.len(), 2);
     assert_eq!(state.messages[0].title, "3 builds regressed");
@@ -2667,6 +2646,118 @@ fn simultaneous_regressions_share_a_native_alert_but_keep_individual_activity() 
     assert!(state.messages[0].sound);
     assert_eq!(state.messages[1].title, "Build fixed");
     assert_eq!(desktop.activity.len(), 4);
+}
+
+fn set_alert_build(view: &mut JobView, name: &str, number: u64, successful: bool) {
+    let (color, result) = if successful {
+        ("blue", "SUCCESS")
+    } else {
+        ("red", "FAILURE")
+    };
+    view.snapshot = Some(
+        serde_json::from_value(serde_json::json!({
+            "name": name,
+            "color": color,
+            "lastBuild": {"number": number, "building": false, "result": result}
+        }))
+        .unwrap(),
+    );
+}
+
+fn finish_queued_alerts(desktop: &mut Desktop, ctx: &egui::Context) {
+    // The permission check completes after the earlier commands.
+    desktop.alerts.as_mut().unwrap().check().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while desktop.alerts.as_ref().unwrap().management_pending() {
+        assert!(std::time::Instant::now() < deadline);
+        desktop.tick(ctx, 375);
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn regression_groups_keep_job_leaves_and_exclude_filtered_or_repeated_observations() {
+    use rusty_jenkins_tray::alerts::{AlertService, DeliverySettings, SoundKind};
+    let directory = tempfile::tempdir().unwrap();
+    let sound = directory.path().join("failed.wav");
+    let mut configuration = config();
+    configuration.set_delivery(DeliverySettings {
+        enabled: true,
+        sound: true,
+    });
+    configuration
+        .set_custom_sound(SoundKind::Failed, sound.to_str().unwrap())
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(configuration);
+    let state = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+    desktop.alerts = Some(AlertService::spawn(Box::new(FakeAlerts(state.clone()))));
+    let ctx = egui::Context::default();
+    let mut baseline = update(0);
+    let (key, prototype) = baseline.report.jobs.pop_first().unwrap();
+    let names = [
+        "API 🔧",
+        "Worker <&>",
+        "Acknowledged",
+        "Stale",
+        "Next refresh",
+    ];
+    for (index, name) in names.into_iter().enumerate() {
+        let mut view = prototype.clone();
+        view.path = vec!["親".repeat(100), name.into()];
+        set_alert_build(&mut view, name, 1, true);
+        baseline.report.jobs.insert(
+            JobKey {
+                relative_url: format!("job/{index}/"),
+                ..key.clone()
+            },
+            view,
+        );
+    }
+    monitor.borrow_mut().updates.push(baseline.clone());
+    desktop.tick(&ctx, 0);
+    assert!(
+        desktop
+            .acknowledge_project(
+                &JobKey {
+                    relative_url: "job/2/".into(),
+                    ..key.clone()
+                },
+                true
+            )
+            .unwrap()
+    );
+
+    let mut grouped = baseline;
+    for (view, name) in grouped.report.jobs.values_mut().zip(names).take(4) {
+        set_alert_build(view, name, 2, false);
+    }
+    grouped.report.jobs.values_mut().nth(3).unwrap().error =
+        Some(rusty_jenkins_tray::polling::PollError::Read(
+            rusty_jenkins_tray::jenkins::ReadError::Transport,
+        ));
+    let mut later = grouped.clone();
+    let leaf = later.report.jobs.values_mut().last().unwrap();
+    set_alert_build(leaf, "Next refresh", 2, false);
+    monitor.borrow_mut().updates = vec![grouped.clone(), grouped, later];
+    desktop.tick(&ctx, 125);
+    finish_queued_alerts(&mut desktop, &ctx);
+
+    let state = state.lock().unwrap();
+    assert_eq!(state.messages.len(), 2);
+    assert_eq!(state.messages[0].title, "2 builds regressed");
+    let body = &state.messages[0].body;
+    assert!(
+        body.contains("API 🔧") && body.contains("Worker <&>"),
+        "{body}"
+    );
+    assert_eq!(body.matches("#2").count(), 2);
+    assert!(body.chars().count() <= 240 && !body.contains("more"));
+    let xml = rusty_jenkins_tray::alerts::toast_xml(&state.messages[0]);
+    assert!(xml.contains("Worker &lt;&amp;&gt;"));
+    assert_eq!(state.messages[1].title, "Build regressed");
+    assert!(state.messages.iter().all(|message| !message.sound));
+    assert_eq!(state.sounds, [sound.clone(), sound]);
+    assert_eq!(desktop.activity.len(), 3);
 }
 
 #[test]
