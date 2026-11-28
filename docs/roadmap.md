@@ -317,3 +317,9 @@ from one refresh now share a native notification while Recent activity keeps
 the individual events. See the [grouped alert review](reviews/group-regression-alerts.md).
 Interactive Windows acceptance and positive macOS and Windows notification
 presentation remain open.
+
+**Intel macOS verification completed under Rosetta (2026-11-28).** The
+x86_64 app passes native tray and signed development bundle smoke, the
+disposable Keychain round trip and all three local Jenkins profiles. Both
+macOS architecture gates pass at 100% production line, function and region
+coverage with separate reports. See the [Intel verification review](reviews/verify-intel-macos.md).
