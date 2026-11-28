@@ -115,15 +115,20 @@ pub(super) fn status_badge(ui: &mut egui::Ui, status: BuildStatus, dark: bool) -
     let galley =
         ui.painter()
             .layout_no_wrap(text, egui::TextStyle::Body.resolve(ui.style()), foreground);
-    let inset = egui::vec2(8.0, 3.0);
-    let (response, painter) =
-        ui.allocate_painter(galley.size() + 2.0 * inset, egui::Sense::hover());
-    painter.rect_filled(response.rect, 7.0, background);
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), galley.text())
-    });
-    painter.galley(response.rect.min + inset, galley, foreground);
-    response
+    let padding = egui::Margin::symmetric(8, 3);
+    ui.allocate_ui_with_layout(
+        galley.size() + padding.sum(),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            egui::Frame::new()
+                .fill(background)
+                .corner_radius(7)
+                .inner_margin(padding)
+                .show(ui, |ui| ui.add(egui::Label::new(galley)))
+                .response
+        },
+    )
+    .inner
 }
 
 fn badge_fill(surface: Color32, foreground: Color32) -> Color32 {

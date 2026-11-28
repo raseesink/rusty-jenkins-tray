@@ -17,6 +17,10 @@ fn monitor_badge_keeps_raw_failure_and_activity_after_acknowledgement() {
         }
         let badge = h.get_by_label("Failed | Building");
         assert!(h.ctx.content_rect().contains_rect(badge.rect()));
+        assert!(
+            badge.accesskit_node().children().next().is_some(),
+            "the badge must expose navigable text runs"
+        );
         assert_eq!(h.state().status().result, BuildResult::Failed);
         assert!(h.state().status().building);
 
@@ -34,6 +38,36 @@ fn monitor_badge_keeps_raw_failure_and_activity_after_acknowledgement() {
         assert!(h.get_all_by_label("Last build #42").next().is_some());
         assert_eq!(monitor.borrow().refreshes, 0);
     }
+}
+
+#[test]
+fn compact_badge_wraps_after_a_long_title_at_minimum_width() {
+    let (mut desktop, monitor, _) = setup(config());
+    let mut observation = running_update(42);
+    let name = "Long job name ".repeat(9);
+    observation.report.jobs.values_mut().next().unwrap().path = vec![name.trim().into()];
+    monitor.borrow_mut().updates.push(observation);
+    desktop.tick(&egui::Context::default(), 0);
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    h.get_by_label("Last build #42").scroll_to_me();
+    h.run();
+    let title = h.get_by_label(name.trim()).rect();
+    let badge = h.get_by_label("Failed | Building").rect();
+    assert!(title.bottom() < badge.top());
+    assert!(
+        h.ctx.content_rect().contains_rect(badge),
+        "badge {badge:?}, title {title:?}, viewport {:?}",
+        h.ctx.content_rect()
+    );
+    assert!(
+        h.ctx
+            .content_rect()
+            .contains_rect(h.get_by_label("Last build #42").rect())
+    );
 }
 
 #[test]

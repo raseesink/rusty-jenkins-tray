@@ -6,4 +6,4 @@
 ## 2. Evidence and lifecycle
 
 - [x] 2.1 Inspect native light and dark smoke captures and document the appearance and interaction evidence.
-- [ ] 2.2 Review minimum-width layout, accessibility and palette, fix findings and pass strict validation, formatting, Clippy, native coverage and Windows source checks.
+- [x] 2.2 Review minimum-width layout, accessibility and palette, fix findings and pass strict validation, formatting, Clippy, native coverage and Windows source checks.
