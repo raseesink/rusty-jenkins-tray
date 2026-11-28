@@ -120,19 +120,42 @@ impl Desktop {
         {
             self.downloads.inspect();
         }
+        if self.downloads.publisher_configured() {
+            if ui
+                .add_enabled(
+                    !self.quitting && self.downloads.can_check_publisher(),
+                    egui::Button::new("Check saved publisher"),
+                )
+                .clicked()
+            {
+                self.downloads.check_publisher();
+            }
+        } else {
+            ui.label("Publisher trust is unconfigured for this build.");
+        }
+        let publisher = self.downloads.publisher_inspection();
         match self.downloads.inspection() {
             InspectionState::Idle => {}
             InspectionState::Inspecting => {
-                ui.label("Inspecting saved package…");
+                let (message, cancel) = if publisher {
+                    ("Checking saved publisher…", "Cancel publisher check")
+                } else {
+                    ("Inspecting saved package…", "Cancel inspection")
+                };
+                ui.label(message);
                 if ui
-                    .add_enabled(!self.quitting, egui::Button::new("Cancel inspection"))
+                    .add_enabled(!self.quitting, egui::Button::new(cancel))
                     .clicked()
                 {
                     self.downloads.cancel();
                 }
             }
             InspectionState::Cancelling => {
-                ui.label("Cancellation requested. Waiting for package inspection to finish.");
+                ui.label(if publisher {
+                    "Cancellation requested. Waiting for publisher verification to finish."
+                } else {
+                    "Cancellation requested. Waiting for package inspection to finish."
+                });
             }
             InspectionState::Passed(summary) => {
                 let platform = match summary.target {
@@ -144,14 +167,21 @@ impl Desktop {
                     "Package {} · {platform} · {} ZIP entries",
                     summary.version, summary.entries
                 ));
-                ui.label(
-                    "Package structure verified at inspection time. Publisher signing and installation are separate.",
-                );
+                ui.label(if publisher {
+                    "Publisher verified at check time. The saved ZIP is available for manual use."
+                } else {
+                    "Package structure verified at inspection time. Publisher signing and installation are separate."
+                });
             }
             InspectionState::Failed(error) => {
+                let operation = if publisher {
+                    "Publisher check"
+                } else {
+                    "Package inspection"
+                };
                 ui.colored_label(
                     ui.visuals().error_fg_color,
-                    format!("Package inspection failed. {error}"),
+                    format!("{operation} failed. {error}"),
                 );
             }
         }

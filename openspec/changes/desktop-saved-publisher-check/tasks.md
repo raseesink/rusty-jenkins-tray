@@ -1,7 +1,7 @@
 ## 1. Saved-package publisher check
 
-- [ ] 1.1 Write failing tests for independent pin configuration, explicit admission, captured bytes, cancellation, cleanup and a native development-package refusal.
-- [ ] 1.2 Implement the worker and About controls. Verify configured and unconfigured widget behavior and the existing inspection tests.
+- [x] 1.1 Write failing tests for independent pin configuration, explicit admission, captured bytes, cancellation, cleanup and a native development-package refusal.
+- [x] 1.2 Implement the worker and About controls. Verify configured and unconfigured widget behavior and the existing inspection tests.
 
 ## 2. Review and verify
 

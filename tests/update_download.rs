@@ -439,3 +439,87 @@ fn inspection_spawn_and_worker_failures_preserve_the_saved_capture() {
         "The package inspection worker could not complete."
     );
 }
+
+#[test]
+fn publisher_pins_are_independent_and_selected_for_the_build_os() {
+    use rusty_jenkins_tray::release::publisher::PublisherPolicy;
+    let certificate = "a1".repeat(32);
+    for (os, apple, windows, expected) in [
+        ("macos", Some("ABCD123456"), None, true),
+        ("macos", None, Some(certificate.as_str()), false),
+        ("macos", Some("bad"), Some(certificate.as_str()), false),
+        ("windows", None, Some(certificate.as_str()), true),
+        ("windows", Some("ABCD123456"), None, false),
+        ("windows", Some("ABCD123456"), Some("bad"), false),
+        (
+            "linux",
+            Some("ABCD123456"),
+            Some(certificate.as_str()),
+            false,
+        ),
+    ] {
+        assert_eq!(
+            PublisherPolicy::from_build_inputs(os, apple, windows).is_some(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn configured_saved_check_rejects_tampering_and_unsigned_package() {
+    use rusty_jenkins_tray::release::{
+        publisher::{PublisherError, PublisherPolicy},
+        service::unix_now,
+    };
+    let (target, entries, policy) = if cfg!(target_os = "macos") {
+        (
+            Target::MacArm64,
+            package_fixture::mac(),
+            PublisherPolicy::macos("ABCD123456"),
+        )
+    } else {
+        (
+            Target::WindowsX64,
+            package_fixture::windows(),
+            PublisherPolicy::windows(&"ab".repeat(32)),
+        )
+    };
+    let bytes = package_fixture::zip(&entries);
+    let captured = package_fixture::signed_at(&bytes, target, unix_now());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("saved.zip");
+    let mut service = DownloadService::new(Arc::new(SavedBytes(bytes.clone())));
+    assert!(service.request(&captured, path.clone()));
+    finish(&mut service);
+    assert!(!service.can_check_publisher());
+    assert!(!service.check_publisher());
+
+    let mut service = service.with_publisher_policy(Some(policy.unwrap()));
+    assert!(service.can_check_publisher());
+    std::fs::write(&path, b"replaced").unwrap();
+    assert!(service.check_publisher());
+    assert!(!service.inspect());
+    finish(&mut service);
+    assert!(matches!(
+        service.inspection(),
+        InspectionState::Failed(InspectionFailure::Package(_))
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), b"replaced");
+
+    std::fs::remove_file(&path).unwrap();
+    assert!(service.check_publisher());
+    finish(&mut service);
+    assert_eq!(
+        service.inspection(),
+        &InspectionState::Failed(InspectionFailure::Package(InspectionError::Io))
+    );
+
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(service.check_publisher());
+    finish(&mut service);
+    let error = InspectionFailure::Publisher(PublisherError::Untrusted);
+    assert_eq!(service.inspection(), &InspectionState::Failed(error));
+    assert_eq!(error.to_string(), PublisherError::Untrusted.to_string());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(service.state(), State::Saved);
+}

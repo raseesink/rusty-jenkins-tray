@@ -136,7 +136,7 @@ fn ownership_transition_checks_both_platforms_and_final_controls() {
         assert_eq!(approved.path(), path);
         assert_eq!(approved.summary().target, target);
         assert!(!format!("{approved:?}").contains(path.to_str().unwrap()));
-        drop(approved);
+        assert_eq!(approved.into_summary().target, target);
         assert!(!path.exists());
         for error in [
             PublisherError::Untrusted,

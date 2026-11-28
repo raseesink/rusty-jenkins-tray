@@ -445,3 +445,145 @@ fn saved_package_inspection_survives_offer_changes_and_owns_cancel_and_quit() {
     assert!(h.state().closed);
     assert_eq!(h.state().downloads.inspection(), &InspectionState::Idle);
 }
+
+struct PublisherGate(InspectionGate);
+impl DownloadSource for PublisherGate {
+    fn download(
+        &self,
+        release: &VerifiedRelease,
+        path: &Path,
+        cancelled: &AtomicBool,
+    ) -> Result<(), Error> {
+        self.0.download(release, path, cancelled)
+    }
+
+    fn check_saved_publisher(
+        &self,
+        release: &VerifiedRelease,
+        path: &Path,
+        _: &release::publisher::PublisherPolicy,
+        cancelled: &AtomicBool,
+    ) -> Result<release::package::PackageSummary, release::download::InspectionFailure> {
+        self.0
+            .inspect_saved(release, path, cancelled)
+            .map_err(release::download::InspectionFailure::Package)
+    }
+}
+
+#[test]
+fn saved_publisher_check_is_explicit_cancellable_and_uses_the_captured_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("saved.zip");
+    let (mut desktop, monitor) = configured();
+    let (entered, seen) = mpsc::channel();
+    let (release, pending) = mpsc::channel();
+    let (cancelled, observed_cancel) = mpsc::channel();
+    desktop.downloads = DownloadService::new(Arc::new(PublisherGate(InspectionGate {
+        entered,
+        release: Mutex::new(pending),
+        cancelled,
+    })));
+    assert!(desktop.downloads.request(&offer(), path.clone()));
+    wait_download(&mut desktop);
+    desktop.action(Action::About, &egui::Context::default());
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+
+    assert!(h.query_by_label("Check saved publisher").is_none());
+    assert!(
+        h.query_by_label_contains("Publisher trust is unconfigured")
+            .is_some()
+    );
+    let downloads = std::mem::take(&mut h.state_mut().downloads);
+    h.state_mut().downloads = downloads
+        .with_publisher_policy(release::publisher::PublisherPolicy::windows(&"00".repeat(32)).ok());
+    h.state_mut().updates = updated_offer(versioned_offer("1.11.0"));
+    h.state_mut().download_destination = root.path().join("different.zip").display().to_string();
+    h.run();
+    assert!(seen.try_recv().is_err());
+    click_in_one_frame(&mut h, ["Back", "Check saved publisher"]);
+    assert!(seen.try_recv().is_err());
+    h.state_mut()
+        .action(Action::About, &egui::Context::default());
+    h.run();
+    h.get_by_label("Check saved publisher").click_accesskit();
+    h.run();
+    let (captured, version) = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(captured, path);
+    assert_eq!(version.to_string(), "1.10.0");
+    assert!(!h.state().downloads.can_start());
+    assert!(h.query_by_label("Checking saved publisher…").is_some());
+    release
+        .send(Err(release::package::InspectionError::Io))
+        .unwrap();
+    wait_download(h.state_mut());
+    h.run();
+    assert!(
+        !observed_cancel
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+    );
+    assert!(
+        h.query_by_label_contains("Publisher check failed.")
+            .is_some()
+    );
+
+    h.get_by_label("Check saved publisher").click_accesskit();
+    h.run();
+    assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().0, path);
+    h.state_mut()
+        .action(Action::Cancel, &egui::Context::default());
+    h.state_mut()
+        .action(Action::Hide, &egui::Context::default());
+    release
+        .send(Ok(release::package::PackageSummary {
+            version,
+            target: release::Target::WindowsX64,
+            entries: 3,
+            expanded_bytes: 1024,
+        }))
+        .unwrap();
+    wait_download(h.state_mut());
+    assert!(
+        !observed_cancel
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+    );
+    h.state_mut()
+        .action(Action::About, &egui::Context::default());
+    h.run();
+    assert!(
+        h.query_by_label_contains("Publisher verified at check time")
+            .is_some()
+    );
+
+    h.get_by_label("Check saved publisher").click_accesskit();
+    h.run();
+    assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().0, path);
+    h.get_by_label("Cancel publisher check").click_accesskit();
+    h.run();
+    assert!(
+        h.query_by_label_contains("Waiting for publisher verification")
+            .is_some()
+    );
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    monitor.borrow_mut().finished = true;
+    h.state_mut().tick(&egui::Context::default(), 1);
+    assert!(!h.state().closed);
+    release
+        .send(Err(release::package::InspectionError::Io))
+        .unwrap();
+    wait_download(h.state_mut());
+    assert!(
+        observed_cancel
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+    );
+    assert!(h.state().closed);
+    assert_eq!(
+        h.state().downloads.inspection(),
+        &release::download::InspectionState::Idle
+    );
+}

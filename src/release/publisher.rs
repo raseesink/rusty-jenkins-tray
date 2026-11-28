@@ -18,6 +18,15 @@ enum Identity {
     Windows([u8; 32]),
 }
 impl PublisherPolicy {
+    /// Resolve only the current operating system's independent build-time publisher pin.
+    pub fn from_build_inputs(os: &str, apple: Option<&str>, windows: Option<&str>) -> Option<Self> {
+        match os {
+            "macos" => Self::macos(apple?).ok(),
+            "windows" => Self::windows(windows?).ok(),
+            _ => None,
+        }
+    }
+
     pub fn macos(team: &str) -> Result<Self, PublisherError> {
         if team.len() != 10
             || !team
@@ -89,6 +98,10 @@ impl PublisherVerifiedPackage {
     }
     pub fn summary(&self) -> &PackageSummary {
         self.prepared.summary()
+    }
+    /// Return the inspection summary and dispose of the private package tree.
+    pub(super) fn into_summary(self) -> PackageSummary {
+        self.prepared.into_summary()
     }
 }
 impl std::fmt::Debug for PublisherVerifiedPackage {

@@ -2,6 +2,7 @@
 use super::{
     VerifiedRelease,
     package::{InspectionError, PackageSummary},
+    publisher::{PublisherError, PublisherPolicy, PublisherVerifiedPackage},
     service::unix_now,
     transport::{NetworkOptions, TransportError, UpdateClient},
 };
@@ -27,7 +28,7 @@ fn spawn_download(task: DownloadTask) -> std::io::Result<JoinHandle<Outcome>> {
         .spawn(task)
 }
 
-type InspectionOutcome = Result<PackageSummary, InspectionError>;
+type InspectionOutcome = Result<PackageSummary, InspectionFailure>;
 pub type InspectionTask = Box<dyn FnOnce() -> InspectionOutcome + Send>;
 /// Trusted host boundary: run once on an owned background thread or fail without running.
 pub type InspectionSpawner = fn(InspectionTask) -> io::Result<JoinHandle<InspectionOutcome>>;
@@ -79,12 +80,14 @@ pub enum State {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InspectionFailure {
     Package(InspectionError),
+    Publisher(PublisherError),
     Worker,
 }
 impl std::fmt::Display for InspectionFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Package(error) => write!(f, "{error}"),
+            Self::Publisher(error) => write!(f, "{error}"),
             Self::Worker => f.write_str("The package inspection worker could not complete."),
         }
     }
@@ -143,6 +146,25 @@ pub trait DownloadSource: Send + Sync {
     ) -> Result<PackageSummary, InspectionError> {
         release.inspect_package(&mut open_saved_archive(path)?.0, &mut unix_now, cancelled)
     }
+
+    /// Check the OS publisher on the exact privately prepared bytes, then dispose of them.
+    fn check_saved_publisher(
+        &self,
+        release: &VerifiedRelease,
+        path: &Path,
+        policy: &PublisherPolicy,
+        cancelled: &AtomicBool,
+    ) -> Result<PackageSummary, InspectionFailure> {
+        let (mut input, _) = open_saved_archive(path)
+            .map_err(|_| InspectionFailure::Package(InspectionError::Io))?;
+        let prepared = release
+            .prepare_package(&mut input, &mut unix_now, cancelled)
+            .map_err(InspectionFailure::Package)?;
+        prepared
+            .verify_publisher(Some(policy), &mut unix_now, cancelled)
+            .map(PublisherVerifiedPackage::into_summary)
+            .map_err(InspectionFailure::Publisher)
+    }
 }
 pub struct HttpsDownload {
     options: NetworkOptions,
@@ -190,10 +212,18 @@ pub struct DownloadService {
     state: State,
     capture: Option<(VerifiedRelease, PathBuf)>,
     inspection: InspectionState,
+    publisher_policy: Option<PublisherPolicy>,
+    publisher_inspection: bool,
 }
 impl Default for DownloadService {
     fn default() -> Self {
-        Self::new(Arc::new(HttpsDownload::default()))
+        Self::new(Arc::new(HttpsDownload::default())).with_publisher_policy(
+            PublisherPolicy::from_build_inputs(
+                std::env::consts::OS,
+                option_env!("RJT_UPDATE_APPLE_TEAM_ID"),
+                option_env!("RJT_UPDATE_WINDOWS_CERT_SHA256"),
+            ),
+        )
     }
 }
 impl DownloadService {
@@ -217,7 +247,20 @@ impl DownloadService {
             state: State::Idle,
             capture: None,
             inspection: InspectionState::Idle,
+            publisher_policy: None,
+            publisher_inspection: false,
         }
+    }
+    /// A trusted host configuration input. It is independent of feed metadata.
+    pub fn with_publisher_policy(mut self, policy: Option<PublisherPolicy>) -> Self {
+        self.publisher_policy = policy;
+        self
+    }
+    pub fn publisher_configured(&self) -> bool {
+        self.publisher_policy.is_some()
+    }
+    pub fn publisher_inspection(&self) -> bool {
+        self.publisher_inspection
     }
     pub fn state(&self) -> State {
         self.state
@@ -236,6 +279,7 @@ impl DownloadService {
             return false;
         }
         self.inspection = InspectionState::Idle;
+        self.publisher_inspection = false;
         if !output.is_absolute()
             || output.extension().and_then(|v| v.to_str()) != Some("zip")
             || output.as_os_str().len() > 4096
@@ -279,14 +323,30 @@ impl DownloadService {
         self.saved_archive().is_some()
     }
     pub fn inspect(&mut self) -> bool {
+        self.start_inspection(None)
+    }
+    pub fn can_check_publisher(&self) -> bool {
+        self.publisher_configured() && self.can_inspect()
+    }
+    pub fn check_publisher(&mut self) -> bool {
+        let Some(policy) = self.publisher_policy.clone() else {
+            return false;
+        };
+        self.start_inspection(Some(policy))
+    }
+    fn start_inspection(&mut self, policy: Option<PublisherPolicy>) -> bool {
         let Some((release, path)) = self.saved_archive().cloned() else {
             return false;
         };
+        self.publisher_inspection = policy.is_some();
         self.cancelled = Arc::new(AtomicBool::new(false));
         let cancelled = self.cancelled.clone();
         let source = self.source.clone();
-        match (self.spawn_inspection)(Box::new(move || {
-            source.inspect_saved(&release, &path, &cancelled)
+        match (self.spawn_inspection)(Box::new(move || match policy {
+            Some(policy) => source.check_saved_publisher(&release, &path, &policy, &cancelled),
+            None => source
+                .inspect_saved(&release, &path, &cancelled)
+                .map_err(InspectionFailure::Package),
         })) {
             Ok(handle) => {
                 self.pending = Some(Pending::Inspection(handle));
@@ -319,6 +379,7 @@ impl DownloadService {
         self.cancelled.store(true, Ordering::Release);
         self.state = State::Stopped;
         self.inspection = InspectionState::Idle;
+        self.publisher_inspection = false;
     }
     pub fn is_finished(&self) -> bool {
         self.pending.as_ref().is_none_or(Pending::is_finished)
@@ -340,9 +401,7 @@ impl DownloadService {
                 if self.state != State::Stopped {
                     self.inspection = match result {
                         Ok(Ok(summary)) => InspectionState::Passed(summary),
-                        Ok(Err(error)) => {
-                            InspectionState::Failed(InspectionFailure::Package(error))
-                        }
+                        Ok(Err(error)) => InspectionState::Failed(error),
                         Err(_) => InspectionState::Failed(InspectionFailure::Worker),
                     };
                 }

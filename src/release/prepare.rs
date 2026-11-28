@@ -29,6 +29,9 @@ impl PreparedPackage {
     pub fn summary(&self) -> &PackageSummary {
         &self.summary
     }
+    pub(super) fn into_summary(self) -> PackageSummary {
+        self.summary
+    }
 }
 impl std::fmt::Debug for PreparedPackage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
