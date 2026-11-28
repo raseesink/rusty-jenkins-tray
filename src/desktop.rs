@@ -113,7 +113,7 @@ pub struct Desktop {
     pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,
-    compact: bool,
+    compact_save_failed: bool,
     compact_job: Option<JobKey>,
     job_menu: job_actions::Menu,
     collapsed_controllers: BTreeSet<String>,
@@ -170,7 +170,7 @@ impl Desktop {
             activity: VecDeque::new(),
             error: None,
             search: String::new(),
-            compact: false,
+            compact_save_failed: false,
             compact_job: None,
             job_menu: job_actions::Menu::default(),
             collapsed_controllers: BTreeSet::new(),
@@ -654,6 +654,11 @@ impl Desktop {
             return;
         };
         let mut local_only = self.configuration.clone();
+        let saved_compact = settings.configuration().compact_monitor();
+        if self.configuration.compact_monitor() != saved_compact {
+            self.compact_job = None;
+        }
+        local_only.set_compact_monitor(saved_compact);
         local_only
             .set_show_project_display_names(settings.configuration().show_project_display_names());
         local_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
@@ -737,6 +742,25 @@ impl Desktop {
             self.action(Action::Refresh, ctx);
         }
     }
+
+    fn compact_monitor_checkbox(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut compact = self.configuration.compact_monitor();
+        if !ui.checkbox(&mut compact, "Compact view").changed() {
+            return false;
+        }
+        if let Some(settings) = &mut self.settings {
+            if settings.set_compact_monitor(compact).is_err() {
+                self.compact_save_failed = true;
+                return false;
+            }
+            self.settings_changed(ui.ctx());
+        } else {
+            self.configuration.set_compact_monitor(compact);
+        }
+        self.compact_save_failed = false;
+        true
+    }
+
     fn show_monitoring_state(&self, ui: &mut egui::Ui) {
         if let Some(options) = self.builds.as_ref().map(|builds| &builds.options)
             && !options.open
@@ -921,7 +945,7 @@ impl Desktop {
                     )
                     .labelled_by(label.id)
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
-                    if ui.checkbox(&mut self.compact, "Compact view").changed() {
+                    if self.compact_monitor_checkbox(ui) {
                         compact_job = None;
                     }
                     self.job_order.show(ui);
@@ -930,7 +954,11 @@ impl Desktop {
                             .on_hover_text("When the last check finished. Individual jobs may still have read errors.");
                     }
                 });
+                if self.compact_save_failed {
+                    ui.colored_label(ui.visuals().error_fg_color, "Unable to save view. Check settings and try again.");
+                }
                 let query = self.search.to_lowercase();
+                let compact = self.configuration.compact_monitor();
                 let mut count = 0;
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(report) = &self.report {
@@ -965,7 +993,7 @@ impl Desktop {
                                 ui.push_id((&key.controller, &key.relative_url), |ui| {
                                     egui::Frame::group(ui.style())
                                         .fill(ui.visuals().faint_bg_color)
-                                        .inner_margin(if self.compact { 6 } else { 16 })
+                                        .inner_margin(if compact { 6 } else { 16 })
                                         .corner_radius(10)
                                         .show(ui, |ui| {
                                             ui.set_min_width((ui.available_width() - 8.0).max(0.0));
@@ -1003,7 +1031,7 @@ impl Desktop {
                                                 }
                                             };
                                             let mut expanded = true;
-                                            let title_response = if self.compact {
+                                            let title_response = if compact {
                                                 expanded = compact_job.as_ref() == Some(key);
                                                 ui.horizontal_wrapped(|ui| {
                                                     let response = ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
@@ -1037,7 +1065,7 @@ impl Desktop {
                                             if friendly.is_some() {
                                                 ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
                                             }
-                                            if !self.compact {
+                                            if !compact {
                                                 ui.horizontal_wrapped(observations);
                                             }
                                             if current && let Some(queue) = details::queue_status(view) {

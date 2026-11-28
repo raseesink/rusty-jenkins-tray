@@ -1,5 +1,15 @@
 use super::*;
 impl ControllerSettings {
+    pub(in crate::desktop) fn set_compact_monitor(
+        &mut self,
+        enabled: bool,
+    ) -> Result<(), ConfigError> {
+        self.store.update(|configuration| {
+            configuration.set_compact_monitor(enabled);
+            Ok(())
+        })
+    }
+
     pub fn set_dark_theme(&mut self, enabled: bool) -> Result<bool, ConfigError> {
         if self.configuration().dark_theme() == enabled {
             return Ok(false);

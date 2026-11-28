@@ -37,6 +37,7 @@ pub struct ServerSettings {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Configuration {
     dark_theme: bool,
+    compact_monitor: bool,
     show_project_display_names: bool,
     status_window_icon: bool,
     automatic_update_checks: bool,
@@ -58,6 +59,7 @@ impl Default for Configuration {
     fn default() -> Self {
         Self {
             dark_theme: false,
+            compact_monitor: false,
             show_project_display_names: false,
             status_window_icon: false,
             automatic_update_checks: default_automatic_update_checks(),
@@ -76,6 +78,12 @@ impl Configuration {
     }
     pub fn set_dark_theme(&mut self, enabled: bool) {
         self.dark_theme = enabled;
+    }
+    pub fn compact_monitor(&self) -> bool {
+        self.compact_monitor
+    }
+    pub fn set_compact_monitor(&mut self, enabled: bool) {
+        self.compact_monitor = enabled;
     }
     pub fn is_project_acknowledged(&self, key: &crate::polling::JobKey) -> bool {
         self.servers
@@ -420,6 +428,8 @@ struct Document {
     #[serde(default)]
     dark_theme: bool,
     #[serde(default)]
+    compact_monitor: bool,
+    #[serde(default)]
     status_window_icon: bool,
     #[serde(default)]
     show_project_display_names: bool,
@@ -467,6 +477,7 @@ fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
         dark_theme: config.dark_theme,
+        compact_monitor: config.compact_monitor,
         status_window_icon: config.status_window_icon,
         show_project_display_names: config.show_project_display_names,
         automatic_update_checks: config.automatic_update_checks,
@@ -510,6 +521,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         show_project_display_names,
         status_window_icon,
         dark_theme,
+        compact_monitor,
     ) = match header.version {
         1 => {
             let document: LegacyDocument =
@@ -521,6 +533,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 BTreeMap::new(),
                 default_refresh_interval(),
                 default_automatic_update_checks(),
+                false,
                 false,
                 false,
                 false,
@@ -539,6 +552,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.show_project_display_names,
                 document.status_window_icon,
                 document.dark_theme,
+                document.compact_monitor,
             )
         }
         _ => return Err(ConfigError::UnsupportedVersion),
@@ -548,6 +562,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     }
     let mut config = Configuration {
         dark_theme,
+        compact_monitor,
         show_project_display_names,
         status_window_icon,
         automatic_update_checks,

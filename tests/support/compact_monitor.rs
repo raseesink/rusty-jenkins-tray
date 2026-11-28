@@ -1,4 +1,104 @@
 use super::*;
+use rusty_jenkins_tray::{config::ConfigStore, desktop::settings::ControllerSettings};
+
+#[test]
+fn compact_view_restores_on_restart_and_failed_save_keeps_disclosure() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let (desktop, monitor, _) = removal_desktop(&path);
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    assert!(h.query_by_label("Open project").is_some());
+    h.get_by_label("Compact view").focus();
+    h.run();
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert!(h.query_by_label("Open project").is_none());
+
+    let (mut restarted, restarted_monitor, _) =
+        setup(ConfigStore::open(&path).unwrap().config().clone());
+    restarted.settings = Some(ControllerSettings::open(&path).unwrap());
+    restarted_monitor.borrow_mut().updates.push(update(0));
+    restarted.tick(&egui::Context::default(), 0);
+    let mut reopened = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), restarted);
+    assert!(reopened.query_by_label("Platform / API").is_some());
+    assert!(reopened.query_by_label("Open project").is_none());
+
+    reopened.get_by_label("Platform / API").click_accesskit();
+    reopened.run();
+    assert!(reopened.query_by_label("Open project").is_some());
+    let checked = reopened
+        .get_by_label("Compact view")
+        .accesskit_node()
+        .toggled();
+    let saved = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    reopened.get_by_label("Compact view").click_accesskit();
+    reopened.run();
+    assert!(reopened.query_by_label("Open project").is_some());
+    assert_eq!(
+        reopened
+            .get_by_label("Compact view")
+            .accesskit_node()
+            .toggled(),
+        checked
+    );
+    assert!(
+        reopened
+            .query_by_label_contains("Unable to save view")
+            .is_some()
+    );
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, saved).unwrap();
+    reopened.get_by_label("Compact view").click_accesskit();
+    reopened.run();
+    assert_ne!(
+        reopened
+            .get_by_label("Compact view")
+            .accesskit_node()
+            .toggled(),
+        checked
+    );
+    assert!(
+        reopened
+            .query_by_label_contains("Unable to save view")
+            .is_none()
+    );
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(restarted_monitor.borrow().refreshes, 0);
+    assert_eq!(ConfigStore::open(&path).unwrap().config(), &config());
+}
+
+#[test]
+fn saving_layout_during_a_build_preserves_the_accepted_command() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let (mut h, monitor, started, release) = build_harness(Ok(()));
+    ConfigStore::open(&path)
+        .unwrap()
+        .update(|settings| {
+            *settings = h.state().configuration.clone();
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings = Some(ControllerSettings::open(&path).unwrap());
+    h.get_by_label("Run build").click_accesskit();
+    h.run();
+    let key = started.recv_timeout(Duration::from_secs(2)).unwrap();
+    let report = h.state().report.clone();
+    let status = h.state().status();
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    assert!(ConfigStore::open(&path).unwrap().config().compact_monitor());
+    assert!(h.query_by_label("Submitting build…").is_some());
+    assert_eq!(h.state().builds.as_ref().unwrap().pending_key(), Some(&key));
+    assert_eq!(h.state().report, report);
+    assert_eq!(h.state().status(), status);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    release.send(()).unwrap();
+}
 
 #[test]
 fn compact_view_shows_current_observations_and_discloses_existing_actions() {
@@ -150,11 +250,11 @@ fn compact_selection_clears_when_a_project_is_removed_in_settings() {
     let config_dir = tempfile::tempdir().unwrap();
     let path = config_dir.path().join("settings.json");
     let (desktop, monitor, _) = removal_desktop(&path);
-    let selected = desktop.configuration.clone();
     let key = update(0).report.jobs.pop_first().unwrap().0;
     let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
     h.get_by_label("Compact view").click_accesskit();
     h.run();
+    let selected = h.state().configuration.clone();
     h.get_by_label("Platform / API").click_accesskit();
     h.run();
     h.get_by_label("Stop monitoring").click_accesskit();

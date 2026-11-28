@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Write failing monitor and settings tests for restart, failed saves and pending builds.
-- [ ] 1.2 Persist and restore the layout through the settings store and apply it through the existing checkbox.
+- [x] 1.1 Write failing monitor and settings tests for restart, failed saves and pending builds.
+- [x] 1.2 Persist and restore the layout through the settings store and apply it through the existing checkbox.
 
 ## 2. Review and verification
 
