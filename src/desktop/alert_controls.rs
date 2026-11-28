@@ -1,6 +1,11 @@
 use crate::alerts::{AlertMessage, AlertService};
 use eframe::egui;
-pub(super) fn show(service: Option<&mut AlertService>, ui: &mut egui::Ui, sound: bool) {
+pub(super) fn show(
+    service: Option<&mut AlertService>,
+    ui: &mut egui::Ui,
+    sound: bool,
+    wav_path: &mut String,
+) {
     let Some(service) = service else {
         ui.label("Desktop alert service unavailable.");
         return;
@@ -30,4 +35,27 @@ pub(super) fn show(service: Option<&mut AlertService>, ui: &mut egui::Ui, sound:
             let _ = service.submit(AlertMessage::test(sound));
         }
     });
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label("WAV file path");
+        ui.text_edit_singleline(wav_path).labelled_by(label.id);
+        if ui
+            .add_enabled(
+                !service.management_pending(),
+                egui::Button::new("Preview WAV"),
+            )
+            .clicked()
+        {
+            let _ = service.preview(wav_path.as_str().into());
+        }
+    });
+    if let Some(result) = service.preview_result {
+        match result {
+            Ok(()) => {
+                ui.label("WAV preview finished.");
+            }
+            Err(error) => {
+                ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+            }
+        }
+    }
 }

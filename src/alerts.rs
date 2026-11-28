@@ -58,6 +58,8 @@ pub fn escape_xml(text: &str) -> String {
 }
 
 mod activation;
+mod sound;
+pub use sound::SoundError;
 mod worker;
 pub use activation::{ActivationHandle, ActivationTicket};
 pub use worker::{AlertService, QUEUE_CAPACITY};

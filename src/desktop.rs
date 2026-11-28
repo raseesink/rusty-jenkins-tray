@@ -791,6 +791,7 @@ impl Desktop {
                                         self.alerts.as_mut(),
                                         ui,
                                         self.configuration.delivery().sound,
+                                        &mut settings.wav_path,
                                     );
                                     if let Some(login) = &mut self.login {
                                         login.show(ui);

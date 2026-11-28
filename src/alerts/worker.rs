@@ -1,6 +1,9 @@
-use super::{ActivationHandle, AlertBackend, AlertError, AlertMessage, Permission};
+use super::{
+    ActivationHandle, AlertBackend, AlertError, AlertMessage, Permission, SoundError, sound,
+};
 use std::{
     collections::VecDeque,
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -11,6 +14,7 @@ use std::{
 pub const QUEUE_CAPACITY: usize = 32;
 enum Command {
     Check(bool),
+    Preview(PathBuf),
     Deliver(AlertMessage),
 }
 struct Request {
@@ -22,6 +26,7 @@ struct Update {
     permission: Option<Permission>,
     error: Option<AlertError>,
     management: bool,
+    preview: Option<Result<(), SoundError>>,
 }
 #[derive(Default)]
 struct Mailbox {
@@ -56,6 +61,7 @@ pub struct AlertService {
     thread: Option<JoinHandle<Result<(), AlertError>>>,
     pub permission: Permission,
     pub error: Option<AlertError>,
+    pub preview_result: Option<Result<(), SoundError>>,
     management_pending: bool,
 }
 impl AlertService {
@@ -73,6 +79,7 @@ impl AlertService {
             thread: Some(handle),
             permission: Permission::Unknown,
             error: None,
+            preview_result: None,
             management_pending: false,
         }
     }
@@ -92,10 +99,18 @@ impl AlertService {
         self.manage(true)
     }
     fn manage(&mut self, request: bool) -> Result<(), AlertError> {
+        self.queue_management(Command::Check(request))
+    }
+    pub fn preview(&mut self, path: PathBuf) -> Result<(), AlertError> {
+        self.queue_management(Command::Preview(path))?;
+        self.preview_result = None;
+        Ok(())
+    }
+    fn queue_management(&mut self, command: Command) -> Result<(), AlertError> {
         if self.management_pending {
             return Err(AlertError::Busy);
         }
-        self.queue(Command::Check(request))?;
+        self.queue(command)?;
         self.management_pending = true;
         Ok(())
     }
@@ -133,6 +148,10 @@ impl AlertService {
             }
             if update.management {
                 self.management_pending = false;
+            }
+            if let Some(result) = update.preview {
+                self.preview_result = Some(result);
+                continue;
             }
             self.permission = update.permission.unwrap_or(Permission::Unknown);
             // An unrelated successful send must not hide a skipped/failed alert.
@@ -189,7 +208,7 @@ fn work(
             break;
         }
         let (management, epoch) = match &request.command {
-            Command::Check(_) => (true, None),
+            Command::Check(_) | Command::Preview(_) => (true, None),
             Command::Deliver(_) => (false, Some(request.epoch)),
         };
         let cancelled = || {
@@ -199,19 +218,23 @@ fn work(
         if cancelled() {
             continue;
         }
-        let authorization = backend.permission(matches!(request.command, Command::Check(true)));
-        let permission = authorization.ok();
-        let result = match request.command {
-            Command::Check(_) => authorization.map(|_| ()),
+        let (permission, error, preview) = match request.command {
+            Command::Check(request) => {
+                let result = backend.permission(request);
+                (result.ok(), result.err(), None)
+            }
+            Command::Preview(path) => (None, None, Some(sound::preview(&path))),
             Command::Deliver(message) => {
+                let authorization = backend.permission(false);
                 if cancelled() {
                     continue;
                 }
-                match authorization {
+                let result = match authorization {
                     Ok(Permission::Granted) => backend.send(&message),
                     Ok(_) => Err(AlertError::Permission),
                     Err(error) => Err(error),
-                }
+                };
+                (authorization.ok(), result.err(), None)
             }
         };
         control
@@ -221,8 +244,9 @@ fn work(
             .push(Update {
                 epoch,
                 permission,
-                error: result.err(),
+                error,
                 management,
+                preview,
             });
     }
     backend.shutdown()

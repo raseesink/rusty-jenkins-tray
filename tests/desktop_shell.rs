@@ -5203,3 +5203,47 @@ fn project_save_invalidates_queued_alerts_only_on_success() {
         assert_eq!(monitor.borrow().refreshes, 0);
     }
 }
+
+#[test]
+fn wav_preview_is_explicit_session_only_and_permission_independent() {
+    use rusty_jenkins_tray::alerts::AlertService;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&path).unwrap());
+    desktop.settings_open = true;
+    let state = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+    desktop.alerts = Some(AlertService::spawn(Box::new(FakeAlerts(state.clone()))));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000., 1700.))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("WAV file path").focus();
+    h.run();
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("private-relative-name.wav".into()));
+    h.run();
+    assert!(!h.state().alerts.as_ref().unwrap().management_pending());
+    h.get_by_label("Preview WAV").click_accesskit();
+    h.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while h.state().alerts.as_ref().unwrap().management_pending() {
+        assert!(std::time::Instant::now() < deadline);
+        h.state_mut().tick(&egui::Context::default(), 0);
+        std::thread::yield_now();
+    }
+    h.run();
+    assert!(
+        h.query_by_label("Choose an absolute path to a WAV file.")
+            .is_some()
+    );
+    h.state_mut().alerts.as_mut().unwrap().preview_result = Some(Ok(()));
+    h.run();
+    assert!(h.query_by_label("WAV preview finished.").is_some());
+    let calls = state.lock().unwrap();
+    assert!(calls.permissions.is_empty());
+    assert!(calls.messages.is_empty());
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert!(!path.exists());
+}

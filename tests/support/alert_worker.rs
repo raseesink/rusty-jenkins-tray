@@ -7,6 +7,7 @@ fn result_backlog_is_bounded_without_losing_permission_completion() {
         permission: Some(Permission::Granted),
         error: None,
         management: true,
+        preview: None,
     });
     for _ in 0..1000 {
         mailbox.push(Update {
@@ -14,6 +15,7 @@ fn result_backlog_is_bounded_without_losing_permission_completion() {
             permission: Some(Permission::Granted),
             error: None,
             management: false,
+            preview: None,
         });
     }
     assert_eq!(mailbox.updates.len(), QUEUE_CAPACITY);
