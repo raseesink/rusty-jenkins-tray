@@ -258,7 +258,14 @@ fn leaving_about_wins_over_same_frame_new_download() {
     let mut h = Harness::builder()
         .with_size([640.0, 420.0])
         .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
-    let events: Vec<_> = ["Back", "Download verified archive"]
+    click_in_one_frame(&mut h, ["Back", "Download verified archive"]);
+    wait_download(h.state_mut());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(h.state().downloads.state(), State::Idle);
+}
+
+fn click_in_one_frame(h: &mut Harness<'_, Desktop>, labels: [&str; 2]) {
+    let events: Vec<_> = labels
         .into_iter()
         .map(|name| {
             let (target_node, target_tree) = h.get_by_label(name).accesskit_node().locate();
@@ -273,7 +280,154 @@ fn leaving_about_wins_over_same_frame_new_download() {
     h.input_mut().events.extend(events);
     h.step();
     h.run();
+}
+
+type PackageResult = Result<release::package::PackageSummary, release::package::InspectionError>;
+struct InspectionGate {
+    entered: mpsc::Sender<(PathBuf, semver::Version)>,
+    release: Mutex<mpsc::Receiver<PackageResult>>,
+    cancelled: mpsc::Sender<bool>,
+}
+impl DownloadSource for InspectionGate {
+    fn download(&self, _: &VerifiedRelease, _: &Path, _: &AtomicBool) -> Result<(), Error> {
+        Ok(())
+    }
+    fn inspect_saved(
+        &self,
+        release: &VerifiedRelease,
+        path: &Path,
+        cancelled: &AtomicBool,
+    ) -> PackageResult {
+        self.entered
+            .send((path.into(), release.version().clone()))
+            .unwrap();
+        let result = self
+            .release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        self.cancelled
+            .send(cancelled.load(Ordering::Acquire))
+            .unwrap();
+        result
+    }
+}
+
+#[test]
+fn saved_package_inspection_survives_offer_changes_and_owns_cancel_and_quit() {
+    use release::download::InspectionState;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("saved.zip");
+    let (mut desktop, monitor) = configured();
+    let (entered, seen) = mpsc::channel();
+    let (release, pending) = mpsc::channel();
+    let (cancelled, observed_cancel) = mpsc::channel();
+    desktop.downloads = DownloadService::new(Arc::new(InspectionGate {
+        entered,
+        release: Mutex::new(pending),
+        cancelled,
+    }));
+    assert!(desktop.downloads.request(&offer(), path.clone()));
+    wait_download(&mut desktop);
+    desktop.updates = UpdateService::default();
+    desktop.download_destination = root.path().join("draft.zip").display().to_string();
+    desktop.action(Action::About, &egui::Context::default());
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+
+    h.get_by_label("Inspect saved package").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    let (captured, version) = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(captured, path);
+    assert_eq!(version.to_string(), "1.10.0");
+    assert!(!h.state().downloads.can_start());
+    h.get_by_label("Cancel inspection").click_accesskit();
+    h.run();
+    assert_eq!(
+        h.state().downloads.inspection(),
+        &InspectionState::Cancelling
+    );
+    assert!(
+        h.query_by_label_contains("Waiting for package inspection")
+            .is_some()
+    );
+    release
+        .send(Err(release::package::InspectionError::Artifact(
+            release::artifact::ArtifactError::Cancelled,
+        )))
+        .unwrap();
     wait_download(h.state_mut());
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    assert_eq!(h.state().downloads.state(), State::Idle);
+    h.run();
+    assert!(
+        observed_cancel
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+    );
+    assert!(
+        h.query_by_label_contains("Package inspection failed.")
+            .is_some()
+    );
+    assert_eq!(h.state().downloads.state(), State::Saved);
+
+    for (target, label) in [
+        (release::Target::WindowsX64, "Windows x64"),
+        (release::Target::MacArm64, "macOS (Apple silicon)"),
+        (release::Target::MacX64, "macOS (Intel)"),
+    ] {
+        h.get_by_label("Inspect saved package").click_accesskit();
+        h.run();
+        assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().0, path);
+        h.state_mut()
+            .action(Action::Cancel, &egui::Context::default());
+        h.state_mut()
+            .action(Action::Hide, &egui::Context::default());
+        release
+            .send(Ok(release::package::PackageSummary {
+                version: version.clone(),
+                target,
+                entries: 3,
+                expanded_bytes: 1024,
+            }))
+            .unwrap();
+        wait_download(h.state_mut());
+        assert!(
+            !observed_cancel
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap()
+        );
+        h.state_mut()
+            .action(Action::About, &egui::Context::default());
+        h.run();
+        assert!(h.query_by_label_contains(label).is_some());
+    }
+    click_in_one_frame(&mut h, ["Back", "Inspect saved package"]);
+    assert!(seen.try_recv().is_err());
+    h.state_mut()
+        .action(Action::About, &egui::Context::default());
+    h.run();
+    h.get_by_label("Inspect saved package").click_accesskit();
+    h.run();
+    assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().0, path);
+    h.state_mut()
+        .action(Action::Quit, &egui::Context::default());
+    monitor.borrow_mut().finished = true;
+    h.state_mut().tick(&egui::Context::default(), 1);
+    assert!(!h.state().closed);
+    assert!(!h.state_mut().downloads.inspect());
+    h.state_mut().downloads.cancel();
+    release
+        .send(Err(release::package::InspectionError::Io))
+        .unwrap();
+    wait_download(h.state_mut());
+    assert!(
+        observed_cancel
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+    );
+    assert!(h.state().closed);
+    assert_eq!(h.state().downloads.inspection(), &InspectionState::Idle);
 }

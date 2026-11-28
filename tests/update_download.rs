@@ -1,8 +1,14 @@
 #[path = "support/update_https.rs"]
 mod https;
+#[allow(dead_code)]
+#[path = "support/package_fixture.rs"]
+mod package_fixture;
 use rusty_jenkins_tray::release::{
     Target, VerifiedRelease,
-    download::{DownloadService, DownloadSource, DownloadTask, Error, HttpsDownload, State},
+    download::{
+        DownloadService, DownloadSource, DownloadTask, Error, HttpsDownload, InspectionFailure,
+        InspectionState, State,
+    },
     transport::{NetworkOptions, TransportError},
     verify_release,
 };
@@ -235,4 +241,56 @@ fn real_background_https_publishes_only_matching_bytes_and_preserves_existing_ou
         Err(Error::Transport(TransportError::Artifact(_)))
     ));
     let _ = DownloadService::default();
+}
+
+struct SavedBytes(Vec<u8>);
+impl DownloadSource for SavedBytes {
+    fn download(&self, _: &VerifiedRelease, path: &Path, _: &AtomicBool) -> Result<(), Error> {
+        std::fs::write(path, &self.0).unwrap();
+        Ok(())
+    }
+}
+
+#[test]
+fn offline_inspection_checks_the_exact_saved_archive_and_is_retryable() {
+    let bytes = package_fixture::zip(&package_fixture::windows());
+    let captured = package_fixture::signed_at(
+        &bytes,
+        Target::WindowsX64,
+        rusty_jenkins_tray::release::service::unix_now(),
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("verified.zip");
+    let mut service = DownloadService::new(Arc::new(SavedBytes(bytes.clone())));
+    assert!(!service.inspect());
+    assert!(service.request(&captured, path.clone()));
+    finish(&mut service);
+    assert!(service.inspect());
+    assert!(!service.request(&release(), directory.path().join("other.zip")));
+    finish(&mut service);
+    match service.inspection() {
+        InspectionState::Passed(summary) => {
+            assert_eq!(summary.version.to_string(), "1.0.0");
+            assert_eq!(summary.target, Target::WindowsX64);
+            assert_eq!(summary.entries, 3);
+        }
+        other => panic!("unexpected package result: {other:?}"),
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    let mut altered = bytes.clone();
+    altered[60] ^= 1;
+    std::fs::write(&path, &altered).unwrap();
+    assert!(service.inspect());
+    finish(&mut service);
+    assert_eq!(
+        service.inspection(),
+        &InspectionState::Failed(InspectionFailure::Package(
+            rusty_jenkins_tray::release::package::InspectionError::Artifact(
+                rusty_jenkins_tray::release::artifact::ArtifactError::Digest,
+            ),
+        )),
+    );
+    assert_eq!(service.state(), State::Saved);
+    assert_eq!(std::fs::read(&path).unwrap(), altered);
 }

@@ -41,6 +41,7 @@ impl Desktop {
         });
         ui.label("Accepted checks finish normally. Checks do not download or install updates.");
         self.show_download(ui);
+        self.show_package_inspection(ui);
     }
 
     fn show_download(&mut self, ui: &mut egui::Ui) {
@@ -99,6 +100,60 @@ impl Desktop {
         }
         if self.updates.release().is_some() || self.downloads.state() != State::Idle {
             ui.label("Downloads verify signed size and SHA-256. They do not verify OS signing or install the app. Cancellation is cooperative; a completed archive may remain.");
+        }
+    }
+
+    fn show_package_inspection(&mut self, ui: &mut egui::Ui) {
+        use crate::release::{
+            Target,
+            download::{InspectionState, State},
+        };
+        if self.downloads.state() != State::Saved {
+            return;
+        }
+        if ui
+            .add_enabled(
+                !self.quitting && self.downloads.can_inspect(),
+                egui::Button::new("Inspect saved package"),
+            )
+            .clicked()
+        {
+            self.downloads.inspect();
+        }
+        match self.downloads.inspection() {
+            InspectionState::Idle => {}
+            InspectionState::Inspecting => {
+                ui.label("Inspecting saved package…");
+                if ui
+                    .add_enabled(!self.quitting, egui::Button::new("Cancel inspection"))
+                    .clicked()
+                {
+                    self.downloads.cancel();
+                }
+            }
+            InspectionState::Cancelling => {
+                ui.label("Cancellation requested. Waiting for package inspection to finish.");
+            }
+            InspectionState::Passed(summary) => {
+                let platform = match summary.target {
+                    Target::MacArm64 => "macOS (Apple silicon)",
+                    Target::MacX64 => "macOS (Intel)",
+                    Target::WindowsX64 => "Windows x64",
+                };
+                ui.label(format!(
+                    "Package {} · {platform} · {} ZIP entries",
+                    summary.version, summary.entries
+                ));
+                ui.label(
+                    "Package structure verified. Publisher signing and installation are separate.",
+                );
+            }
+            InspectionState::Failed(error) => {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("Package inspection failed. {error}"),
+                );
+            }
         }
     }
 }

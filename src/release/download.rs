@@ -1,10 +1,13 @@
-//! Explicit captured archive transfer. No extraction, installation or implicit requests.
+//! Owned archive transfer and offline inspection for the current download.
 use super::{
     VerifiedRelease,
+    package::{InspectionError, PackageSummary},
     service::unix_now,
     transport::{NetworkOptions, TransportError, UpdateClient},
 };
 use std::{
+    fs::File,
+    io,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -22,6 +25,28 @@ fn spawn_download(task: DownloadTask) -> std::io::Result<JoinHandle<Outcome>> {
     thread::Builder::new()
         .name("release-download".into())
         .spawn(task)
+}
+
+type InspectionOutcome = Result<PackageSummary, InspectionError>;
+type InspectionTask = Box<dyn FnOnce() -> InspectionOutcome + Send>;
+type InspectionSpawner = fn(InspectionTask) -> io::Result<JoinHandle<InspectionOutcome>>;
+fn spawn_inspection(task: InspectionTask) -> io::Result<JoinHandle<InspectionOutcome>> {
+    thread::Builder::new()
+        .name("release-inspection".into())
+        .spawn(task)
+}
+
+enum Pending {
+    Download(JoinHandle<Outcome>),
+    Inspection(JoinHandle<InspectionOutcome>),
+}
+impl Pending {
+    fn is_finished(&self) -> bool {
+        match self {
+            Self::Download(handle) => handle.is_finished(),
+            Self::Inspection(handle) => handle.is_finished(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,10 +75,70 @@ pub enum State {
     Failed(Error),
     Stopped,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InspectionFailure {
+    Package(InspectionError),
+    Worker,
+}
+impl std::fmt::Display for InspectionFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Package(error) => write!(f, "{error}"),
+            Self::Worker => f.write_str("The package inspection worker could not complete."),
+        }
+    }
+}
+#[derive(Debug, Eq, PartialEq)]
+pub enum InspectionState {
+    Idle,
+    Inspecting,
+    Cancelling,
+    Passed(PackageSummary),
+    Failed(InspectionFailure),
+}
+
+fn open_saved_archive(path: &Path) -> io::Result<File> {
+    #[cfg(target_os = "macos")]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open};
+        File::from(open(
+            path,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?)
+    };
+    #[cfg(target_os = "windows")]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        if !std::fs::symlink_metadata(path)?.is_file() {
+            return Err(io::Error::other("expected a regular archive"));
+        }
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(path)?
+    };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected a regular archive"));
+    }
+    Ok(file)
+}
+
 /// Trusted adapter. Keep work bounded and honor cancellation through publication.
 pub trait DownloadSource: Send + Sync {
     fn download(&self, release: &VerifiedRelease, output: &Path, cancelled: &AtomicBool)
     -> Outcome;
+
+    /// Inspect the captured file on the worker with no network requests.
+    fn inspect_saved(
+        &self,
+        release: &VerifiedRelease,
+        path: &Path,
+        cancelled: &AtomicBool,
+    ) -> Result<PackageSummary, InspectionError> {
+        release.inspect_package(&mut open_saved_archive(path)?, &mut unix_now, cancelled)
+    }
 }
 pub struct HttpsDownload {
     options: NetworkOptions,
@@ -95,10 +180,12 @@ impl DownloadSource for HttpsDownload {
 pub struct DownloadService {
     source: Arc<dyn DownloadSource>,
     spawn: DownloadSpawner,
-    pending: Option<JoinHandle<Outcome>>,
+    spawn_inspection: InspectionSpawner,
+    pending: Option<Pending>,
     cancelled: Arc<AtomicBool>,
     state: State,
-    capture: Option<(semver::Version, PathBuf)>,
+    capture: Option<(VerifiedRelease, PathBuf)>,
+    inspection: InspectionState,
 }
 impl Default for DownloadService {
     fn default() -> Self {
@@ -113,10 +200,12 @@ impl DownloadService {
         Self {
             source,
             spawn,
+            spawn_inspection,
             pending: None,
             cancelled: Arc::new(AtomicBool::new(false)),
             state: State::Idle,
             capture: None,
+            inspection: InspectionState::Idle,
         }
     }
     pub fn state(&self) -> State {
@@ -126,7 +215,7 @@ impl DownloadService {
         self.capture.as_ref().map(|(_, path)| path.as_path())
     }
     pub fn version(&self) -> Option<&semver::Version> {
-        self.capture.as_ref().map(|(version, _)| version)
+        self.capture.as_ref().map(|(release, _)| release.version())
     }
     pub fn can_start(&self) -> bool {
         self.state != State::Stopped && self.pending.is_none()
@@ -135,6 +224,7 @@ impl DownloadService {
         if !self.can_start() {
             return false;
         }
+        self.inspection = InspectionState::Idle;
         if !output.is_absolute()
             || output.extension().and_then(|v| v.to_str()) != Some("zip")
             || output.as_os_str().len() > 4096
@@ -144,7 +234,7 @@ impl DownloadService {
             self.state = State::Failed(Error::Destination);
             return false;
         }
-        self.capture = Some((release.version().clone(), output.clone()));
+        self.capture = Some((release.clone(), output.clone()));
         self.cancelled = Arc::new(AtomicBool::new(false));
         let cancelled = self.cancelled.clone();
         let source = self.source.clone();
@@ -153,7 +243,7 @@ impl DownloadService {
             source.download(&release, &output, &cancelled)
         })) {
             Ok(handle) => {
-                self.pending = Some(handle);
+                self.pending = Some(Pending::Download(handle));
                 self.state = State::Downloading;
                 true
             }
@@ -163,37 +253,94 @@ impl DownloadService {
             }
         }
     }
+    pub fn inspection(&self) -> &InspectionState {
+        &self.inspection
+    }
+
+    fn saved_archive(&self) -> Option<&(VerifiedRelease, PathBuf)> {
+        if self.state == State::Saved && self.pending.is_none() {
+            self.capture.as_ref()
+        } else {
+            None
+        }
+    }
+    pub fn can_inspect(&self) -> bool {
+        self.saved_archive().is_some()
+    }
+    pub fn inspect(&mut self) -> bool {
+        let Some((release, path)) = self.saved_archive().cloned() else {
+            return false;
+        };
+        self.cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = self.cancelled.clone();
+        let source = self.source.clone();
+        match (self.spawn_inspection)(Box::new(move || {
+            source.inspect_saved(&release, &path, &cancelled)
+        })) {
+            Ok(handle) => {
+                self.pending = Some(Pending::Inspection(handle));
+                self.inspection = InspectionState::Inspecting;
+                true
+            }
+            Err(_) => {
+                self.inspection = InspectionState::Failed(InspectionFailure::Worker);
+                false
+            }
+        }
+    }
     pub fn poll(&mut self) {
-        if self.pending.as_ref().is_some_and(JoinHandle::is_finished) {
+        if self.pending.as_ref().is_some_and(Pending::is_finished) {
             self.join();
         }
     }
     pub fn cancel(&mut self) {
-        if self.pending.is_some() && self.state != State::Stopped {
-            self.cancelled.store(true, Ordering::Release);
-            self.state = State::Cancelling;
+        if self.state == State::Stopped {
+            return;
         }
+        match &self.pending {
+            Some(Pending::Download(_)) => self.state = State::Cancelling,
+            Some(Pending::Inspection(_)) => self.inspection = InspectionState::Cancelling,
+            None => return,
+        }
+        self.cancelled.store(true, Ordering::Release);
     }
     pub fn stop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
         self.state = State::Stopped;
+        self.inspection = InspectionState::Idle;
     }
     pub fn is_finished(&self) -> bool {
-        self.pending.as_ref().is_none_or(JoinHandle::is_finished)
+        self.pending.as_ref().is_none_or(Pending::is_finished)
     }
     /// Call only after is_finished on the event thread; Drop waits for owned work.
     pub fn join(&mut self) {
-        if let Some(handle) = self.pending.take() {
-            let result = handle.join().unwrap_or(Err(Error::Worker));
-            if self.state != State::Stopped {
-                self.state = match result {
-                    Ok(()) => State::Saved,
-                    Err(error) => State::Failed(error),
-                };
+        match self.pending.take() {
+            Some(Pending::Download(handle)) => {
+                let result = handle.join().unwrap_or(Err(Error::Worker));
+                if self.state != State::Stopped {
+                    self.state = match result {
+                        Ok(()) => State::Saved,
+                        Err(error) => State::Failed(error),
+                    };
+                }
             }
+            Some(Pending::Inspection(handle)) => {
+                let result = handle.join();
+                if self.state != State::Stopped {
+                    self.inspection = match result {
+                        Ok(Ok(summary)) => InspectionState::Passed(summary),
+                        Ok(Err(error)) => {
+                            InspectionState::Failed(InspectionFailure::Package(error))
+                        }
+                        Err(_) => InspectionState::Failed(InspectionFailure::Worker),
+                    };
+                }
+            }
+            None => {}
         }
     }
 }
+
 impl Drop for DownloadService {
     fn drop(&mut self) {
         self.stop();

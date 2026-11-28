@@ -7,13 +7,16 @@ pub mod macho;
 #[path = "pe.rs"]
 pub mod pe;
 pub fn signed(bytes: &[u8], target: Target) -> VerifiedRelease {
+    signed_at(bytes, target, 1500)
+}
+pub fn signed_at(bytes: &[u8], target: Target, now: u64) -> VerifiedRelease {
     use ed25519_dalek::Signer;
     let (target_name, format) = match target {
         Target::WindowsX64 => ("x86_64-pc-windows-msvc", "windows-portable-zip"),
         Target::MacArm64 => ("aarch64-apple-darwin", "macos-app-zip"),
         Target::MacX64 => ("x86_64-apple-darwin", "macos-app-zip"),
     };
-    let doc=serde_json::to_vec(&serde_json::json!({"schema":1,"application_id":"org.rustyjenkinstray.app","channel":"stable","version":"1.0.0","published_unix_seconds":1000,"expires_unix_seconds":2000,"artifacts":[{"target":target_name,"format":format,"url":"https://release.example/app.zip","size":bytes.len(),"sha256":hex(bytes)}]})).unwrap();
+    let doc=serde_json::to_vec(&serde_json::json!({"schema":1,"application_id":"org.rustyjenkinstray.app","channel":"stable","version":"1.0.0","published_unix_seconds":now - 500,"expires_unix_seconds":now + 500,"artifacts":[{"target":target_name,"format":format,"url":"https://release.example/app.zip","size":bytes.len(),"sha256":hex(bytes)}]})).unwrap();
     let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
     let sig = key
         .sign(&[rusty_jenkins_tray::release::SIGNING_PREFIX, &doc].concat())
@@ -24,7 +27,7 @@ pub fn signed(bytes: &[u8], target: Target) -> VerifiedRelease {
         &key.verifying_key().to_bytes(),
         "0.1.0",
         target,
-        1500,
+        now,
     )
     .unwrap()
     .unwrap()

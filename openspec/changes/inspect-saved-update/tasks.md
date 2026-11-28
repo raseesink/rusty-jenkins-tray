@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Write failing captured-artifact, exact-byte and worker lifecycle tests.
-- [ ] 1.2 Implement explicit About inspection, result display and owned cancellation.
+- [x] 1.1 Write failing captured-artifact, exact-byte and worker lifecycle tests.
+- [x] 1.2 Implement explicit About inspection, result display and owned cancellation.
 
 ## 2. Review and verification
 
