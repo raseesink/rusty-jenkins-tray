@@ -11,7 +11,9 @@ printf 'default evidence\n' > "$fixture/target/coverage/report.json"
 cat > "$fixture/bin/cargo" <<'CARGO'
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s | %s\n' "${CARGO_TARGET_DIR-unset}" "$*" >> "$COVERAGE_FIXTURE_LOG"
+printf '%s | %s | %s | %s | %s\n' "${CARGO_TARGET_DIR-unset}" \
+    "${CARGO_BUILD_BUILD_DIR-unset}" "${CARGO_LLVM_COV_TARGET_DIR-unset}" \
+    "${CARGO_LLVM_COV_BUILD_DIR-unset}" "$*" >> "$COVERAGE_FIXTURE_LOG"
 if [[ $* == *'--fail-under-lines 100'* ]]; then
     exit "${COVERAGE_FIXTURE_STATUS:-0}"
 fi
@@ -26,7 +28,11 @@ fail() {
     exit 1
 }
 
-bash scripts/coverage.sh --intel-macos
+CARGO_TARGET_DIR="$fixture/inherited-target" \
+    CARGO_BUILD_BUILD_DIR="$fixture/inherited-build" \
+    CARGO_LLVM_COV_TARGET_DIR="$fixture/inherited-llvm-target" \
+    CARGO_LLVM_COV_BUILD_DIR="$fixture/inherited-llvm-build" \
+    bash scripts/coverage.sh --intel-macos
 [[ $(cat target/coverage/report.json) == 'default evidence' ]] || fail 'default report was overwritten'
 [[ $(wc -l < "$COVERAGE_FIXTURE_LOG" | tr -d ' ') == 7 ]] || fail 'unexpected command count'
 [[ $(rg -c -- '--target x86_64-apple-darwin' "$COVERAGE_FIXTURE_LOG") == 6 ]] ||
@@ -34,6 +40,9 @@ bash scripts/coverage.sh --intel-macos
 [[ $(rg -c 'coverage-intel-macos/build' "$COVERAGE_FIXTURE_LOG") == 7 ]] ||
     fail 'Intel commands share the default build root'
 rg -q 'coverage-intel-macos/report/report.json' "$COVERAGE_FIXTURE_LOG" || fail 'Intel report path missing'
+if rg -q 'inherited-' "$COVERAGE_FIXTURE_LOG"; then
+    fail 'Intel run inherited a build or profile directory override'
+fi
 rg -q -- '--fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100' "$COVERAGE_FIXTURE_LOG" ||
     fail 'strict coverage thresholds were omitted'
 
@@ -43,4 +52,14 @@ rg -q 'target/coverage/report.json' "$COVERAGE_FIXTURE_LOG" || fail 'default rep
 if rg -q -- '--target ' "$COVERAGE_FIXTURE_LOG"; then
     fail 'default gate acquired an explicit target'
 fi
+
+: > "$COVERAGE_FIXTURE_LOG"
+if bash scripts/coverage.sh --unexpected; then
+    fail 'unexpected option was accepted'
+fi
+[[ ! -s $COVERAGE_FIXTURE_LOG ]] || fail 'invalid invocation ran Cargo'
+
+status=0
+COVERAGE_FIXTURE_STATUS=7 bash scripts/coverage.sh --intel-macos || status=$?
+[[ $status == 7 ]] || fail 'threshold failure did not propagate'
 printf 'Coverage target routing passed.\n'

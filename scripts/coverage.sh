@@ -11,6 +11,9 @@ if [[ $# == 1 && $1 == --intel-macos ]]; then
         exit 1
     fi
     export CARGO_TARGET_DIR="$PWD/target/coverage-intel-macos/build"
+    export CARGO_BUILD_BUILD_DIR="$CARGO_TARGET_DIR"
+    export CARGO_LLVM_COV_TARGET_DIR="$CARGO_TARGET_DIR/llvm-cov-target"
+    export CARGO_LLVM_COV_BUILD_DIR="$CARGO_LLVM_COV_TARGET_DIR"
     output=target/coverage-intel-macos/report
     tests+=(--target x86_64-apple-darwin --coverage-target-only)
     report+=(--target x86_64-apple-darwin)

@@ -5,5 +5,5 @@
 
 ## 2. Review and verify
 
-- [ ] 2.1 Review setup, failure handling and evidence isolation. Fix findings with tests.
-- [ ] 2.2 Execute the actual Intel macOS gate under Rosetta and verify the native macOS default and Windows source check paths.
+- [x] 2.1 Review setup, failure handling and evidence isolation. Fix findings with tests.
+- [x] 2.2 Execute the actual Intel macOS gate under Rosetta and verify the native macOS default and Windows source check paths.
