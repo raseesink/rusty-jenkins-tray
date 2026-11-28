@@ -344,3 +344,12 @@ Interactive Windows acceptance and publisher-signed packages are still needed
 for release verification. The next independent desktop change can restore the
 original monitor's at-a-glance status cues with readable, high-contrast badges
 in both layouts.
+
+**Monitor status badges completed (2026-11-28).** The detailed and compact
+layouts now distinguish raw job results and activity with tinted badges.
+The review covers text navigation, long titles at minimum width, contrast
+and both native theme captures. See the [badge review](reviews/monitor-status-badges.md).
+
+The next platform milestone is interactive Windows acceptance of the current
+source, including the native tray and toast tests. Positive publisher-signed
+packages and configured feed trust remain prerequisites for release delivery.

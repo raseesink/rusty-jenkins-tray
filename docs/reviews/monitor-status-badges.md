@@ -20,3 +20,5 @@ in [light](../screenshots/monitor-status-badges-light.png) and
 Formatting, strict Clippy and Windows GNU source checks passed. Apple
 silicon passed 650 test executions including the native smoke suite, with
 all 10,785 lines, 1,146 functions and 16,435 regions covered.
+The Intel macOS gate under Rosetta passed the same 650 tests and 100%
+coverage counts in a separate build and report.
