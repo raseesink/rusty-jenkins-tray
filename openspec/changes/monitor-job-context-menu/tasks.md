@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Write failing popup tests for compact and detailed rows, keyboard invocation and exact command targets.
-- [ ] 1.2 Implement the shared controls and typed dispatch.
+- [x] 1.1 Write failing popup tests for compact and detailed rows, keyboard invocation and exact command targets.
+- [x] 1.2 Implement the shared controls and typed dispatch.
 
 ## 2. Review and acceptance
 

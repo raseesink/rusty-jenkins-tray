@@ -13,6 +13,7 @@ impl Desktop {
     }
 
     pub(super) fn dismiss_transient(&mut self) {
+        self.job_menu = super::job_actions::Menu::default();
         self.abort_confirmation = None;
         self.queue_confirmation = None;
         if let Some(builds) = &mut self.builds {

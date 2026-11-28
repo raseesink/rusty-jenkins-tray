@@ -5578,3 +5578,6 @@ fn tray_job_tooltip_distinguishes_read_errors_and_stuck_jobs_until_the_worker_st
         "Jenkins: Indeterminate"
     );
 }
+
+#[path = "support/job_context_menu.rs"]
+mod job_context_menu;

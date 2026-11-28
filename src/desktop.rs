@@ -22,6 +22,7 @@ pub mod build_options;
 pub mod builds;
 pub mod details;
 pub mod instance;
+mod job_actions;
 mod keyboard;
 pub mod login_controls;
 mod names;
@@ -114,6 +115,7 @@ pub struct Desktop {
     pub search: String,
     compact: bool,
     compact_job: Option<JobKey>,
+    job_menu: job_actions::Menu,
     collapsed_controllers: BTreeSet<String>,
     job_order: order::JobOrder,
     pub dark: bool,
@@ -170,6 +172,7 @@ impl Desktop {
             search: String::new(),
             compact: false,
             compact_job: None,
+            job_menu: job_actions::Menu::default(),
             collapsed_controllers: BTreeSet::new(),
             job_order: order::JobOrder::default(),
             visible: true,
@@ -246,6 +249,7 @@ impl Desktop {
                 self.monitor.cancel();
             }
             Action::Quit => {
+                self.job_menu = job_actions::Menu::default();
                 self.downloads.stop();
                 self.updates.stop();
                 self.about_open = false;
@@ -779,7 +783,7 @@ impl Desktop {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         presentation::apply(ui, self.dark);
-        let shortcuts = if self.keyboard_allowed(&ctx) {
+        let shortcuts = if self.keyboard_allowed(&ctx) && !self.job_menu.is_open() {
             keyboard::collect(&ctx)
         } else {
             keyboard::Intent::default()
@@ -849,14 +853,10 @@ impl Desktop {
         }
         let mut actions = Vec::new();
         let mut update_requested = false;
-        let mut build_requests = Vec::new();
-        let mut abort_requests = Vec::new();
-        let mut queue_requests = Vec::new();
-        let mut options_requests = Vec::new();
-        let mut stop_requests = Vec::new();
+        let mut job_requests = job_actions::Requests::new();
         let mut compact_job = self.compact_job.take();
-        let destructive_confirmation_open =
-            self.abort_confirmation.is_some() || self.queue_confirmation.is_some();
+        let mut job_menu = std::mem::take(&mut self.job_menu);
+        let allow_job_menu = self.keyboard_allowed(&ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
             .show(ui, |ui| {
@@ -929,7 +929,6 @@ impl Desktop {
                 });
                 let query = self.search.to_lowercase();
                 let mut count = 0;
-                let mut ack_actions = Vec::new();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(report) = &self.report {
                         let current = !report.cancelled && !self.worker_failed;
@@ -1001,11 +1000,11 @@ impl Desktop {
                                                 }
                                             };
                                             let mut expanded = true;
-                                            let double_clicked = if self.compact {
+                                            let title_response = if self.compact {
                                                 expanded = compact_job.as_ref() == Some(key);
                                                 ui.horizontal_wrapped(|ui| {
                                                     let response = ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
-                                                        .on_hover_text("Click to show or hide job actions. Double-click to open Jenkins.");
+                                                        .on_hover_text("Click for details, double-click to open Jenkins, or right-click for actions.");
                                                     let double_clicked = response.double_clicked();
                                                     if response.clicked() && !double_clicked {
                                                         expanded = !expanded;
@@ -1015,19 +1014,22 @@ impl Desktop {
                                                     if let Some(date) = self.job_order.date_label(view) {
                                                         ui.label(RichText::new(date).small().weak());
                                                     }
-                                                    double_clicked
+                                                    response
                                                 }).inner
                                             } else {
                                                 ui.add(egui::Label::new(
                                                     typography::heading(ui, title, 20.0),
                                                 ).sense(egui::Sense::click()))
-                                                    .on_hover_text("Double-click to open the project or a failed/running build console")
-                                                    .double_clicked()
+                                                    .on_hover_text("Double-click to open Jenkins, or right-click for actions.")
                                             };
-                                            if double_clicked
+                                            if title_response.double_clicked()
                                                 && let Some(destinations) = &destinations
                                             {
-                                                ui.ctx().open_url(egui::OpenUrl::new_tab(&destinations.default));
+                                                job_requests.push((key.clone(), job_actions::Command::Open(destinations.default.clone())));
+                                            }
+                                            let controls = job_actions::Controls { desktop: self, key, destinations: destinations.as_ref() };
+                                            if allow_job_menu {
+                                                job_menu.show(&title_response, &controls, &mut job_requests);
                                             }
                                             if friendly.is_some() {
                                                 ui.label(RichText::new(format!("Project path: {raw_path}")).small().weak());
@@ -1039,33 +1041,11 @@ impl Desktop {
                                                 ui.add(egui::Label::new(RichText::new(queue).small()).wrap());
                                             }
                                             if expanded {
-                                                ui.horizontal_wrapped(|ui| {
-                                                    let project = destinations.as_ref().map(|d| &d.project);
-                                                    if ui.add_enabled(project.is_some(), egui::Button::new("Open project")).clicked()
-                                                        && let Some(url) = project
-                                                    {
-                                                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                                    }
-                                                    let console = destinations.as_ref().and_then(|d| d.console.as_ref());
-                                                    if ui.add_enabled(console.is_some(), egui::Button::new("Open console")).clicked()
-                                                        && let Some(url) = console
-                                                    {
-                                                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                                    }
-                                                });
+                                                ui.horizontal_wrapped(|ui| controls.browser(ui, &mut job_requests));
                                             }
                                             if let Some(builds) = &self.builds {
                                                 if expanded {
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        if ui.add_enabled(builds.options.available() && !builds.options.busy() && !self.quitting, egui::Button::new("Build options")).clicked() { options_requests.push(key.clone()); }
-                                                        if ui.add_enabled(builds.can_submit() && !self.quitting && !destructive_confirmation_open, egui::Button::new("Run build")).clicked() {
-                                                            build_requests.push(key.clone());
-                                                        }
-                                                        if ui.add_enabled(builds.can_submit() && !self.quitting && self.abort_target(key).is_some(), egui::Button::new("Abort build"))
-                                                            .on_hover_text("Requires a current observed running build. You will confirm its exact build number.").clicked() { abort_requests.push(key.clone()); }
-                                                        if ui.add_enabled(builds.can_submit() && !self.quitting && self.queue_target(key).is_some(), egui::Button::new("Cancel queued build"))
-                                                            .on_hover_text("Requires a current observed queue item. You will confirm its exact queue ID.").clicked() { queue_requests.push(key.clone()); }
-                                                    });
+                                                    ui.horizontal_wrapped(|ui| controls.build(ui, &mut job_requests));
                                                 }
                                                 if builds.pending_key() == Some(key) {
                                                     ui.label(builds.pending_operation().unwrap_or(builds::BuildOperation::Run).pending_message());
@@ -1089,31 +1069,7 @@ impl Desktop {
                                             egui::CollapsingHeader::new("Build details")
                                                 .id_salt("build_details")
                                                 .show(ui, |ui| { for line in &detail.lines { ui.label(line); } });
-                                            ui.horizontal_wrapped(|ui| {
-                                                if self.configuration.is_project_acknowledged(key) || self.policy.is_acknowledged(key) {
-                                                    if self.configuration.is_project_acknowledged(key) { ui.label("Project acknowledgement saved"); }
-                                                    if ui.button("Clear acknowledgement").clicked()
-                                                    {
-                                                        ack_actions.push((key.clone(), 0));
-                                                    }
-                                                } else {
-                                                    if ui
-                                                        .add_enabled(
-                                                            self.policy.can_acknowledge_build(key),
-                                                            egui::Button::new("Acknowledge build"),
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        ack_actions.push((key.clone(), 1));
-                                                    }
-                                                    if ui.button("Acknowledge project").clicked() {
-                                                        ack_actions.push((key.clone(), 2));
-                                                    }
-                                                }
-                                                if ui.add_enabled(self.settings.is_some() && !self.quitting, egui::Button::new("Stop monitoring"))
-                                                    .on_hover_text("Stops local monitoring only. Jenkins jobs and builds are unchanged. Re-select in Settings to monitor again.")
-                                                    .clicked() { stop_requests.push(key.clone()); }
-                                            });
+                                            ui.horizontal_wrapped(|ui| controls.monitoring(ui, &mut job_requests, true));
                                         });
                                 });
                             }
@@ -1180,76 +1136,51 @@ impl Desktop {
                             });
                     }
                 });
-                if !self.settings_open && !self.about_open {
-                for (key, action) in ack_actions {
-                    match action {
-                        0 if self.settings.is_some() && !self.configuration.is_project_acknowledged(&key) => {
-                            self.policy.clear_build_acknowledgement(&key);
-                            if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }
-                        }
-                        1 => {
-                            self.policy.acknowledge_build(&key);
-                            if let Some(alerts) = &mut self.alerts { alerts.invalidate(); }
-                        }
-                        _ => { let _ = self.acknowledge_project(&key, action != 0); }
-                    }
-                }
-                }
             });
         self.compact_job = compact_job;
-        if self.about_open || self.settings_open {
-            // Navigation discards monitor work, but never an explicit shutdown
-            // or hide request accepted in this same frame.
-            for action in actions {
-                if matches!(action, Action::Quit | Action::Hide) {
-                    self.action(action, &ctx);
-                }
-            }
+        job_menu.finish_frame();
+        self.job_menu = job_menu;
+        let terminal = actions
+            .iter()
+            .copied()
+            .find(|action| matches!(action, Action::Quit | Action::Hide));
+        if let Some(action) = terminal {
+            // If both were collected, honor Quit.
+            self.action(
+                if actions.contains(&Action::Quit) {
+                    Action::Quit
+                } else {
+                    action
+                },
+                &ctx,
+            );
+        }
+        if terminal.is_some()
+            || self.about_open
+            || self.settings_open
+            || !self.visible
+            || self.quitting
+        {
+            self.job_menu = job_actions::Menu::default();
             return;
         }
-        for key in stop_requests {
-            let _ = self.stop_monitoring(&key, &ctx);
-        }
-        if let Some(builds) = &mut self.builds {
-            for key in options_requests {
-                builds.options.bind(key);
-            }
-            builds.options.show(&ctx);
-        }
-        for key in build_requests {
-            let _ = self.request_build(key);
-        }
-        for key in abort_requests {
-            let _ = self.begin_abort(&key);
-        }
-        for key in queue_requests {
-            let _ = self.begin_cancel_queue(&key);
-        }
-        let mut refresh_clicked = false;
-        for action in actions {
-            if action == Action::Refresh {
-                refresh_clicked = true;
-            } else {
-                self.action(action, &ctx);
-            }
-        }
-        if update_requested && !self.settings_open && self.visible && !self.quitting {
+        if update_requested {
             self.updates.request();
             self.dismiss_transient();
             self.copy_requested = false;
             self.about_open = true;
+            return;
         }
-        if self.settings_open || !self.visible || self.quitting {
-            self.abort_confirmation = None;
-            self.queue_confirmation = None;
+        self.dispatch_job_commands(&ctx, job_requests);
+        if let Some(builds) = &mut self.builds {
+            builds.options.show(&ctx);
         }
-        let shortcut_allowed = self.keyboard_allowed(&ctx);
-        if (refresh_clicked || (shortcuts.refresh && shortcut_allowed))
-            && self.visible
-            && !self.settings_open
-            && !self.about_open
-            && !self.quitting
-        {
+        if actions.contains(&Action::Cancel) {
+            self.action(Action::Cancel, &ctx);
+        }
+        let refresh_clicked = actions.contains(&Action::Refresh);
+        let shortcut_allowed = self.keyboard_allowed(&ctx) && !self.job_menu.is_open();
+        if refresh_clicked || (shortcuts.refresh && shortcut_allowed) {
             self.action(Action::Refresh, &ctx);
         }
         if shortcut_allowed {
