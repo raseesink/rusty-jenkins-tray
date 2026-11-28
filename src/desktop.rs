@@ -505,32 +505,10 @@ impl Desktop {
                             let events = self
                                 .policy
                                 .observe(&update.report, self.configuration.notifications());
-                            let delivery = self.configuration.delivery();
-                            let custom_sound = if delivery.sound {
-                                self.configuration.custom_sound_for(&events)
-                            } else {
-                                None
-                            };
-                            if let (Some(path), Some(alerts)) = (custom_sound, &mut self.alerts) {
-                                let _ = alerts.submit_sound(path.into());
+                            if let Some(alerts) = &mut self.alerts {
+                                alert_controls::submit_events(alerts, &self.configuration, &events);
                             }
                             for event in events {
-                                if delivery.enabled
-                                    && let Some(alerts) = &mut self.alerts
-                                {
-                                    let label = self
-                                        .configuration
-                                        .servers()
-                                        .get(&event.key.controller)
-                                        .map(|s| s.display_name.as_str())
-                                        .unwrap_or("Jenkins");
-                                    let message = crate::alerts::AlertMessage::from_event(
-                                        &event,
-                                        label,
-                                        delivery.sound && custom_sound.is_none(),
-                                    );
-                                    let _ = alerts.submit(message);
-                                }
                                 if self.activity.len() == 100 {
                                     self.activity.pop_front();
                                 }

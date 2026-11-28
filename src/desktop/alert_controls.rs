@@ -1,5 +1,54 @@
-use crate::alerts::{AlertMessage, AlertService};
+use crate::{
+    alerts::{AlertMessage, AlertService},
+    config::Configuration,
+    notifications::{Notification, NotificationKind},
+};
 use eframe::egui;
+
+pub(super) fn submit_events(
+    service: &mut AlertService,
+    configuration: &Configuration,
+    events: &[Notification],
+) {
+    let delivery = configuration.delivery();
+    let custom_sound = if delivery.sound {
+        configuration.custom_sound_for(events)
+    } else {
+        None
+    };
+    if let Some(path) = custom_sound {
+        let _ = service.submit_sound(path.into());
+    }
+    if !delivery.enabled {
+        return;
+    }
+    let sound = delivery.sound && custom_sound.is_none();
+    let label = |event: &Notification| {
+        configuration
+            .servers()
+            .get(&event.key.controller)
+            .map(|server| server.display_name.as_str())
+            .unwrap_or("Jenkins")
+    };
+    let is_regression = |event: &&Notification| event.kind == NotificationKind::Regressed;
+    let mut regressions = events.iter().filter(is_regression);
+    let grouped = regressions.next().zip(regressions.next());
+    if let Some((first, second)) = grouped {
+        let message = AlertMessage::regression_summary(
+            [(first, label(first)), (second, label(second))],
+            regressions.count(),
+            sound,
+        );
+        let _ = service.submit(message);
+    }
+    for event in events {
+        if grouped.is_some() && is_regression(&event) {
+            continue;
+        }
+        let _ = service.submit(AlertMessage::from_event(event, label(event), sound));
+    }
+}
+
 pub(super) fn show(
     service: Option<&mut AlertService>,
     ui: &mut egui::Ui,

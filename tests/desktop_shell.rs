@@ -2606,6 +2606,70 @@ fn native_alerts_follow_accepted_filtered_events_while_hidden_without_replay() {
     assert_eq!(state.lock().unwrap().messages.len(), 1);
 }
 #[test]
+fn simultaneous_regressions_share_a_native_alert_but_keep_individual_activity() {
+    use rusty_jenkins_tray::alerts::{AlertService, DeliverySettings};
+    let (mut desktop, monitor, _) = setup(config());
+    desktop.configuration.set_delivery(DeliverySettings {
+        enabled: true,
+        sound: true,
+    });
+    let state = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+    desktop.alerts = Some(AlertService::spawn(Box::new(FakeAlerts(state.clone()))));
+    let ctx = egui::Context::default();
+    desktop.action(Action::Hide, &ctx);
+
+    for number in [1, 2] {
+        let mut refresh = update(0);
+        let (key, prototype) = refresh.report.jobs.pop_first().unwrap();
+        for (index, name) in ["API", "Build", "Console", "Recovery"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut view = prototype.clone();
+            view.path = vec![name.into()];
+            let successful = (index == 3) == (number == 2);
+            let (color, result) = if successful {
+                ("blue", "SUCCESS")
+            } else {
+                ("red", "FAILURE")
+            };
+            view.snapshot = Some(
+                serde_json::from_value(serde_json::json!({
+                    "name": name,
+                    "color": color,
+                    "lastBuild": {"number": number, "building": false, "result": result}
+                }))
+                .unwrap(),
+            );
+            let mut key = key.clone();
+            key.relative_url = format!("job/{index}/");
+            refresh.report.jobs.insert(key, view);
+        }
+        monitor.borrow_mut().updates.push(refresh);
+        desktop.tick(&ctx, number * 125);
+    }
+    // The management check is queued after the notifications and completes
+    // only after the worker has processed them.
+    desktop.alerts.as_mut().unwrap().check().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while desktop.alerts.as_ref().unwrap().management_pending() {
+        assert!(std::time::Instant::now() < deadline);
+        desktop.tick(&ctx, 375);
+        std::thread::yield_now();
+    }
+    let state = state.lock().unwrap();
+    assert_eq!(state.messages.len(), 2);
+    assert_eq!(state.messages[0].title, "3 builds regressed");
+    assert_eq!(
+        state.messages[0].body,
+        "Production CI · #2 · API | Production CI · #2 · Build · +1 more"
+    );
+    assert!(state.messages[0].sound);
+    assert_eq!(state.messages[1].title, "Build fixed");
+    assert_eq!(desktop.activity.len(), 4);
+}
+
+#[test]
 fn permission_controls_are_explicit_and_delivery_only_saves_do_not_refresh() {
     use rusty_jenkins_tray::alerts::AlertService;
     let dir = tempfile::tempdir().unwrap();

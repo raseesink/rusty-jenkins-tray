@@ -14,6 +14,30 @@ pub struct AlertMessage {
     pub sound: bool,
 }
 impl AlertMessage {
+    pub(crate) fn regression_summary(
+        previews: [(&Notification, &str); 2],
+        remaining: usize,
+        sound: bool,
+    ) -> Self {
+        let [first, second] = previews.map(|(event, controller)| {
+            format!(
+                "{} · #{} · {}",
+                plain(controller, 30),
+                event.build_number,
+                plain(&event.path.join(" / "), 40),
+            )
+        });
+        let mut body = format!("{first} | {second}");
+        if remaining > 0 {
+            body.push_str(&format!(" · +{remaining} more"));
+        }
+        Self {
+            title: format!("{} builds regressed", remaining + previews.len()),
+            body,
+            sound,
+        }
+    }
+
     pub fn from_event(event: &Notification, controller_label: &str, sound: bool) -> Self {
         Self {
             title: event.kind.label().into(),

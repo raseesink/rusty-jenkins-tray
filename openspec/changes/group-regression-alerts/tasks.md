@@ -1,7 +1,7 @@
 ## 1. Test and implement
 
-- [ ] 1.1 Reproduce multiple native submissions in a desktop worker fixture.
-- [ ] 1.2 Group regression requests and preserve individual activity and sound decisions.
+- [x] 1.1 Reproduce multiple native submissions in a desktop worker fixture.
+- [x] 1.2 Group regression requests and preserve individual activity and sound decisions.
 
 ## 2. Review and verify
 
