@@ -144,6 +144,11 @@ Settings offers separate opt-in alert/sound preferences and Check/Allow/Test con
 
 Each job shows last-success and last-failure references with UTC scheduling timestamps. **Build details** expands with mouse or keyboard to show the observed build result/running state, scheduling timestamp, reported duration, estimate, description, causes and Jenkins-reported culprits. Hover raw status for the same bounded details. Expansion performs no network request and stays independent per job; acknowledgement does not rewrite the raw values.
 
+**Build details** also shows the full Jenkins project address used by **Open
+project**. Use **Copy project address** to copy it, including the controller
+context and any encoded folder or branch names. This works in both layouts
+and remains available when the build observation is missing or stale.
+
 The status row shows estimated time remaining or time over the estimate for an
 observed running build with usable timing. The estimate reflects the last check
 and updates with polling. Stale, cancelled and completed reports leave the

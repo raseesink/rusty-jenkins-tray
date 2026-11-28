@@ -394,7 +394,12 @@ problem jobs only, including acknowledged failures and current stuck queue
 items. The filter intersects with search and preserves controller disclosure.
 See the [monitor filter review](reviews/monitor-problems-filter.md).
 
-The original exposes each project's URL through its monitor. The Rust monitor
-can open the validated destination, and exposing it in expanded details would
-also let users inspect or copy it. Interactive Windows acceptance remains the
-next platform milestone.
+**Project address disclosure completed (2026-11-28).** Each job's expanded
+details show the exact address used by Open project, with a keyboard-operable
+copy action and wrapping for long encoded paths. See the
+[project address review](reviews/show-monitor-project-address.md).
+
+The next milestone is an exact-revision run on a signed-in Windows x64 MSVC
+desktop, including the owned startup error dialog, extracted-package smoke
+and the interactive toast probe. The update check also needs independently
+pinned publisher-signed packages and production feed trust.
