@@ -1,7 +1,7 @@
 ## 1. GUI launcher
 
-- [ ] 1.1 Write a failing Windows PE subsystem test, a captured startup-error test and a bounded native dialog fixture.
-- [ ] 1.2 Implement the GUI subsystem and fixed-error routing. Verify the linked Windows PE and existing launcher tests.
+- [x] 1.1 Write a failing Windows PE subsystem test, a captured startup-error test and a bounded native dialog fixture.
+- [x] 1.2 Implement the GUI subsystem and fixed-error routing. Verify the linked Windows PE and existing launcher tests.
 
 ## 2. Review and verify
 

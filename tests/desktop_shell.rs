@@ -360,6 +360,73 @@ fn invalid_cli_arguments_exit_with_redacted_usage() {
 }
 
 #[test]
+fn startup_errors_remain_redacted_when_stderr_is_captured() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("private fixture settings.json");
+    std::fs::write(&config, "private malformed settings").unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .arg("--config")
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap().trim(),
+        "Unable to read configuration."
+    );
+    assert_eq!(
+        std::fs::read_to_string(config).unwrap(),
+        "private malformed settings"
+    );
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn native_windows_application_has_gui_subsystem() {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut executable = std::fs::File::open(env!("CARGO_BIN_EXE_rusty-jenkins-tray")).unwrap();
+    let mut dos = [0; 64];
+    executable.read_exact(&mut dos).unwrap();
+    assert_eq!(&dos[..2], b"MZ");
+    let offset = u32::from_le_bytes(dos[60..64].try_into().unwrap());
+    executable.seek(SeekFrom::Start(offset.into())).unwrap();
+    let mut pe = [0; 94];
+    executable.read_exact(&mut pe).unwrap();
+    assert_eq!(&pe[..4], b"PE\0\0");
+    assert_eq!(u16::from_le_bytes(pe[24..26].try_into().unwrap()), 0x20b);
+    assert_eq!(u16::from_le_bytes(pe[92..94].try_into().unwrap()), 2);
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "requires a signed-in Windows desktop; dismisses only its disposable startup dialog"]
+fn native_windows_startup_dialog_reports_redacted_configuration_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("private fixture settings.json");
+    std::fs::write(&config, "private malformed settings").unwrap();
+    let powershell = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/windows_startup_dialog.ps1");
+    let output = std::process::Command::new(powershell)
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(fixture)
+        .arg(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(config).unwrap(),
+        "private malformed settings"
+    );
+}
+
+#[test]
 #[ignore = "requires a native desktop; opens only fixture window/tray and writes app screenshots"]
 fn executable_native_window_and_tray_smoke() {
     let directory = tempfile::tempdir().unwrap();
