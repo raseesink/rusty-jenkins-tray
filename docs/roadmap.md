@@ -278,6 +278,13 @@ count. Job identity changes update only the tooltip, and animation
 updates only the icon. See the
 [tray job tooltip review](reviews/tray-job-tooltip.md).
 
-The original job right-click menu is another independent interaction gap.
-The monitor already has the corresponding actions on job cards, which
-gives the context menu existing validation and confirmation paths to reuse.
+**Job context menu completed (2026-11-28).** A job title in either layout
+opens the shared action menu with secondary click, the Menu key or
+Shift+F10. The menu preserves compact disclosure and uses existing
+exact-target confirmations. See the
+[job context menu review](reviews/monitor-job-context-menu.md).
+
+The next platform verification step is to run the current Windows build
+in an interactive session. Check the monitor menu, native sound and tray
+behavior, and the extracted release package. The signed update path still
+needs publisher-signed fixtures and a configured release feed.
