@@ -323,3 +323,13 @@ x86_64 app passes native tray and signed development bundle smoke, the
 disposable Keychain round trip and all three local Jenkins profiles. Both
 macOS architecture gates pass at 100% production line, function and region
 coverage with separate reports. See the [Intel verification review](reviews/verify-intel-macos.md).
+
+**Offline release manifest producer completed (2026-11-28).** The command
+validates version and architecture in local ZIPs and emits schema-one
+metadata ready for detached signing. Both macOS architecture gates pass
+at 100% production coverage. See the
+[manifest producer review](reviews/produce-release-manifest.md).
+
+The next release milestone needs an actual interactive Windows acceptance
+run and independently publisher-signed packages. The generated manifest
+can then describe the exact hosted release artifacts.
