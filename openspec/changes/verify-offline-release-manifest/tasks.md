@@ -6,4 +6,4 @@
 ## 2. Acceptance and lifecycle
 
 - [x] 2.1 Document invocation and evidence limits. Verify the CLI with multiple local release ZIPs.
-- [ ] 2.2 Review authentication, input bounds and file handling, fix any findings and run strict validation, formatting, Clippy, native macOS coverage and Windows source checks.
+- [x] 2.2 Review authentication, input bounds and file handling, fix any findings and run strict validation, formatting, Clippy, native macOS coverage and Windows source checks.

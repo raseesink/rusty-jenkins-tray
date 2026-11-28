@@ -1,6 +1,6 @@
 use ed25519_dalek::{Signer, SigningKey};
-use rusty_jenkins_tray::release::{MAX_MANIFEST_BYTES, SIGNING_PREFIX, manifest};
-use std::{ffi::OsString, fs, process::Command};
+use rusty_jenkins_tray::release::{MAX_MANIFEST_BYTES, MetadataError, SIGNING_PREFIX, manifest};
+use std::{ffi::OsString, fs, io, process::Command};
 
 #[allow(dead_code)]
 #[path = "support/package_fixture.rs"]
@@ -167,4 +167,96 @@ fn expiry_is_rechecked_after_every_archive_has_been_inspected() {
         })
         .unwrap_err();
     assert!(error.contains("not currently valid"));
+}
+
+#[test]
+fn expiry_during_inspection_is_reported_as_freshness_failure() {
+    let fixture = Fixture::new(1000, 2000);
+    let mut calls = 0;
+    let error = fixture
+        .verify(&fixture.args, &mut || {
+            calls += 1;
+            if calls == 1 { 1500 } else { 2000 }
+        })
+        .unwrap_err();
+    assert!(error.contains("not currently valid"), "{error}");
+}
+
+#[test]
+fn non_unicode_version_and_public_key_fail_as_arguments() {
+    #[cfg(unix)]
+    let invalid: OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]);
+    #[cfg(windows)]
+    let invalid: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
+    let fixture = Fixture::new(1000, 2000);
+    for index in [1, 4] {
+        let mut args = fixture.args.clone();
+        args[index] = invalid.clone();
+        let error = fixture.verify(&args, &mut || 1500).unwrap_err();
+        assert!(error.starts_with("Usage:"), "{error}");
+    }
+}
+
+#[test]
+fn trusted_signature_cannot_bypass_metadata_or_zip_structure_checks() {
+    let fixture = Fixture::new(1000, 2000);
+    let bytes = fs::read(&fixture.args[2]).unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let key = SigningKey::from_bytes(&[41; 32]);
+    let publish_fixture = |document: &serde_json::Value| {
+        let bytes = serde_json::to_vec(document).unwrap();
+        fs::write(&fixture.args[2], &bytes).unwrap();
+        fs::write(
+            &fixture.args[3],
+            key.sign(&[SIGNING_PREFIX, &bytes].concat()).to_bytes(),
+        )
+        .unwrap();
+    };
+
+    let mut invalid_metadata = document.clone();
+    invalid_metadata["artifacts"][1]["url"] = "http://private.example/windows.zip".into();
+    publish_fixture(&invalid_metadata);
+    assert!(
+        fixture
+            .verify(&fixture.args, &mut || 1500)
+            .unwrap_err()
+            .contains("invalid or ambiguous artifacts")
+    );
+
+    let invalid_zip = b"this is a signed payload without ZIP structure";
+    let mut structurally_invalid = document;
+    structurally_invalid["artifacts"][1]["size"] = invalid_zip.len().into();
+    structurally_invalid["artifacts"][1]["sha256"] = package_fixture::hex(invalid_zip).into();
+    fs::write(&fixture.args[6], invalid_zip).unwrap();
+    publish_fixture(&structurally_invalid);
+    assert!(
+        fixture
+            .verify(&fixture.args, &mut || 1500)
+            .unwrap_err()
+            .contains("A local archive could not be read")
+    );
+}
+
+#[test]
+fn signed_read_uses_a_stream_bound_even_if_a_file_grows() {
+    for max in [64, usize::MAX] {
+        assert!(matches!(
+            manifest::read_signed_bytes(&mut io::repeat(0), 0, max, MetadataError::Size),
+            Err(manifest::Error::Metadata(MetadataError::Size))
+        ));
+    }
+}
+
+#[test]
+fn signed_read_hides_io_failures() {
+    struct ReadFailure;
+    impl io::Read for ReadFailure {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("private path"))
+        }
+    }
+    let error =
+        manifest::read_signed_bytes(&mut ReadFailure, 0, 64, MetadataError::Signature).unwrap_err();
+    assert!(matches!(error, manifest::Error::SignedInput));
+    assert!(!error.to_string().contains("private"));
 }

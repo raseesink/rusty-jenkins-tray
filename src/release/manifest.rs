@@ -1,8 +1,13 @@
 //! Offline production and verification of update manifests for local release ZIPs.
 use super::{
     Artifact, Document, MAX_ARCHIVE_BYTES, MAX_MANIFEST_BYTES, MetadataError, Target,
-    VerifiedRelease, authenticate, digest, download::open_saved_archive, download_url,
-    package::PackageReader, stable_version, validate_artifacts, validate_validity,
+    VerifiedRelease,
+    artifact::ArtifactError,
+    authenticate, digest,
+    download::open_saved_archive,
+    download_url,
+    package::{InspectionError, PackageReader},
+    stable_version, validate_artifacts, validate_validity,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -164,13 +169,30 @@ fn verify(args: &[OsString], now: &mut dyn FnMut() -> u64) -> Result<(), Error> 
         let (mut input, _) = open_saved_archive(paths[&release.target]).map_err(archive_io)?;
         release
             .inspect_package(&mut input, now, &cancelled)
-            .map_err(|_| Error::Archive)?;
+            .map_err(|error| match error {
+                InspectionError::Artifact(ArtifactError::Freshness) => {
+                    Error::Metadata(MetadataError::Freshness)
+                }
+                _ => Error::Archive,
+            })?;
     }
     validate_validity(published, expires, now()).map_err(Error::Metadata)
 }
 
 fn read_signed_input(path: &OsStr, max: usize, too_large: MetadataError) -> Result<Vec<u8>, Error> {
-    let (input, size) = open_saved_archive(Path::new(path)).map_err(|_| Error::SignedInput)?;
+    let (mut input, size) = open_saved_archive(Path::new(path)).map_err(|_| Error::SignedInput)?;
+    read_signed_bytes(&mut input, size, max, too_large)
+}
+
+/// Read a signed input using both an observed length and an independent stream bound.
+/// The largest accepted bound is the release manifest limit.
+pub fn read_signed_bytes(
+    input: &mut dyn Read,
+    size: u64,
+    max: usize,
+    too_large: MetadataError,
+) -> Result<Vec<u8>, Error> {
+    let max = max.min(MAX_MANIFEST_BYTES);
     let mut bytes = Vec::new();
     if size <= max as u64 {
         input
