@@ -362,8 +362,10 @@ fn invalid_cli_arguments_exit_with_redacted_usage() {
 #[test]
 #[ignore = "requires a native desktop; opens only fixture window/tray and writes app screenshots"]
 fn executable_native_window_and_tray_smoke() {
+    let directory = tempfile::tempdir().unwrap();
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
-        .arg("--smoke")
+        .args(["--smoke", "--smoke-output"])
+        .arg(directory.path())
         .status()
         .unwrap();
     assert!(status.success());

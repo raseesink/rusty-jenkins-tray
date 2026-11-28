@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Write failing PowerShell contract fixtures for ordering, target, coverage thresholds and package verification.
-- [ ] 1.2 Implement the Windows entry point, revision evidence and scoped artifact handling.
+- [x] 1.1 Write failing PowerShell contract fixtures for ordering, target, coverage thresholds and package verification.
+- [x] 1.2 Implement the Windows entry point, revision evidence and scoped artifact handling.
 
 ## 2. Review and verification
 
