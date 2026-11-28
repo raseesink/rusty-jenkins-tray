@@ -42,6 +42,25 @@ signature with the trusted release signer using the existing prefix protocol.
 The producer checks package structure. OS publisher verification and feed
 publication are separate release steps.
 
+### Verify the exact inputs after signing
+
+Supply the intended release version, the raw 64-byte detached signature and
+the independently obtained Ed25519 public key as 64 lowercase hexadecimal
+characters. List every signed target once, paired with its final local ZIP.
+
+```sh
+cargo run --locked --bin release-manifest -- --verify 0.1.0 \
+  release-manifest.json release-manifest.sig "$release_public_key" \
+  aarch64-apple-darwin ./mac.zip \
+  x86_64-pc-windows-msvc ./windows.zip
+```
+
+Exit status zero confirms the signature, current validity, expected version,
+complete target set, archive size and digest, and package structure. Failures
+print a fixed error to stderr. Verification works offline on either desktop
+platform and leaves the inputs intact. Publish the exact checked bytes.
+Check OS publisher signatures and hosted assets separately.
+
 ## Schema 1, stable channel
 
 The [executable example](release-manifest.example.json) is a fixture with an intentionally historical validity interval and fictitious URLs/sizes/digests. Tests sign its exact bytes with a fixture-only key and verify at Unix second 1500. It is not a published release.

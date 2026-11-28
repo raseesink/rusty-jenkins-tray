@@ -1,12 +1,12 @@
-//! Offline production of unsigned update manifests from local release ZIPs.
+//! Offline production and verification of update manifests for local release ZIPs.
 use super::{
     Artifact, Document, MAX_ARCHIVE_BYTES, MAX_MANIFEST_BYTES, MetadataError, Target,
-    VerifiedRelease, download::open_saved_archive, download_url, package::PackageReader,
-    stable_version, validate_validity,
+    VerifiedRelease, authenticate, digest, download::open_saved_archive, download_url,
+    package::PackageReader, stable_version, validate_artifacts, validate_validity,
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fmt,
     io::{self, Read, Write},
@@ -18,6 +18,8 @@ use std::{
 pub enum Error {
     Arguments,
     Archive,
+    SignedInput,
+    ReleaseSet,
     Metadata(MetadataError),
     Output,
 }
@@ -25,8 +27,13 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Arguments => f.write_str("Usage: release-manifest VERSION PUBLISHED EXPIRES TARGET URL ZIP [TARGET URL ZIP ...]"),
+            Self::Arguments => f.write_str(concat!(
+                "Usage: release-manifest VERSION PUBLISHED EXPIRES TARGET URL ZIP [TARGET URL ZIP ...]\n",
+                "       release-manifest --verify VERSION MANIFEST SIGNATURE PUBLIC_KEY TARGET ZIP [TARGET ZIP ...]",
+            )),
             Self::Archive => f.write_str("A local archive could not be read or does not match the declared release."),
+            Self::SignedInput => f.write_str("A signed metadata file could not be read."),
+            Self::ReleaseSet => f.write_str("The signed release does not match the expected version and target set."),
             Self::Metadata(error) => error.fmt(f),
             Self::Output => f.write_str("Could not write the release manifest."),
         }
@@ -38,6 +45,11 @@ pub fn cli(
     output: &mut dyn Write,
     now: &mut dyn FnMut() -> u64,
 ) -> Result<(), Error> {
+    if let Some((mode, inputs)) = args.split_first()
+        && mode == "--verify"
+    {
+        return verify(inputs, now);
+    }
     let [version, published, expires, artifacts @ ..] = args else {
         return Err(Error::Arguments);
     };
@@ -53,9 +65,7 @@ pub fn cli(
     let mut seen = HashSet::new();
     let mut sources = Vec::new();
     for [target, url, path] in artifacts {
-        let target =
-            serde_json::from_value::<Target>(target.to_str().ok_or(Error::Arguments)?.into())
-                .map_err(|_| Error::Arguments)?;
+        let target = parse_target(target)?;
         if !seen.insert(target) {
             return Err(Error::Metadata(MetadataError::Artifacts));
         }
@@ -107,6 +117,76 @@ pub fn cli(
         .write_all(&bytes)
         .and_then(|()| output.flush())
         .map_err(|_| Error::Output)
+}
+
+fn verify(args: &[OsString], now: &mut dyn FnMut() -> u64) -> Result<(), Error> {
+    let [version, manifest, signature, public_key, archives @ ..] = args else {
+        return Err(Error::Arguments);
+    };
+    let (archives, extra) = archives.as_chunks::<2>();
+    if archives.is_empty() || archives.len() > 3 || !extra.is_empty() {
+        return Err(Error::Arguments);
+    }
+    let expected =
+        stable_version(version.to_str().ok_or(Error::Arguments)?).map_err(Error::Metadata)?;
+    let trusted_key = digest(public_key.to_str().ok_or(Error::Arguments)?)
+        .map_err(|_| Error::Metadata(MetadataError::Signature))?;
+    let mut paths = HashMap::new();
+    for [target, path] in archives {
+        if paths
+            .insert(parse_target(target)?, Path::new(path))
+            .is_some()
+        {
+            return Err(Error::ReleaseSet);
+        }
+    }
+    let bytes = read_signed_input(manifest, MAX_MANIFEST_BYTES, MetadataError::Size)?;
+    let signature: [u8; 64] = read_signed_input(signature, 64, MetadataError::Signature)?
+        .try_into()
+        .map_err(|_| Error::Metadata(MetadataError::Signature))?;
+    let (document, version) =
+        authenticate(&bytes, &signature, &trusted_key, now()).map_err(Error::Metadata)?;
+    let (published, expires) = (
+        document.published_unix_seconds,
+        document.expires_unix_seconds,
+    );
+    let releases = validate_artifacts(document, &version).map_err(Error::Metadata)?;
+    if version != expected
+        || releases.len() != paths.len()
+        || releases
+            .iter()
+            .any(|release| !paths.contains_key(&release.target))
+    {
+        return Err(Error::ReleaseSet);
+    }
+    let cancelled = AtomicBool::new(false);
+    for release in releases {
+        let (mut input, _) = open_saved_archive(paths[&release.target]).map_err(archive_io)?;
+        release
+            .inspect_package(&mut input, now, &cancelled)
+            .map_err(|_| Error::Archive)?;
+    }
+    validate_validity(published, expires, now()).map_err(Error::Metadata)
+}
+
+fn read_signed_input(path: &OsStr, max: usize, too_large: MetadataError) -> Result<Vec<u8>, Error> {
+    let (input, size) = open_saved_archive(Path::new(path)).map_err(|_| Error::SignedInput)?;
+    let mut bytes = Vec::new();
+    if size <= max as u64 {
+        input
+            .take(max as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Error::SignedInput)?;
+        if bytes.len() <= max {
+            return Ok(bytes);
+        }
+    }
+    Err(Error::Metadata(too_large))
+}
+
+fn parse_target(value: &OsStr) -> Result<Target, Error> {
+    serde_json::from_value(value.to_str().ok_or(Error::Arguments)?.into())
+        .map_err(|_| Error::Arguments)
 }
 
 fn timestamp(value: &OsStr) -> Result<u64, Error> {

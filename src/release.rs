@@ -140,6 +140,25 @@ pub fn verify_release(
     target: Target,
     now_unix_seconds: u64,
 ) -> Result<Option<VerifiedRelease>, MetadataError> {
+    let (document, version) = authenticate(bytes, signature, trusted_key, now_unix_seconds)?;
+    let installed = Version::parse(installed_version).map_err(|_| MetadataError::CurrentVersion)?;
+    let selected = validate_artifacts(document, &version)?
+        .into_iter()
+        .find(|artifact| artifact.target == target)
+        .ok_or(MetadataError::NoArtifact)?;
+    if version.cmp_precedence(&installed).is_gt() {
+        Ok(Some(selected))
+    } else {
+        Ok(None)
+    }
+}
+
+fn authenticate(
+    bytes: &[u8],
+    signature: &[u8; 64],
+    trusted_key: &[u8; 32],
+    now_unix_seconds: u64,
+) -> Result<(Document, Version), MetadataError> {
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err(MetadataError::Size);
     }
@@ -160,12 +179,18 @@ pub fn verify_release(
         now_unix_seconds,
     )?;
     let version = stable_version(&document.version)?;
-    let installed = Version::parse(installed_version).map_err(|_| MetadataError::CurrentVersion)?;
+    Ok((document, version))
+}
+
+fn validate_artifacts(
+    document: Document,
+    version: &Version,
+) -> Result<Vec<VerifiedRelease>, MetadataError> {
     if document.artifacts.is_empty() || document.artifacts.len() > 16 {
         return Err(MetadataError::Artifacts);
     }
     let mut seen = HashSet::new();
-    let mut selected = None;
+    let mut releases = Vec::with_capacity(document.artifacts.len());
     for artifact in document.artifacts {
         if !seen.insert(artifact.target)
             || artifact.format != artifact.target.format()
@@ -176,24 +201,17 @@ pub fn verify_release(
         }
         let url = download_url(&artifact.url)?;
         let sha256 = digest(&artifact.sha256)?;
-        if artifact.target == target {
-            selected = Some(VerifiedRelease {
-                version: version.clone(),
-                target,
-                url,
-                size: artifact.size,
-                sha256,
-                published_at: document.published_unix_seconds,
-                expires_at: document.expires_unix_seconds,
-            });
-        }
+        releases.push(VerifiedRelease {
+            version: version.clone(),
+            target: artifact.target,
+            url,
+            size: artifact.size,
+            sha256,
+            published_at: document.published_unix_seconds,
+            expires_at: document.expires_unix_seconds,
+        });
     }
-    let selected = selected.ok_or(MetadataError::NoArtifact)?;
-    if version.cmp_precedence(&installed).is_gt() {
-        Ok(Some(selected))
-    } else {
-        Ok(None)
-    }
+    Ok(releases)
 }
 
 fn validate_validity(published: u64, expires: u64, now: u64) -> Result<(), MetadataError> {
