@@ -288,3 +288,13 @@ The next platform verification step is to run the current Windows build
 in an interactive session. Check the monitor menu, native sound and tray
 behavior, and the extracted release package. The signed update path still
 needs publisher-signed fixtures and a configured release feed.
+
+**Local Windows acceptance runner completed (2026-11-28).** The
+PowerShell command gathers strict coverage, native fixture logs and
+an extracted-package smoke under one clean revision. Its contract
+tests cover local failure and evidence preservation. See the
+[acceptance runner review](reviews/local-windows-acceptance.md).
+
+The current revision still needs a real x64 MSVC run from an interactive
+Windows session. The manual toast click and positive publisher-signed
+fixtures have separate acceptance requirements.
