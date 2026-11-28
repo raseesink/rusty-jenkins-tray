@@ -13,6 +13,35 @@ Use ordinary Ed25519 on this message, not Ed25519ph or a signature on re-seriali
 
 Publisher key provisioning, secure private-key custody, rotation and revocation must be designed before public update rollout. A metadata signature authenticates the declared bytes; it does not verify package contents or replace macOS Developer ID/notarization or Windows publisher signing.
 
+### Generate a draft from release ZIPs
+
+Run the offline producer after finalizing the archives. Use the version
+inside those packages, the intended HTTPS download URLs and a validity
+interval of at most seven days.
+
+```sh
+published=$(date +%s)
+expires=$((published + 86400))
+cargo run --locked --bin release-manifest -- 0.1.0 "$published" "$expires" \
+  aarch64-apple-darwin https://updates.example/mac.zip ./mac.zip \
+  x86_64-pc-windows-msvc https://updates.example/windows.zip ./windows.zip \
+  > release-manifest.json
+```
+
+Use one triple per target. The Intel macOS triple is `x86_64-apple-darwin`.
+Check the command's exit status before using the redirected file. The command
+checks the ZIP's version, executable architecture and structure, then emits
+the size and digest of the complete archive. Keep the generated JSON and the
+checked ZIP bytes exactly as produced. Prepare the message for the detached
+signature with the trusted release signer using the existing prefix protocol.
+
+```sh
+{ printf '%s\n' 'RustyJenkinsTray release manifest v1'; cat release-manifest.json; } > release-signing-message
+```
+
+The producer checks package structure. OS publisher verification and feed
+publication are separate release steps.
+
 ## Schema 1, stable channel
 
 The [executable example](release-manifest.example.json) is a fixture with an intentionally historical validity interval and fictitious URLs/sizes/digests. Tests sign its exact bytes with a fixture-only key and verify at Unix second 1500. It is not a published release.

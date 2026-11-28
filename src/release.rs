@@ -2,11 +2,12 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use reqwest::Url;
 use semver::Version;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fmt};
 
 pub mod artifact;
 pub mod download;
+pub mod manifest;
 pub mod package;
 pub mod prepare;
 pub mod publisher;
@@ -15,6 +16,7 @@ pub mod transport;
 
 pub const SIGNING_PREFIX: &[u8] = b"RustyJenkinsTray release manifest v1\n";
 pub const MAX_MANIFEST_BYTES: usize = 65536;
+const MAX_ARCHIVE_BYTES: u64 = 2147483648;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MetadataError {
@@ -49,7 +51,7 @@ impl fmt::Display for MetadataError {
 }
 impl std::error::Error for MetadataError {}
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, Hash, PartialEq)]
 pub enum Target {
     #[serde(rename = "aarch64-apple-darwin")]
     MacArm64,
@@ -67,7 +69,7 @@ impl Target {
     }
 }
 
-#[derive(Debug, Deserialize, Eq, PartialEq)]
+#[derive(Debug, Deserialize, Serialize, Eq, PartialEq)]
 enum ArchiveFormat {
     #[serde(rename = "macos-app-zip")]
     MacApp,
@@ -75,7 +77,7 @@ enum ArchiveFormat {
     WindowsPortable,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
     schema: u32,
@@ -87,7 +89,7 @@ struct Document {
     artifacts: Vec<Artifact>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Artifact {
     target: Target,
@@ -152,20 +154,12 @@ pub fn verify_release(
     {
         return Err(MetadataError::Identity);
     }
-    if document.published_unix_seconds > now_unix_seconds
-        || document.expires_unix_seconds <= now_unix_seconds
-        || document.expires_unix_seconds <= document.published_unix_seconds
-        || document
-            .expires_unix_seconds
-            .saturating_sub(document.published_unix_seconds)
-            > 604800
-    {
-        return Err(MetadataError::Freshness);
-    }
-    let version = Version::parse(&document.version).map_err(|_| MetadataError::Version)?;
-    if !version.pre.is_empty() || !version.build.is_empty() {
-        return Err(MetadataError::Version);
-    }
+    validate_validity(
+        document.published_unix_seconds,
+        document.expires_unix_seconds,
+        now_unix_seconds,
+    )?;
+    let version = stable_version(&document.version)?;
     let installed = Version::parse(installed_version).map_err(|_| MetadataError::CurrentVersion)?;
     if document.artifacts.is_empty() || document.artifacts.len() > 16 {
         return Err(MetadataError::Artifacts);
@@ -176,7 +170,7 @@ pub fn verify_release(
         if !seen.insert(artifact.target)
             || artifact.format != artifact.target.format()
             || artifact.size == 0
-            || artifact.size > 2147483648
+            || artifact.size > MAX_ARCHIVE_BYTES
         {
             return Err(MetadataError::Artifacts);
         }
@@ -200,6 +194,25 @@ pub fn verify_release(
     } else {
         Ok(None)
     }
+}
+
+fn validate_validity(published: u64, expires: u64, now: u64) -> Result<(), MetadataError> {
+    if published > now
+        || expires <= now
+        || expires <= published
+        || expires.saturating_sub(published) > 604800
+    {
+        return Err(MetadataError::Freshness);
+    }
+    Ok(())
+}
+
+fn stable_version(raw: &str) -> Result<Version, MetadataError> {
+    let version = Version::parse(raw).map_err(|_| MetadataError::Version)?;
+    if !version.pre.is_empty() || !version.build.is_empty() {
+        return Err(MetadataError::Version);
+    }
+    Ok(version)
 }
 
 fn download_url(raw: &str) -> Result<Url, MetadataError> {

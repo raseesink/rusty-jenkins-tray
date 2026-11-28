@@ -1,7 +1,7 @@
 ## 1. Test and implement
 
-- [ ] 1.1 Write failing producer round-trip and malformed input tests.
-- [ ] 1.2 Implement and document offline manifest production.
+- [x] 1.1 Write failing producer round-trip and malformed input tests.
+- [x] 1.2 Implement and document offline manifest production.
 
 ## 2. Review and verify
 

@@ -98,7 +98,7 @@ pub enum InspectionState {
     Failed(InspectionFailure),
 }
 
-fn open_saved_archive(path: &Path) -> io::Result<File> {
+pub(super) fn open_saved_archive(path: &Path) -> io::Result<File> {
     #[cfg(target_os = "macos")]
     let file = {
         use rustix::fs::{Mode, OFlags, open};
