@@ -311,3 +311,9 @@ The current macOS source also passed the three disposable Jenkins 2.580.2
 profiles. The next platform evidence is the interactive Windows acceptance
 run and the positive Windows toast click. Signed update installation still
 requires independently pinned publisher packages and a configured feed.
+
+**Grouped regression alerts completed (2026-11-28).** Concurrent regressions
+from one refresh now share a native notification while Recent activity keeps
+the individual events. See the [grouped alert review](reviews/group-regression-alerts.md).
+Interactive Windows acceptance and positive macOS and Windows notification
+presentation remain open.
