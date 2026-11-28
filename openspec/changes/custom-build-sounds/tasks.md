@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Write failing settings, restart and legacy import tests. Implement the four durable WAV choices.
-- [ ] 1.2 Write failing batch selection and worker tests. Route custom sounds independently from banners.
+- [x] 1.1 Write failing settings, restart and legacy import tests. Implement the four durable WAV choices.
+- [x] 1.2 Write failing batch selection and worker tests. Route custom sounds independently from banners.
 
 ## 2. Review and acceptance
 

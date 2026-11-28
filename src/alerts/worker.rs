@@ -1,6 +1,4 @@
-use super::{
-    ActivationHandle, AlertBackend, AlertError, AlertMessage, Permission, SoundError, sound,
-};
+use super::{ActivationHandle, AlertBackend, AlertError, AlertMessage, Permission, SoundError};
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -15,6 +13,7 @@ pub const QUEUE_CAPACITY: usize = 32;
 enum Command {
     Check(bool),
     Preview(PathBuf),
+    Play(PathBuf),
     Deliver(AlertMessage),
 }
 struct Request {
@@ -26,7 +25,11 @@ struct Update {
     permission: Option<Permission>,
     error: Option<AlertError>,
     management: bool,
-    preview: Option<Result<(), SoundError>>,
+    playback: Option<Playback>,
+}
+enum Playback {
+    Preview(Result<(), SoundError>),
+    Automatic(Result<(), SoundError>),
 }
 #[derive(Default)]
 struct Mailbox {
@@ -114,6 +117,9 @@ impl AlertService {
         self.management_pending = true;
         Ok(())
     }
+    pub fn submit_sound(&mut self, path: PathBuf) -> Result<(), AlertError> {
+        self.queue(Command::Play(path))
+    }
     pub fn submit(&mut self, message: AlertMessage) -> Result<(), AlertError> {
         self.queue(Command::Deliver(message))
     }
@@ -149,8 +155,14 @@ impl AlertService {
             if update.management {
                 self.management_pending = false;
             }
-            if let Some(result) = update.preview {
-                self.preview_result = Some(result);
+            if let Some(playback) = update.playback {
+                match playback {
+                    Playback::Preview(result) => self.preview_result = Some(result),
+                    Playback::Automatic(Err(error)) => {
+                        self.error = Some(AlertError::CustomSound(error))
+                    }
+                    Playback::Automatic(Ok(())) => {}
+                }
                 continue;
             }
             self.permission = update.permission.unwrap_or(Permission::Unknown);
@@ -209,7 +221,7 @@ fn work(
         }
         let (management, epoch) = match &request.command {
             Command::Check(_) | Command::Preview(_) => (true, None),
-            Command::Deliver(_) => (false, Some(request.epoch)),
+            Command::Deliver(_) | Command::Play(_) => (false, Some(request.epoch)),
         };
         let cancelled = || {
             control.stop.load(Ordering::Acquire)
@@ -218,12 +230,21 @@ fn work(
         if cancelled() {
             continue;
         }
-        let (permission, error, preview) = match request.command {
+        let (permission, error, playback) = match request.command {
             Command::Check(request) => {
                 let result = backend.permission(request);
                 (result.ok(), result.err(), None)
             }
-            Command::Preview(path) => (None, None, Some(sound::preview(&path))),
+            Command::Preview(path) => (
+                None,
+                None,
+                Some(Playback::Preview(backend.play_sound(&path))),
+            ),
+            Command::Play(path) => (
+                None,
+                None,
+                Some(Playback::Automatic(backend.play_sound(&path))),
+            ),
             Command::Deliver(message) => {
                 let authorization = backend.permission(false);
                 if cancelled() {
@@ -246,7 +267,7 @@ fn work(
                 permission,
                 error,
                 management,
-                preview,
+                playback,
             });
     }
     backend.shutdown()

@@ -38,7 +38,7 @@ fn original_indexed_properties_preserve_effective_values_protected_credentials_a
         "secret!"
     );
     assert!(candidate.build_options.is_empty());
-    assert_eq!(candidate.notices.len(), 4);
+    assert_eq!(candidate.notices.len(), 3);
     assert!(
         candidate
             .notices
@@ -46,7 +46,10 @@ fn original_indexed_properties_preserve_effective_values_protected_credentials_a
                 "https://ci.example/jenkins/".into()
             ))
     );
-    assert!(candidate.notices.contains(&ImportNotice::CustomSounds));
+    assert_eq!(
+        candidate.configuration.custom_sounds()[&rusty_jenkins_tray::alerts::SoundKind::Failed],
+        r"C:\fixture\old.wav"
+    );
     let diagnostic = format!("{candidate:?}");
     let notices = format!("{:?}", candidate.notices);
     for private in [

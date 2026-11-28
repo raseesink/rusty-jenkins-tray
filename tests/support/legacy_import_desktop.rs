@@ -63,7 +63,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         );
         for notice in [
             "Certificate bypass",
-            "Custom sound files",
+            "Invalid custom WAV paths",
             "Sound-only delivery",
             "Treat unstable builds as failed: On",
             "Status window icon: On",

@@ -1,8 +1,8 @@
 //! Validated non-secret settings. ConfigStore is the single writer for its file.
 
-use crate::alerts::DeliverySettings;
+use crate::alerts::{DeliverySettings, SoundKind, portable_wav_path};
 use crate::jenkins::{DiscoveredJob, JobEntry, directory_url, validated_resource};
-use crate::notifications::NotificationSettings;
+use crate::notifications::{Notification, NotificationSettings};
 use atomicwrites::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,6 +22,7 @@ pub enum ConfigError {
     UnsupportedVersion,
     Storage,
     InvalidRefreshInterval,
+    InvalidSoundPath,
     Busy,
 }
 
@@ -42,6 +43,7 @@ pub struct Configuration {
     refresh_interval_seconds: u64,
     notifications: NotificationSettings,
     delivery: DeliverySettings,
+    custom_sounds: BTreeMap<SoundKind, String>,
     servers: BTreeMap<String, ServerSettings>,
 }
 
@@ -62,6 +64,7 @@ impl Default for Configuration {
             refresh_interval_seconds: default_refresh_interval(),
             notifications: NotificationSettings::default(),
             delivery: DeliverySettings::default(),
+            custom_sounds: BTreeMap::new(),
             servers: BTreeMap::new(),
         }
     }
@@ -153,6 +156,7 @@ impl Configuration {
             self.refresh_interval_seconds = source.refresh_interval_seconds;
             self.automatic_update_checks = source.automatic_update_checks;
             self.delivery = source.delivery;
+            self.custom_sounds.clone_from(&source.custom_sounds);
             self.set_treat_unstable_as_failed(source.notifications.treat_unstable_as_failed);
         }
         Ok(())
@@ -179,6 +183,32 @@ impl Configuration {
     pub fn set_delivery(&mut self, settings: DeliverySettings) {
         self.delivery = settings;
     }
+    pub fn custom_sounds(&self) -> &BTreeMap<SoundKind, String> {
+        &self.custom_sounds
+    }
+
+    pub fn set_custom_sound(&mut self, kind: SoundKind, path: &str) -> Result<(), ConfigError> {
+        if path.is_empty() {
+            self.custom_sounds.remove(&kind);
+        } else if portable_wav_path(path) {
+            self.custom_sounds.insert(kind, path.into());
+        } else {
+            return Err(ConfigError::InvalidSoundPath);
+        }
+        Ok(())
+    }
+
+    pub fn custom_sound_for(&self, events: &[Notification]) -> Option<&str> {
+        events
+            .iter()
+            .filter_map(|event| {
+                SoundKind::for_event(event, self.notifications.treat_unstable_as_failed)
+            })
+            .filter_map(|kind| self.custom_sounds.get_key_value(&kind))
+            .min_by_key(|(kind, _)| *kind)
+            .map(|(_, path)| path.as_str())
+    }
+
     pub fn notifications(&self) -> &NotificationSettings {
         &self.notifications
     }
@@ -397,6 +427,8 @@ struct Document {
     notifications: NotificationSettings,
     #[serde(default)]
     delivery: DeliverySettings,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    custom_sounds: BTreeMap<SoundKind, String>,
     #[serde(default = "default_refresh_interval")]
     refresh_interval_seconds: u64,
     #[serde(default = "default_automatic_update_checks")]
@@ -441,6 +473,7 @@ fn encode(config: &Configuration) -> Vec<u8> {
         refresh_interval_seconds: config.refresh_interval_seconds,
         notifications: config.notifications.clone(),
         delivery: config.delivery,
+        custom_sounds: config.custom_sounds.clone(),
         servers: config
             .servers
             .iter()
@@ -471,6 +504,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         servers,
         notifications,
         delivery,
+        custom_sounds,
         interval,
         automatic_update_checks,
         show_project_display_names,
@@ -484,6 +518,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.servers,
                 NotificationSettings::default(),
                 DeliverySettings::default(),
+                BTreeMap::new(),
                 default_refresh_interval(),
                 default_automatic_update_checks(),
                 false,
@@ -498,6 +533,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.servers,
                 document.notifications,
                 document.delivery,
+                document.custom_sounds,
                 document.refresh_interval_seconds,
                 document.automatic_update_checks,
                 document.show_project_display_names,
@@ -507,6 +543,9 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         }
         _ => return Err(ConfigError::UnsupportedVersion),
     };
+    if custom_sounds.values().any(|path| !portable_wav_path(path)) {
+        return Err(ConfigError::InvalidSoundPath);
+    }
     let mut config = Configuration {
         dark_theme,
         show_project_display_names,
@@ -515,6 +554,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         servers: BTreeMap::new(),
         notifications,
         delivery,
+        custom_sounds,
         refresh_interval_seconds: default_refresh_interval(),
     };
     config.set_refresh_interval_seconds(interval)?;

@@ -33,6 +33,9 @@ impl std::fmt::Display for SettingsError {
             Self::Configuration(ConfigError::DuplicateServer) => {
                 "That server is already configured."
             }
+            Self::Configuration(ConfigError::InvalidSoundPath) => {
+                "Enter an absolute path to a WAV file."
+            }
             Self::Configuration(ConfigError::InvalidRefreshInterval) => {
                 "Enter a whole number of seconds from 1 to 1000000."
             }
@@ -68,6 +71,8 @@ pub struct ControllerSettings {
     pub presentation_error: Option<ConfigError>,
     pub notification_error: Option<ConfigError>,
     pub(super) wav_path: String,
+    sound_kind: crate::alerts::SoundKind,
+    sound_draft: Option<String>,
     pub refresh_interval: String,
     pub refresh_error: Option<ConfigError>,
     pub update_error: Option<ConfigError>,
@@ -95,6 +100,8 @@ impl ControllerSettings {
                 error: None,
                 notification_error: None,
                 wav_path: String::new(),
+                sound_kind: Default::default(),
+                sound_draft: None,
                 presentation_error: None,
                 discovery: None,
                 expected_discovery: None,

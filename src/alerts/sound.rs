@@ -1,9 +1,68 @@
 //! Explicit, bounded playback of a local WAV on the alert worker.
-use crate::native_process::KillOnDrop;
+use crate::{
+    BuildResult,
+    native_process::KillOnDrop,
+    notifications::{Notification, NotificationKind},
+};
+use serde::{Deserialize, Serialize};
 use std::{fmt, io, path::Path, time::Duration};
 use subprocess::{Exec, ExitStatus, Redirection};
 
 const PREVIEW_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundKind {
+    StillFailing,
+    #[default]
+    Failed,
+    Fixed,
+    Succeeded,
+}
+
+impl SoundKind {
+    pub const PRIORITY: [Self; 4] = [
+        Self::StillFailing,
+        Self::Failed,
+        Self::Fixed,
+        Self::Succeeded,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::StillFailing => "Still failing",
+            Self::Failed => "Failed",
+            Self::Fixed => "Fixed",
+            Self::Succeeded => "Succeeded",
+        }
+    }
+
+    pub(crate) fn for_event(event: &Notification, unstable_as_failed: bool) -> Option<Self> {
+        match event.kind {
+            NotificationKind::StillFailing => Some(Self::StillFailing),
+            NotificationKind::Regressed
+                if event.result == BuildResult::Failed || unstable_as_failed =>
+            {
+                Some(Self::Failed)
+            }
+            NotificationKind::Fixed => Some(Self::Fixed),
+            NotificationKind::Successful => Some(Self::Succeeded),
+            _ => None,
+        }
+    }
+}
+
+/// Accept native absolute paths on either supported platform without opening them.
+pub(crate) fn portable_wav_path(path: &str) -> bool {
+    let drive_rooted =
+        matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic());
+    let unix_rooted = path.starts_with('/') && !path.starts_with("//");
+    (drive_rooted || unix_rooted)
+        && !path.chars().any(char::is_control)
+        && path
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("wav"))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SoundError {

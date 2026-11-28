@@ -487,8 +487,17 @@ impl Desktop {
                             let events = self
                                 .policy
                                 .observe(&update.report, self.configuration.notifications());
+                            let delivery = self.configuration.delivery();
+                            let custom_sound = if delivery.sound {
+                                self.configuration.custom_sound_for(&events)
+                            } else {
+                                None
+                            };
+                            if let (Some(path), Some(alerts)) = (custom_sound, &mut self.alerts) {
+                                let _ = alerts.submit_sound(path.into());
+                            }
                             for event in events {
-                                if self.configuration.delivery().enabled
+                                if delivery.enabled
                                     && let Some(alerts) = &mut self.alerts
                                 {
                                     let label = self
@@ -500,7 +509,7 @@ impl Desktop {
                                     let message = crate::alerts::AlertMessage::from_event(
                                         &event,
                                         label,
-                                        self.configuration.delivery().sound,
+                                        delivery.sound && custom_sound.is_none(),
                                     );
                                     let _ = alerts.submit(message);
                                 }
@@ -636,7 +645,8 @@ impl Desktop {
             && self.configuration.refresh_interval_seconds()
                 == settings.configuration().refresh_interval_seconds()
             && (self.configuration.notifications() != settings.configuration().notifications()
-                || self.configuration.delivery() != settings.configuration().delivery());
+                || self.configuration.delivery() != settings.configuration().delivery()
+                || self.configuration.custom_sounds() != settings.configuration().custom_sounds());
         if let Some(alerts) = &mut self.alerts {
             alerts.invalidate();
         }

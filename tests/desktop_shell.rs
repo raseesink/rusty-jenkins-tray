@@ -10,7 +10,13 @@ use rusty_jenkins_tray::{
     jenkins::{DiscoveredJob, JobEntry},
     polling::{JobKey, JobView, PollReport, WorkerError, WorkerUpdate},
 };
-use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 #[path = "support/legacy_import_desktop.rs"]
 mod legacy_import_desktop;
@@ -2488,6 +2494,7 @@ fn run_build_supports_keyboard_activation() {
 struct AlertState {
     permissions: Vec<bool>,
     messages: Vec<rusty_jenkins_tray::alerts::AlertMessage>,
+    sounds: Vec<PathBuf>,
 }
 struct FakeAlerts(std::sync::Arc<std::sync::Mutex<AlertState>>);
 impl rusty_jenkins_tray::alerts::AlertBackend for FakeAlerts {
@@ -2505,6 +2512,14 @@ impl rusty_jenkins_tray::alerts::AlertBackend for FakeAlerts {
     ) -> Result<(), rusty_jenkins_tray::alerts::AlertError> {
         self.0.lock().unwrap().messages.push(message.clone());
         Ok(())
+    }
+    fn play_sound(&mut self, path: &Path) -> Result<(), rusty_jenkins_tray::alerts::SoundError> {
+        self.0.lock().unwrap().sounds.push(path.to_owned());
+        if path.is_absolute() {
+            Ok(())
+        } else {
+            Err(rusty_jenkins_tray::alerts::SoundError::Path)
+        }
     }
 }
 #[test]
@@ -5251,4 +5266,96 @@ fn wav_preview_is_explicit_session_only_and_permission_independent() {
     assert!(calls.messages.is_empty());
     assert_eq!(monitor.borrow().refreshes, 0);
     assert!(!path.exists());
+}
+
+#[test]
+fn custom_wav_settings_save_and_clear_with_banners_off() {
+    use rusty_jenkins_tray::alerts::SoundKind;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("settings.json");
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    desktop.settings =
+        Some(rusty_jenkins_tray::desktop::settings::ControllerSettings::open(&file).unwrap());
+    desktop.settings_open = true;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000., 1700.))
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Play notification sound").click_accesskit();
+    h.run();
+    assert!(h.state().configuration.delivery().sound);
+    assert!(!h.state().configuration.delivery().enabled);
+    h.get_by_label("Custom build sounds").click_accesskit();
+    h.run();
+    h.get_by_label("Custom WAV file").focus();
+    h.run();
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("/fixtures/failed.wav".into()));
+    h.run();
+    h.get_by_label("Save WAV").click_accesskit();
+    h.run();
+    assert_eq!(
+        h.state().configuration.custom_sounds()[&SoundKind::Failed],
+        "/fixtures/failed.wav"
+    );
+    h.get_by_label("Clear WAV").click_accesskit();
+    h.run();
+    assert!(h.state().configuration.custom_sounds().is_empty());
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn custom_wav_delivery_runs_once_without_banners_and_silences_matching_banners() {
+    use rusty_jenkins_tray::alerts::{AlertService, DeliverySettings, SoundKind};
+    for enabled in [false, true] {
+        let mut configuration = config();
+        configuration.set_delivery(DeliverySettings {
+            enabled,
+            sound: true,
+        });
+        configuration
+            .set_custom_sound(SoundKind::StillFailing, "/fixtures/failed.wav")
+            .unwrap();
+        let (mut desktop, monitor, _) = setup(configuration);
+        let observed = std::sync::Arc::new(std::sync::Mutex::new(AlertState::default()));
+        desktop.alerts = Some(AlertService::spawn(Box::new(FakeAlerts(observed.clone()))));
+        let ctx = egui::Context::default();
+        monitor.borrow_mut().updates = vec![update(0)];
+        desktop.tick(&ctx, 0);
+        desktop.action(Action::Hide, &ctx);
+        let mut after = update(0);
+        let build = after
+            .report
+            .jobs
+            .values_mut()
+            .next()
+            .unwrap()
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .last_build
+            .as_mut()
+            .unwrap();
+        build.number += 1;
+        build.result = Some("FAILURE".into());
+        for _ in 0..2 {
+            monitor.borrow_mut().updates.push(after.clone());
+            desktop.tick(&ctx, 0);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let state = observed.lock().unwrap();
+            if !state.sounds.is_empty() && (!enabled || !state.messages.is_empty()) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            drop(state);
+            std::thread::yield_now();
+        }
+        let state = observed.lock().unwrap();
+        assert_eq!(state.sounds, [PathBuf::from("/fixtures/failed.wav")]);
+        assert_eq!(state.permissions.len(), usize::from(enabled));
+        assert_eq!(state.messages.len(), usize::from(enabled));
+        assert!(state.messages.iter().all(|message| !message.sound));
+    }
 }

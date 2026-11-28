@@ -93,7 +93,7 @@ fn original_settings_secrets_and_compatibility_notices_are_preserved_separately(
     }];
     assert_eq!(options.token(), "build-secret");
     assert_eq!(options.cause(), "requested");
-    assert_eq!(candidate.notices.len(), 3);
+    assert_eq!(candidate.notices.len(), 2);
     assert!(candidate.configuration.show_project_display_names());
     assert!(
         candidate
@@ -102,7 +102,10 @@ fn original_settings_secrets_and_compatibility_notices_are_preserved_separately(
                 controller.into()
             ))
     );
-    assert!(candidate.notices.contains(&ImportNotice::CustomSounds));
+    assert_eq!(
+        candidate.configuration.custom_sounds()[&rusty_jenkins_tray::alerts::SoundKind::Failed],
+        r"C:\private\sound.wav"
+    );
     assert!(candidate.notices.contains(&ImportNotice::Acknowledgements));
     let diagnostic = format!("{candidate:?}");
     for private in [
@@ -371,7 +374,6 @@ fn import_rejects_repaired_endpoints_and_relative_references_that_cannot_restart
         "migration-secret",
         "build-secret",
         "requested",
-        "sound.wav",
     ] {
         assert!(!saved.contains(secret));
     }

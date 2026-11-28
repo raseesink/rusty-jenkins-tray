@@ -245,6 +245,10 @@ impl ImportUi {
                 on_off(delivery.enabled),
                 on_off(delivery.sound)
             ));
+            ui.label(format!(
+                "Custom WAV choices: {}",
+                source.configuration.custom_sounds().len()
+            ));
             ui.heading("Compatibility review");
             if source.notices.is_empty() {
                 ui.label("No compatibility differences reported.");
@@ -290,8 +294,8 @@ fn on_off(enabled: bool) -> &'static str {
 fn notice_text(notice: &ImportNotice) -> String {
     match notice {
         ImportNotice::CertificateValidationRequired(url)=>format!("Certificate bypass is not imported. Normal TLS validation applies to {url}"),
-        ImportNotice::CustomSounds=>"Custom sound files are not imported; the OS default sound is used.".into(),
-        ImportNotice::SoundRequiresDesktopAlerts=>"Sound-only delivery differs: Rust sounds require desktop alerts enabled. Both saved switches are retained.".into(),
+        ImportNotice::CustomSounds=>"Invalid custom WAV paths were skipped.".into(),
+        ImportNotice::SoundRequiresDesktopAlerts=>"Sound-only delivery has no saved WAV choice. System sounds require desktop alerts.".into(),
         ImportNotice::LegacyPropertyOverrides(count)=>format!("Repeated legacy properties: {count}. Last definitions are used."),
         ImportNotice::IgnoredLegacyProperties(count)=>format!("Unrecognized legacy properties: {count}. These values are not imported."),
         ImportNotice::Acknowledgements=>"Saved acknowledgements are not imported. Acknowledge projects explicitly after import to save suppression.".into(),

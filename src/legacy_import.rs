@@ -1,5 +1,6 @@
 //! Side-effect-free original Jenkins Tray configuration decoding.
 use crate::{
+    alerts::SoundKind,
     config::Configuration,
     credentials::{BuildOptions, Credentials},
     polling::JobKey,
@@ -117,27 +118,34 @@ fn convert(document: Document) -> Result<ImportCandidate, ImportError> {
     candidate
         .configuration
         .set_treat_unstable_as_failed(document.notifications.treat_unstable_as_failed);
-    for (enabled, notice) in [
+    for (kind, path) in [
+        (SoundKind::Failed, document.notifications.failed_sound_path),
         (
-            document.notifications.sound_notifications
-                && !document.notifications.balloon_notifications,
-            ImportNotice::SoundRequiresDesktopAlerts,
+            SoundKind::Succeeded,
+            document.notifications.succeeded_sound_path,
         ),
         (
-            [
-                &document.notifications.failed_sound_path,
-                &document.notifications.succeeded_sound_path,
-                &document.notifications.still_failing_sound_path,
-                &document.notifications.fixed_sound_path,
-            ]
-            .into_iter()
-            .any(|s| s.as_ref().is_some_and(|p| !p.is_empty())),
-            ImportNotice::CustomSounds,
+            SoundKind::StillFailing,
+            document.notifications.still_failing_sound_path,
         ),
+        (SoundKind::Fixed, document.notifications.fixed_sound_path),
     ] {
-        if enabled {
-            candidate.notices.insert(notice);
+        if let Some(path) = path
+            && candidate
+                .configuration
+                .set_custom_sound(kind, &path)
+                .is_err()
+        {
+            candidate.notices.insert(ImportNotice::CustomSounds);
         }
+    }
+    if document.notifications.sound_notifications
+        && !document.notifications.balloon_notifications
+        && candidate.configuration.custom_sounds().is_empty()
+    {
+        candidate
+            .notices
+            .insert(ImportNotice::SoundRequiresDesktopAlerts);
     }
     for server in document.servers {
         let base = checked_directory(&server.url)?;
