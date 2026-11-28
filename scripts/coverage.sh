@@ -1,12 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-rm -rf -- target/coverage
+tests=(cargo llvm-cov --all-features --locked --no-report)
+report=(cargo llvm-cov report)
+output=target/coverage
+
+if [[ $# == 1 && $1 == --intel-macos ]]; then
+    if [[ $(uname -s) != Darwin ]] || ! /usr/bin/arch -x86_64 /usr/bin/true; then
+        printf 'Intel coverage requires macOS with x86_64 execution available.\n' >&2
+        exit 1
+    fi
+    export CARGO_TARGET_DIR="$PWD/target/coverage-intel-macos/build"
+    output=target/coverage-intel-macos/report
+    tests+=(--target x86_64-apple-darwin --coverage-target-only)
+    report+=(--target x86_64-apple-darwin)
+elif [[ $# != 0 ]]; then
+    printf 'Usage: bash scripts/coverage.sh [--intel-macos]\n' >&2
+    exit 2
+fi
+
+rm -rf -- "$output"
 cargo llvm-cov clean --workspace
-cargo llvm-cov --all-targets --all-features --locked --no-report
-cargo llvm-cov --test desktop_shell --all-features --locked --no-report -- --ignored
-cargo llvm-cov --test native_alerts --all-features --locked --no-report -- --ignored
-mkdir -p target/coverage
-cargo llvm-cov report --json --output-path target/coverage/report.json
-cargo llvm-cov report --text --output-dir target/coverage/text
-cargo llvm-cov report --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100
+"${tests[@]}" --all-targets
+"${tests[@]}" --test desktop_shell -- --ignored
+"${tests[@]}" --test native_alerts -- --ignored
+mkdir -p "$output"
+"${report[@]}" --json --output-path "$output/report.json"
+"${report[@]}" --text --output-dir "$output/text"
+"${report[@]}" --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100

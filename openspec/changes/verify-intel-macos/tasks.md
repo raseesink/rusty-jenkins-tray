@@ -1,7 +1,7 @@
 ## 1. Test and implement
 
-- [ ] 1.1 Write a failing fixture for explicit target routing and isolated output.
-- [ ] 1.2 Implement the Intel gate and document the invocation.
+- [x] 1.1 Write a failing fixture for explicit target routing and isolated output.
+- [x] 1.2 Implement the Intel gate and document the invocation.
 
 ## 2. Review and verify
 

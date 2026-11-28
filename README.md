@@ -52,6 +52,8 @@ build scripts or this application; installing Rust alone is insufficient.
 
 The local gate enforces 100% line, region, and function coverage without project-source exclusions. The project uses [manual platform releases](docs/releasing.md), including an extracted-package smoke on Windows.
 
+The [Intel macOS gate](docs/packaging.md#intel-macos-verification) runs the same checks for x86_64 on an Intel Mac or under Rosetta.
+
 For explicit real-controller verification, see [disposable Jenkins acceptance](docs/live-jenkins.md). It requires a verified local Java/WAR runtime and creates only an owned loopback controller; ordinary tests never launch Jenkins.
 
 Each feature follows OpenSpec explore → propose → proposal commit → apply with failing tests first → implementation commit → review/fixes → review commit → sync/archive → archive commit.

@@ -36,6 +36,22 @@ This creates the output directory and exercises native tray animation, hide/reop
 
 Bundle identity is a prerequisite for modern native notifications. This cycle does not implement permission prompts, visible native alerts or sounds; those are the next integration work.
 
+### Intel macOS verification
+
+From the repository root on macOS, add the pinned Intel target and run the
+coverage gate. On Apple silicon, the system needs Rosetta to execute the tests.
+
+```sh
+rustup target add x86_64-apple-darwin
+bash scripts/coverage.sh --intel-macos
+```
+
+The gate runs the x86_64 suite, native tray smoke, signed development bundle
+and ZIP round trip, and the existing native alert probes. Reports are under
+`target/coverage-intel-macos/report/`. The no-argument gate still writes
+`target/coverage/`. Both require 100% production line, function and region
+coverage.
+
 ## Windows x64 portable ZIP
 
 On a Windows development host with Visual Studio C++ build tools and the pinned Rust toolchain, build with static CRT and create a new ZIP:
