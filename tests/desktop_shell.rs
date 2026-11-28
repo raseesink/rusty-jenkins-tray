@@ -5492,3 +5492,89 @@ fn tray_job_tooltip_uses_effective_acknowledgements_and_omits_cancelled_details(
     desktop.tick(&ctx, 0);
     assert_eq!(tray.borrow().tooltips.last().unwrap(), "Jenkins: Failed");
 }
+
+#[test]
+fn tray_job_tooltip_keeps_the_first_tie_when_a_higher_rank_arrives() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    let mut report = update(0);
+    let (key, template) = report.report.jobs.pop_first().unwrap();
+    for (number, color) in ["yellow", "yellow", "red"].into_iter().enumerate() {
+        let key = JobKey {
+            relative_url: format!("job/{number}/"),
+            ..key.clone()
+        };
+        let mut view = template.clone();
+        view.path = vec![format!("job-{number}\u{2028}\u{202e}end")];
+        view.snapshot.as_mut().unwrap().color = color.into();
+        report.report.jobs.insert(key, view);
+    }
+    monitor.borrow_mut().updates.push(report);
+    desktop.tick(&ctx, 0);
+    assert_eq!(
+        tray.borrow().tooltips.last().unwrap(),
+        "Jenkins: Failed\nFailed · job-2  end\nUnstable · job-0  end\n+1 more"
+    );
+}
+
+#[test]
+fn a_tooltip_only_native_failure_reveals_the_window() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    let mut report = update(0);
+    monitor.borrow_mut().updates.push(report.clone());
+    desktop.tick(&ctx, 0);
+    desktop.action(Action::Hide, &ctx);
+    assert!(!desktop.visible);
+    tray.borrow_mut().fail = true;
+    report.report.jobs.values_mut().next().unwrap().path = vec!["Replacement".into()];
+    monitor.borrow_mut().updates.push(report);
+    desktop.tick(&ctx, 0);
+    assert!(desktop.visible);
+    assert_eq!(desktop.error, Some(DesktopError::Tray));
+    assert_eq!(tray.borrow().frames.len(), 1);
+}
+
+#[test]
+fn tray_job_tooltip_distinguishes_read_errors_and_stuck_jobs_until_the_worker_stops() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    let mut report = update(0);
+    let (key, view) = report.report.jobs.first_key_value().unwrap();
+    let (mut key, mut unreadable) = (key.clone(), view.clone());
+    unreadable.path = vec!["Unreadable".into()];
+    unreadable.snapshot = None;
+    unreadable.error = Some(rusty_jenkins_tray::polling::PollError::Read(
+        rusty_jenkins_tray::jenkins::ReadError::Transport,
+    ));
+    let stuck = report
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap();
+    stuck.color = "blue".into();
+    stuck.queue_item = Some(rusty_jenkins_tray::jenkins::QueueItem {
+        id: Some(1),
+        stuck: true,
+        why: Some("Private queue details".into()),
+        in_queue_since: None,
+    });
+    key.relative_url = "job/unreadable/".into();
+    report.report.jobs.insert(key, unreadable);
+    monitor.borrow_mut().updates.push(report);
+    desktop.tick(&ctx, 0);
+    assert_eq!(
+        tray.borrow().tooltips.last().unwrap(),
+        "Jenkins: Indeterminate | Stuck\nIndeterminate · Unreadable\nStuck · Platform / API"
+    );
+    monitor.borrow_mut().fail = true;
+    desktop.tick(&ctx, 0);
+    assert_eq!(
+        tray.borrow().tooltips.last().unwrap(),
+        "Jenkins: Indeterminate"
+    );
+}

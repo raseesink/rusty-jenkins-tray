@@ -61,14 +61,14 @@ impl<'a> JobSummary<'a> {
             return;
         }
         self.count += 1;
-        let mut candidate = TrayJob { view, status };
-        for slot in &mut self.jobs {
-            if slot.is_none_or(|current| candidate.rank() > current.rank()) {
-                match slot.replace(candidate) {
-                    Some(previous) => candidate = previous,
-                    None => break,
-                }
-            }
+        let candidate = TrayJob { view, status };
+        if let Some(index) = self
+            .jobs
+            .iter()
+            .position(|slot| slot.is_none_or(|current| candidate.rank() > current.rank()))
+        {
+            self.jobs[index..].rotate_right(1);
+            self.jobs[index] = Some(candidate);
         }
     }
 
@@ -101,9 +101,15 @@ impl<'a> JobSummary<'a> {
 }
 
 fn append_path(text: &mut String, path: &str, limit: usize) {
-    let clean = path
-        .chars()
-        .map(|ch| if ch.is_control() { ' ' } else { ch });
+    let clean = path.chars().map(|ch| {
+        if ch.is_control()
+            || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            ' '
+        } else {
+            ch
+        }
+    });
     let truncated = clean.clone().map(char::len_utf16).sum::<usize>() > limit;
     let mut left = limit - usize::from(truncated);
     for ch in clean {

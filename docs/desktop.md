@@ -53,6 +53,10 @@ batches leave the previous time in place, and the label starts empty each sessio
 
 Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows/focuses it; the menu also offers Settings, About, Hide window, Refresh and Quit. Settings/About open the existing session at that page without refreshing. Settings is disabled in hosts without a settings store. Page navigation clears unsent confirmations and sensitive drafts, while accepted work continues. Active or uncertain import commits take precedence and remain visible in Settings. The tray uses the shared health icon and tooltip, updating all eight building frames every 125ms. eframe's logic callback continues while the window is hidden. A tray update failure brings the window back and disables hiding. Closing without a healthy tray quits.
 
+Hover over the tray icon for aggregate health and up to two jobs that need
+attention. The tooltip gives their monitored paths and a count of additional
+jobs. It follows the same acknowledgement policy as the tray icon.
+
 `--background` starts with the window hidden and the native tray operating. Open Jenkins shows/focuses the same monitoring session. A tray creation failure terminates startup; a later tray failure brings the hidden window forward. Configuration and optional bundle-identity requirements still apply. This flag does not register the application to start at login.
 
 Settings now offers explicit [Start at login controls](startup.md). Check inspects the per-user OS entry; Enable/Disable and confirmed replacement operate in the background using this session's captured executable and settings path. Opening the app never registers it automatically. Unbundled macOS executables show an unavailable explanation; smoke/previews never change real startup locations.

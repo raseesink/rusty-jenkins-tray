@@ -215,13 +215,11 @@ fn install_tray_update(
     icon: &mut dyn FnMut(BuildStatus, u64) -> tray_icon::Result<()>,
     tooltip: &mut dyn FnMut(&str) -> tray_icon::Result<()>,
 ) -> Result<(), DesktopError> {
-    if let Some((status, elapsed_ms)) = update.frame {
-        native_result(icon(status, elapsed_ms))?;
-    }
-    if let Some(text) = update.tooltip {
-        native_result(tooltip(text))?;
-    }
-    Ok(())
+    let icon_result = update
+        .frame
+        .map_or(Ok(()), |(status, elapsed_ms)| icon(status, elapsed_ms));
+    native_result(icon_result)?;
+    native_result(update.tooltip.map_or(Ok(()), tooltip))
 }
 
 struct NativeApp {

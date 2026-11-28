@@ -5,5 +5,5 @@
 
 ## 2. Review and acceptance
 
-- [ ] 2.1 Review stale reports, native failure recovery and tooltip text. Fix findings with tests.
-- [ ] 2.2 Pass strict validation, the macOS native coverage gate and Windows cross-checks.
+- [x] 2.1 Review stale reports, native failure recovery and tooltip text. Fix findings with tests.
+- [x] 2.2 Pass strict validation, the macOS native coverage gate and Windows cross-checks.

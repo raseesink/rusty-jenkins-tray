@@ -174,6 +174,29 @@ fn command_line_and_native_event_decoding() {
         Err(DesktopError::Tray)
     );
     assert_eq!(
+        install_tray_update(
+            TrayUpdate {
+                frame: None,
+                ..update()
+            },
+            &mut |_, _| panic!("no icon work"),
+            &mut tooltip
+        ),
+        Ok(())
+    );
+    assert_eq!(calls.get(), 2);
+    assert_eq!(
+        install_tray_update(
+            TrayUpdate {
+                tooltip: None,
+                ..update()
+            },
+            &mut |_, _| Ok(()),
+            &mut |_| panic!("no tooltip work")
+        ),
+        Ok(())
+    );
+    assert_eq!(
         run_with(test_options(), &mut |_, _| Err(eframe::Error::AppCreation(
             Box::new(std::io::Error::other("secret graphics error"))
         ))),
