@@ -32,6 +32,22 @@ fn restart_retains_only_fixed_lifecycle_evidence_and_detects_incomplete_sessions
 }
 
 #[test]
+fn restart_preserves_runtime_failure_as_incomplete_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let path = dir.path().join("settings.json.startup-journal");
+    for failure in ["worker failed", "tray failed"] {
+        let history = format!("startup\nready\n{failure}\n");
+        fs::write(&path, &history).unwrap();
+        let _restarted = StartupJournal::start(&settings).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{history}previous session incomplete\nstartup\n")
+        );
+    }
+}
+
+#[test]
 fn corrupt_oversized_or_excessive_input_resets_without_copying_private_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings");

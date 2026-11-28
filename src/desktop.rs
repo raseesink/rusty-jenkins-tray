@@ -3,7 +3,10 @@
 use crate::{
     BuildResult, BuildStatus, aggregate,
     config::{ConfigStore, Configuration},
-    diagnostics::{Event, Journal},
+    diagnostics::{
+        Event, Journal,
+        startup::{RuntimeFailure, RuntimeRecorder},
+    },
     notifications::{Notification, NotificationState},
     polling::{JobKey, PollReport, WorkerError, WorkerUpdate},
     tray,
@@ -147,6 +150,7 @@ pub struct Desktop {
     abort_confirmation: Option<builds::AbortTarget>,
     queue_confirmation: Option<builds::QueueTarget>,
     journal: Journal,
+    runtime_journal: Option<RuntimeRecorder>,
     about_open: bool,
     copy_requested: bool,
 }
@@ -158,6 +162,7 @@ impl Desktop {
     ) -> Self {
         Self {
             journal: Journal::default(),
+            runtime_journal: None,
             about_open: false,
             copy_requested: false,
             abort_confirmation: None,
@@ -218,6 +223,9 @@ impl Desktop {
     fn monitoring_failed(&mut self) {
         if !self.worker_failed {
             self.journal.record(Event::WorkerFailed);
+            if let Some(journal) = &self.runtime_journal {
+                journal.record(RuntimeFailure::Worker);
+            }
         }
         self.worker_failed = true;
         self.error = Some(DesktopError::Worker);
@@ -550,6 +558,9 @@ impl Desktop {
         if self.tray_available && (update.frame.is_some() || update.tooltip.is_some()) {
             if self.tray.update(update).is_err() {
                 self.journal.record(Event::TrayFailed);
+                if let Some(journal) = &self.runtime_journal {
+                    journal.record(RuntimeFailure::Tray);
+                }
                 self.tray_available = false;
                 self.error = Some(DesktopError::Tray);
                 self.visible = true;

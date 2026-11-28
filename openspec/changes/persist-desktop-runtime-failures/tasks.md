@@ -1,7 +1,7 @@
 ## 1. Write and retain runtime observations
 
-- [ ] 1.1 Write failing journal restart and desktop failure tests with owned temporary settings.
-- [ ] 1.2 Connect terminal desktop failure observations to the background journal writer and drain it before terminal lifecycle recording.
+- [x] 1.1 Write failing journal restart and desktop failure tests with owned temporary settings.
+- [x] 1.2 Connect terminal desktop failure observations to the background journal writer and drain it before terminal lifecycle recording.
 
 ## 2. Review and archive
 

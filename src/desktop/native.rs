@@ -569,7 +569,7 @@ fn run_with_directory(
             }
         }
     };
-    use crate::diagnostics::startup::{Lifecycle, StartupJournal, nonfatal};
+    use crate::diagnostics::startup::{Lifecycle, StartupJournal, nonfatal, with_runtime_journal};
     let mut journal = instance
         .as_ref()
         .and_then(|guard| nonfatal(StartupJournal::start(guard.configuration_path())));
@@ -605,31 +605,34 @@ fn run_with_directory(
             renderer: platform_renderer(),
             ..Default::default()
         };
-        let result = launch(
-            native_options,
-            Box::new(move |_| {
-                NativeTray::create(settings.is_some()).map(|tray| {
-                    let mut desktop =
-                        Desktop::new(configuration, Box::new(monitor), Box::new(tray));
-                    desktop.visible = !options.background;
-                    desktop.settings = settings;
-                    desktop.builds = builds;
-                    desktop.alerts = alerts;
-                    desktop.login = login;
-                    desktop.updates = updates;
-                    Box::new(NativeApp {
-                        desktop,
-                        activation,
-                        epoch: Instant::now(),
-                        smoke: options.smoke,
-                        background: options.background,
-                        smoke_output: options.smoke_output,
-                        phase: 0,
-                        smoke_flags: app_flags,
-                    }) as Box<dyn eframe::App>
-                })
-            }),
-        );
+        let result = with_runtime_journal(journal.as_mut(), |runtime_journal| {
+            launch(
+                native_options,
+                Box::new(move |_| {
+                    NativeTray::create(settings.is_some()).map(|tray| {
+                        let mut desktop =
+                            Desktop::new(configuration, Box::new(monitor), Box::new(tray));
+                        desktop.visible = !options.background;
+                        desktop.settings = settings;
+                        desktop.builds = builds;
+                        desktop.alerts = alerts;
+                        desktop.login = login;
+                        desktop.updates = updates;
+                        desktop.runtime_journal = runtime_journal;
+                        Box::new(NativeApp {
+                            desktop,
+                            activation,
+                            epoch: Instant::now(),
+                            smoke: options.smoke,
+                            background: options.background,
+                            smoke_output: options.smoke_output,
+                            phase: 0,
+                            smoke_flags: app_flags,
+                        }) as Box<dyn eframe::App>
+                    })
+                }),
+            )
+        });
         window_result(result)?;
         smoke_result(
             options.smoke,

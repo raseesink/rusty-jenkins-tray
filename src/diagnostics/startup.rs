@@ -5,21 +5,79 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::mpsc::{self, Sender},
+    thread,
 };
 
-const TOKENS: [&str; 6] = [
+const WORKER_FAILED: &str = "worker failed";
+const TRAY_FAILED: &str = "tray failed";
+const TOKENS: [&str; 8] = [
     "startup",
     "ready",
     "completed",
     "failed",
     "previous session incomplete",
     "history reset",
+    WORKER_FAILED,
+    TRAY_FAILED,
 ];
 
 pub enum Lifecycle {
     Ready,
     Completed,
     Failed,
+}
+
+pub(crate) enum RuntimeFailure {
+    Worker,
+    Tray,
+}
+
+enum RuntimeMessage {
+    Failure(RuntimeFailure),
+    Finish,
+}
+
+pub(crate) struct RuntimeRecorder(Sender<RuntimeMessage>);
+
+impl RuntimeRecorder {
+    pub(crate) fn record(&self, failure: RuntimeFailure) {
+        let _ = self.0.send(RuntimeMessage::Failure(failure));
+    }
+}
+
+struct FinishRuntime(Sender<RuntimeMessage>);
+
+impl Drop for FinishRuntime {
+    fn drop(&mut self) {
+        let _ = self.0.send(RuntimeMessage::Finish);
+    }
+}
+
+pub(crate) fn with_runtime_journal<T>(
+    journal: Option<&mut StartupJournal>,
+    run: impl FnOnce(Option<RuntimeRecorder>) -> T,
+) -> T {
+    let Some(journal) = journal else {
+        return run(None);
+    };
+    thread::scope(|scope| {
+        let (sender, receiver) = mpsc::channel();
+        let writer = thread::Builder::new()
+            .name("desktop-diagnostics".into())
+            .spawn_scoped(scope, move || {
+                while let Ok(RuntimeMessage::Failure(failure)) = receiver.recv() {
+                    journal.push(match failure {
+                        RuntimeFailure::Worker => WORKER_FAILED,
+                        RuntimeFailure::Tray => TRAY_FAILED,
+                    });
+                    nonfatal(journal.persist());
+                }
+            });
+        let recorder = nonfatal(writer).map(|_| RuntimeRecorder(sender.clone()));
+        let _finish = FinishRuntime(sender);
+        run(recorder)
+    })
 }
 
 pub struct StartupJournal {
@@ -58,7 +116,10 @@ impl StartupJournal {
             VecDeque::new()
         };
         let mut journal = Self { path, entries };
-        if matches!(journal.entries.back(), Some(&"startup" | &"ready")) {
+        if matches!(
+            journal.entries.back().copied(),
+            Some("startup" | "ready" | WORKER_FAILED | TRAY_FAILED)
+        ) {
             journal.push("previous session incomplete");
         }
         journal.push("startup");

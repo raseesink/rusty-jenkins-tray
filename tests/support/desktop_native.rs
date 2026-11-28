@@ -868,6 +868,61 @@ fn admitted_startup_records_preparation_and_window_outcomes_without_private_text
 }
 
 #[test]
+fn runtime_journal_persists_terminal_desktop_failures_once_during_the_session() {
+    use crate::diagnostics::startup::{Lifecycle, StartupJournal, with_runtime_journal};
+
+    struct FailingTray;
+    impl Tray for FailingTray {
+        fn actions(&mut self) -> Vec<Action> {
+            Vec::new()
+        }
+        fn update(&mut self, _: TrayUpdate<'_>) -> Result<(), DesktopError> {
+            Err(DesktopError::Tray)
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let settings = root.path().join("settings.json");
+    let owner = super::super::instance::InstanceGuard::acquire(&settings)
+        .unwrap()
+        .unwrap();
+    let path = root.path().join("settings.json.startup-journal");
+    let mut journal = StartupJournal::start(owner.configuration_path()).unwrap();
+    journal.record(Lifecycle::Ready).unwrap();
+    let mut monitor = WorkerMonitor::spawn(Configuration::default(), Box::new(Fixture));
+    monitor.stop();
+    monitor.join().unwrap();
+    let mut desktop = Desktop::new(
+        Configuration::default(),
+        Box::new(monitor),
+        Box::new(FailingTray),
+    );
+
+    with_runtime_journal(Some(&mut journal), |recorder| {
+        desktop.runtime_journal = recorder;
+        let ctx = egui::Context::default();
+        for elapsed in 0..4 {
+            desktop.tick(&ctx, elapsed);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let persisted = std::fs::read_to_string(&path).unwrap();
+            if persisted.ends_with("tray failed\n") {
+                assert_eq!(persisted, "startup\nready\nworker failed\ntray failed\n");
+                break;
+            }
+            assert!(Instant::now() < deadline, "{persisted}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    journal.record(Lifecycle::Completed).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "startup\nready\nworker failed\ntray failed\ncompleted\n"
+    );
+}
+
+#[test]
 fn tray_menu_has_recognizable_pages_and_settings_requires_storage() {
     for available in [false, true] {
         assert_eq!(
