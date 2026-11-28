@@ -1,4 +1,5 @@
 use super::*;
+use rusty_jenkins_tray::{config::ConfigStore, desktop::settings::ControllerSettings};
 
 #[test]
 fn problems_filter_combines_with_search_and_restores_group_disclosure() {
@@ -159,4 +160,55 @@ fn problems_filter_distinguishes_waiting_empty_and_expired_queue_evidence() {
     h.run();
     assert!(h.query_by_label("No monitored jobs yet.").is_some());
     assert!(h.query_by_label("No reported problems.").is_none());
+}
+
+#[test]
+fn problems_filter_waits_for_observations_after_replacing_all_selected_jobs() {
+    let (mut desktop, monitor, _) = setup(config());
+    monitor.borrow_mut().updates.push(update(0));
+    desktop.tick(&egui::Context::default(), 0);
+    let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Problems only").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Platform / API").is_some());
+
+    const REPLACEMENT: &str = "https://replacement.example/";
+    let mut configuration = Configuration::default();
+    configuration
+        .add_server(REPLACEMENT, "Replacement CI")
+        .unwrap();
+    configuration
+        .set_selected(
+            REPLACEMENT,
+            &[DiscoveredJob {
+                path: vec!["Worker".into()],
+                job: JobEntry {
+                    name: "Worker".into(),
+                    url: format!("{REPLACEMENT}job/worker/"),
+                    class: None,
+                    color: None,
+                },
+            }],
+            true,
+        )
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    ConfigStore::open(&path)
+        .unwrap()
+        .update(|saved| {
+            *saved = configuration;
+            Ok(())
+        })
+        .unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().settings = Some(ControllerSettings::open(&path).unwrap());
+    h.state_mut().settings_changed(&ctx);
+    h.run();
+    assert!(h.state().report.as_ref().unwrap().jobs.is_empty());
+    assert!(h.query_by_label("Platform / API").is_none());
+    assert!(h.query_by_label("Connecting to Jenkins…").is_some());
+    assert!(h.query_by_label("No monitored jobs yet.").is_none());
+    assert!(h.query_by_label("No reported problems.").is_none());
+    assert_eq!(monitor.borrow().refreshes, 1);
 }

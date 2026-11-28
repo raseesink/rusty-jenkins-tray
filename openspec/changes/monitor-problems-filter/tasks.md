@@ -5,5 +5,5 @@
 
 ## 2. Review and archive
 
-- [ ] 2.1 Review classification, minimum-width behavior and controller disclosure. Fix findings and run Windows checks and the macOS native coverage gates.
+- [x] 2.1 Review classification, minimum-width behavior and controller disclosure. Fix findings and run Windows checks and the macOS native coverage gates.
 - [ ] 2.2 Document the control and sync and archive the verified change.

@@ -951,9 +951,9 @@ impl Desktop {
                 }
                 let query = self.search.to_lowercase();
                 let filtered = self.problems_only || !query.is_empty();
-                let waiting = self.report.is_none() && self.configuration.servers().values()
-                    .any(|server| !server.selected.is_empty());
                 let observations = self.report.as_ref().is_some_and(|report| !report.jobs.is_empty());
+                let waiting = !observations && self.configuration.servers().values()
+                    .any(|server| !server.selected.is_empty());
                 let compact = self.compact_monitor();
                 let mut count = 0;
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -1109,7 +1109,8 @@ impl Desktop {
                             "Last refresh · {:.1}s since monitoring started",
                             report.completed_at.as_secs_f64()
                         ));
-                    } else if waiting {
+                    }
+                    if waiting {
                         ui.label("Connecting to Jenkins…");
                     }
                     for (controller, settings) in self.configuration.servers() {
