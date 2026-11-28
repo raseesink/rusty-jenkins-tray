@@ -1,11 +1,10 @@
-param([string]$Executable, [string]$Configuration)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 # Shell launch gives a GUI image the same standard handles as a desktop launch.
 $start = [Diagnostics.ProcessStartInfo]::new()
-$start.FileName = $Executable
-$start.Arguments = '--config "' + $Configuration + '"'
+$start.FileName = $env:RJT_DIALOG_FIXTURE_EXECUTABLE
+$start.Arguments = '--config "' + $env:RJT_DIALOG_FIXTURE_CONFIGURATION + '"'
 $start.UseShellExecute = $true
 $process = [Diagnostics.Process]::Start($start)
 try {

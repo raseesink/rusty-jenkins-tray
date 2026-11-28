@@ -24,6 +24,12 @@ cargo run --locked -- --background
 
 Ordinary startup opens `RustyJenkinsTray/settings.json` beneath the OS configuration directory: `~/Library/Application Support` on macOS and roaming app data on Windows. `--config PATH` chooses a different file for both loading and saving. A missing file starts empty without writing until the first accepted settings edit. Malformed or unsupported files fail without replacement.
 
+The Windows desktop executable uses the GUI subsystem, so Windows can open
+the tray app without an extra console. A launch failure shows a fixed
+native error dialog when the process has no stderr. Scripted launches can
+capture the same diagnostic by redirecting stderr and checking the exit
+status.
+
 Use Settings to add a server, edit its label/URL or remove it after confirmation. Draft changes do not affect monitoring until Save succeeds; Cancel restores the committed fields. Blank names, invalid/credential-bearing URLs and duplicate normalized endpoints are rejected. Existing relative project selections survive label/endpoint edits; removed/relocated rows leave the tray immediately, and accepted changes request a new polling revision. A failed worker refresh after a save does not undo the saved settings.
 
 Native credentials are resolved only on background workers for saved controllers. Endpoint changes never transfer credentials, and removal currently retains any secure-store entry. Select a saved server to discover projects in the background. Reload projects starts a fresh discovery; Cancel discovery discards its outstanding result. Search full hierarchical names, toggle individual choices, select/deselect visible rows, or clear every choice for that server. Each accepted choice saves before monitoring receives a fresh revision. A failed save retains prior choices. Selected jobs absent from discovery remain visible with a saved/unavailable marker, and can be unchecked explicitly. Discovery never replaces the saved selection.

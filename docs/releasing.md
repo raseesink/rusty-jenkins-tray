@@ -43,6 +43,9 @@ pwsh -NoProfile -File scripts/accept-windows.ps1 -RunName before-release
 
 The command runs formatting, strict Clippy, the instrumented test suite,
 and the native window/tray, disposable credential and silent WAV fixtures.
+The Windows desktop smoke also launches a disposable bad-settings instance
+through the Windows shell, checks its native startup error and dismisses
+the dialog owned by that instance.
 It then checks 100% production line, function and region coverage and
 builds a static-CRT portable development ZIP for an extracted native smoke.
 The evidence stays under `target/windows-acceptance/<run-name>/`. Check

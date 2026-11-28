@@ -401,18 +401,28 @@ fn native_windows_application_has_gui_subsystem() {
 #[test]
 #[ignore = "requires a signed-in Windows desktop; dismisses only its disposable startup dialog"]
 fn native_windows_startup_dialog_reports_redacted_configuration_error() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path().join("private fixture settings.json");
     std::fs::write(&config, "private malformed settings").unwrap();
     let powershell = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/windows_startup_dialog.ps1");
+    let fixture = include_str!("support/windows_startup_dialog.ps1");
+    let encoded = STANDARD.encode(
+        fixture
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
     let output = std::process::Command::new(powershell)
-        .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(fixture)
-        .arg(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
-        .arg(&config)
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand"])
+        .arg(encoded)
+        .env(
+            "RJT_DIALOG_FIXTURE_EXECUTABLE",
+            env!("CARGO_BIN_EXE_rusty-jenkins-tray"),
+        )
+        .env("RJT_DIALOG_FIXTURE_CONFIGURATION", &config)
+        .current_dir(directory.path())
         .output()
         .unwrap();
     assert!(
@@ -430,12 +440,16 @@ fn native_windows_startup_dialog_reports_redacted_configuration_error() {
 #[ignore = "requires a native desktop; opens only fixture window/tray and writes app screenshots"]
 fn executable_native_window_and_tray_smoke() {
     let directory = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
         .args(["--smoke", "--smoke-output"])
         .arg(directory.path())
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
