@@ -98,7 +98,7 @@ pub enum InspectionState {
     Failed(InspectionFailure),
 }
 
-pub(super) fn open_saved_archive(path: &Path) -> io::Result<File> {
+pub(super) fn open_saved_archive(path: &Path) -> io::Result<(File, u64)> {
     #[cfg(target_os = "macos")]
     let file = {
         use rustix::fs::{Mode, OFlags, open};
@@ -118,15 +118,15 @@ pub(super) fn open_saved_archive(path: &Path) -> io::Result<File> {
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(path)?
     };
-    require_regular_archive(file.metadata())?;
-    Ok(file)
+    let length = require_regular_archive(file.metadata())?.len();
+    Ok((file, length))
 }
 
-fn require_regular_archive(metadata: io::Result<Metadata>) -> io::Result<()> {
-    if !metadata.is_ok_and(|metadata| metadata.is_file()) {
-        return Err(io::Error::other("expected a regular archive"));
-    }
-    Ok(())
+fn require_regular_archive(metadata: io::Result<Metadata>) -> io::Result<Metadata> {
+    metadata
+        .ok()
+        .filter(Metadata::is_file)
+        .ok_or_else(|| io::Error::other("expected a regular archive"))
 }
 
 /// Trusted adapter. Keep work bounded and honor cancellation through publication.
@@ -141,7 +141,7 @@ pub trait DownloadSource: Send + Sync {
         path: &Path,
         cancelled: &AtomicBool,
     ) -> Result<PackageSummary, InspectionError> {
-        release.inspect_package(&mut open_saved_archive(path)?, &mut unix_now, cancelled)
+        release.inspect_package(&mut open_saved_archive(path)?.0, &mut unix_now, cancelled)
     }
 }
 pub struct HttpsDownload {

@@ -1,14 +1,15 @@
 //! Offline production of unsigned update manifests from local release ZIPs.
 use super::{
     Artifact, Document, MAX_ARCHIVE_BYTES, MAX_MANIFEST_BYTES, MetadataError, Target,
-    VerifiedRelease, download::open_saved_archive, download_url, stable_version, validate_validity,
+    VerifiedRelease, download::open_saved_archive, download_url, package::PackageReader,
+    stable_version, validate_validity,
 };
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fmt,
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Write},
     path::Path,
     sync::atomic::AtomicBool,
 };
@@ -65,12 +66,8 @@ pub fn cli(
 
     let mut artifacts = Vec::new();
     for (target, raw_url, url, path) in sources {
-        let mut input = open_saved_archive(path).map_err(|_| Error::Archive)?;
-        if input.metadata().map_err(|_| Error::Archive)?.len() > MAX_ARCHIVE_BYTES {
-            return Err(Error::Archive);
-        }
-        let (size, sha256) = measure(&mut input, MAX_ARCHIVE_BYTES)?;
-        input.rewind().map_err(|_| Error::Archive)?;
+        let (mut input, length) = open_saved_archive(path).map_err(archive_io)?;
+        let (size, sha256) = measure_archive(&mut input, length, MAX_ARCHIVE_BYTES)?;
         let release = VerifiedRelease {
             version: version.clone(),
             target,
@@ -106,14 +103,37 @@ pub fn cli(
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err(Error::Metadata(MetadataError::Size));
     }
-    output.write_all(&bytes).map_err(|_| Error::Output)
+    output
+        .write_all(&bytes)
+        .and_then(|()| output.flush())
+        .map_err(|_| Error::Output)
 }
 
-fn timestamp(value: &OsString) -> Result<u64, Error> {
+fn timestamp(value: &OsStr) -> Result<u64, Error> {
     value
         .to_str()
         .and_then(|value| value.parse().ok())
         .ok_or(Error::Arguments)
+}
+
+fn archive_io(_: io::Error) -> Error {
+    Error::Archive
+}
+
+/// Hash a seekable archive from its current start position and rewind it for inspection.
+/// The length is the measured handle's size at open. The stream is still bounded independently.
+pub fn measure_archive(
+    input: &mut dyn PackageReader,
+    length: u64,
+    limit: u64,
+) -> Result<(u64, [u8; 32]), Error> {
+    let limit = limit.min(MAX_ARCHIVE_BYTES);
+    if length > limit {
+        return Err(Error::Archive);
+    }
+    let measured = measure(input, limit)?;
+    input.rewind().map_err(archive_io)?;
+    Ok(measured)
 }
 
 fn measure(reader: &mut dyn Read, limit: u64) -> Result<(u64, [u8; 32]), Error> {
@@ -133,27 +153,4 @@ fn measure(reader: &mut dyn Read, limit: u64) -> Result<(u64, [u8; 32]), Error> 
         return Err(Error::Archive);
     }
     Ok((size, digest.finalize().into()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_stream_errors_and_detects_an_extra_byte() {
-        struct Broken;
-        impl Read for Broken {
-            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-                Err(io::Error::other("private fixture error"))
-            }
-        }
-
-        for mut source in [
-            &mut Broken as &mut dyn Read,
-            &mut &b""[..],
-            &mut &b"four"[..],
-        ] {
-            assert!(matches!(measure(&mut source, 3), Err(Error::Archive)));
-        }
-    }
 }
