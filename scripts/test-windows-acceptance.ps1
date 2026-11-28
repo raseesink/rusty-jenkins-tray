@@ -32,6 +32,10 @@ function cargo {
         return
     }
     if ($command[0] -ceq 'test') {
+        if ($script:ToastOutput -ceq 'source-change') {
+            & git -c user.name=Fixture -c user.email=fixture@example.test -c commit.gpgsign=false commit --quiet --allow-empty -m 'source changed during probe'
+            if ($LASTEXITCODE -ne 0) { throw 'fixture could not move HEAD' }
+        }
         if ($script:ToastOutput -ceq 'empty') {
             Write-Output 'running 0 tests', 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 120 filtered out'
             return
@@ -185,6 +189,13 @@ Set-Content -LiteralPath (Join-Path $Captures 'verified.txt') -Value "$Archive"
     $script:ToastOutput = $null
     $script:Failure = $null
 
+    $script:Failure = 'clippy'
+    Invoke-ExpectedFailure 'toast-request-with-early-failure' '*stage failed: clippy*' -InteractiveToast
+    $failed = Read-Record 'toast-request-with-early-failure'
+    Assert-True ($failed.toast_probe_requested -ceq $true -and $failed.current_stage -ceq 'clippy') 'early failure lost probe request'
+    Assert-True ((@($script:Trace | Where-Object { $_.args[0] -ceq 'test' })).Count -eq 0) 'early failure started the probe'
+    $script:Failure = $null
+
     $existing = Get-Content -Raw -LiteralPath (Join-Path $output 'result.json')
     Invoke-ExpectedFailure 'success' '*fresh acceptance run name*'
     Assert-True ($script:Trace.Count -eq 0) 'reuse ran Cargo'
@@ -224,6 +235,21 @@ Set-Content -LiteralPath (Join-Path $Captures 'verified.txt') -Value "$Archive"
     Assert-True ($drifted.result -ceq 'failed' -and $drifted.current_stage -ceq 'source') 'source movement reported success'
     Assert-True ($drifted.commit -ceq $record.commit) 'source movement lost original commit'
     Assert-True ($drifted.completed_stages -contains 'package-smoke') 'source movement lost completed evidence'
+
+    $beforeToast = & git -C $project rev-parse HEAD
+    Invoke-ExpectedFailure 'source-changed-before-toast' '*Source commit changed before the toast probe*' -InteractiveToast
+    $drifted = Read-Record 'source-changed-before-toast'
+    Assert-True ($drifted.commit -ceq $beforeToast -and $drifted.current_stage -ceq 'interactive-toast') 'pre-probe drift lost its original commit or stage'
+    Assert-True ($drifted.completed_stages -contains 'package-smoke') 'pre-probe drift lost package evidence'
+    Assert-True ($script:Trace[-1].args[0] -ceq 'run') 'pre-probe source drift ran the toast test'
+
+    $script:Failure = $null
+    $script:ToastOutput = 'source-change'
+    $beforeToast = & git -C $project rev-parse HEAD
+    Invoke-ExpectedFailure 'source-changed-during-toast' '*Source commit changed during Windows acceptance*' -InteractiveToast
+    $drifted = Read-Record 'source-changed-during-toast'
+    Assert-True ($drifted.commit -ceq $beforeToast -and $drifted.current_stage -ceq 'source') 'in-probe drift lost its original commit or stage'
+    Assert-True ($drifted.completed_stages -contains 'interactive-toast') 'in-probe drift lost toast log evidence'
 
     Write-Host 'Windows acceptance contracts passed.'
 } finally {

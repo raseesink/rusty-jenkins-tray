@@ -86,12 +86,15 @@ function Invoke-WindowsAcceptance {
             Write-Record
         }
 
-        function Invoke-CargoStage([string]$Stage, [string[]]$Arguments, [switch]$CheckToastEvidence) {
+        function Invoke-CargoStage([string]$Stage, [string[]]$Arguments, [switch]$ToastProbe) {
             Start-Stage $Stage
+            if ($ToastProbe -and (Get-AcceptanceCommit) -cne $commit) {
+                throw 'Source commit changed before the toast probe.'
+            }
             $log = Join-Path $runRoot "$Stage.log"
             & cargo @Arguments 2>&1 | Tee-Object -LiteralPath $log | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Windows acceptance stage failed: $Stage." }
-            if ($CheckToastEvidence) {
+            if ($ToastProbe) {
                 $lines = @(Get-Content -LiteralPath $log)
                 if ($lines -cnotcontains 'running 1 test' -or
                     $lines -cnotcontains 'PASS Live registration' -or
@@ -148,7 +151,7 @@ function Invoke-WindowsAcceptance {
                 $env:RUSTFLAGS = $null
                 $probe = 'alerts::native::windows::interactive_tests::interactive_owned_toast_activation'
                 Invoke-CargoStage 'interactive-toast' (@('test', '--lib') + $targetArgs +
-                    @('--', '--ignored', '--exact', '--nocapture', '--color', 'never', $probe)) -CheckToastEvidence
+                    @('--', '--ignored', '--exact', '--nocapture', '--color', 'never', $probe)) -ToastProbe
             }
             Start-Stage 'source'
             if ((Get-AcceptanceCommit) -cne $commit) { throw 'Source commit changed during Windows acceptance.' }

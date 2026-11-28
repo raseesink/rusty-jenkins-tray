@@ -61,7 +61,8 @@ pwsh -NoProfile -File scripts/accept-windows.ps1 -RunName before-release-with-to
 After packaging, click the body of each of the three fixture notifications
 as prompted. The runner saves their results to `interactive-toast.log` and
 sets `toast_probe_requested` in `result.json`. A failed manual probe preserves
-the automated results and package. See the [toast probe instructions](notifications.md#interactive-windows-toast-check).
+the automated results and package. The runner checks the source before and
+after the probe. See the [toast probe instructions](notifications.md#interactive-windows-toast-check).
 
 The acceptance gate leaves GitHub releases untouched. Jenkins controller
 acceptance and publisher signature checks have separate procedures.
