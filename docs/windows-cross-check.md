@@ -52,7 +52,9 @@ bash scripts/check-windows-from-macos.sh "$PWD/.toolchain/llvm-mingw-20261104-uc
 `cargo test --no-run` to link all test targets. With default Cargo paths,
 the desktop binary is `target/x86_64-pc-windows-gnullvm/debug/rusty-jenkins-tray.exe`
 and the test executables are in the adjacent `deps` directory. Cargo reports
-each linked test executable.
+each linked test executable. A full debug run can use tens of gigabytes of disk
+space. Set `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` before a
+fresh build if the artifacts only need to establish that the targets link.
 
 Release packaging uses the x64 MSVC build with its configured static CRT.
 Run the [Windows acceptance procedure](releasing.md#local-windows-acceptance)

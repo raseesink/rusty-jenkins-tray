@@ -25,9 +25,13 @@ printf '%s\n' "$PWD" >> "$CROSS_CHECK_TRACE"
 case " $* " in
     *" --target x86_64-pc-windows-gnullvm "*)
         printf '%s\n' "$CC_x86_64_pc_windows_gnullvm" "$AR_x86_64_pc_windows_gnullvm" "$CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER" >> "$CROSS_CHECK_TRACE"
+        printf 'exact CC=%s\n' "$(printenv CC_x86_64-pc-windows-gnullvm || true)" >> "$CROSS_CHECK_TRACE"
+        printf 'exact AR=%s\n' "$(printenv AR_x86_64-pc-windows-gnullvm || true)" >> "$CROSS_CHECK_TRACE"
         ;;
     *" --target x86_64-pc-windows-gnu "*)
         printf '%s\n' "$CC_x86_64_pc_windows_gnu" "$AR_x86_64_pc_windows_gnu" "$CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER" >> "$CROSS_CHECK_TRACE"
+        printf 'exact CC=%s\n' "$(printenv CC_x86_64-pc-windows-gnu || true)" >> "$CROSS_CHECK_TRACE"
+        printf 'exact AR=%s\n' "$(printenv AR_x86_64-pc-windows-gnu || true)" >> "$CROSS_CHECK_TRACE"
         ;;
     *) exit 91 ;;
 esac
@@ -63,7 +67,8 @@ if rg -q '^(build|test) ' "$CROSS_CHECK_TRACE"; then
 fi
 : > "$CROSS_CHECK_TRACE"
 
-check --link
+env CC_x86_64-pc-windows-gnullvm=caller-compiler AR_x86_64-pc-windows-gnullvm=caller-archiver \
+    bash "$script_dir/check-windows-from-macos.sh" "$compiler_dir" --link
 require_line 'x86_64-w64-mingw32-clang --version'
 require_line 'check --target x86_64-pc-windows-gnullvm --all-targets --all-features --locked'
 require_line 'clippy --target x86_64-pc-windows-gnullvm --all-targets --all-features --locked -- -D warnings'
@@ -71,6 +76,8 @@ require_line 'build --target x86_64-pc-windows-gnullvm --all-features --locked -
 require_line 'test --target x86_64-pc-windows-gnullvm --all-targets --all-features --locked --no-run'
 require_line "$compiler_dir/x86_64-w64-mingw32-clang"
 require_line "$compiler_dir/x86_64-w64-mingw32-ar"
+require_line "exact CC=$compiler_dir/x86_64-w64-mingw32-clang"
+require_line "exact AR=$compiler_dir/x86_64-w64-mingw32-ar"
 
 for stage in check clippy build test; do
     : > "$CROSS_CHECK_TRACE"

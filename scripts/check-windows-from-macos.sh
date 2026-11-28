@@ -30,12 +30,18 @@ export "CC_$target_key=$compiler_bin/$compiler"
 export "AR_$target_key=$compiler_bin/x86_64-w64-mingw32-ar"
 export "CARGO_TARGET_${cargo_key}_LINKER=$compiler_bin/$compiler"
 
+windows_cargo() {
+    # cc-rs checks these exact target names before the underscored aliases.
+    env "CC_$target=$compiler_bin/$compiler" \
+        "AR_$target=$compiler_bin/x86_64-w64-mingw32-ar" cargo "$@"
+}
+
 "$compiler_bin/$compiler" --version
 target_args=(--target "$target")
 all_targets=(--all-targets --all-features --locked)
-cargo check "${target_args[@]}" "${all_targets[@]}"
-cargo clippy "${target_args[@]}" "${all_targets[@]}" -- -D warnings
+windows_cargo check "${target_args[@]}" "${all_targets[@]}"
+windows_cargo clippy "${target_args[@]}" "${all_targets[@]}" -- -D warnings
 if [[ ${2-} == --link ]]; then
-    cargo build "${target_args[@]}" --all-features --locked --bin rusty-jenkins-tray
-    cargo test "${target_args[@]}" "${all_targets[@]}" --no-run
+    windows_cargo build "${target_args[@]}" --all-features --locked --bin rusty-jenkins-tray
+    windows_cargo test "${target_args[@]}" "${all_targets[@]}" --no-run
 fi
