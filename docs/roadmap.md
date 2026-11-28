@@ -298,3 +298,16 @@ tests cover local failure and evidence preservation. See the
 The current revision still needs a real x64 MSVC run from an interactive
 Windows session. The manual toast click and positive publisher-signed
 fixtures have separate acceptance requirements.
+
+**Saved update inspection completed (2026-11-28).** About can inspect the
+captured ZIP offline and show the checked version, platform and entry count.
+See the [saved package review](reviews/inspect-saved-update.md).
+
+**Compact view persistence completed (2026-11-28).** The monitor restores the
+layout per settings file and keeps the active view and open job if a write
+fails. See the [Compact view review](reviews/remember-compact-monitor.md).
+
+The current macOS source also passed the three disposable Jenkins 2.580.2
+profiles. The next platform evidence is the interactive Windows acceptance
+run and the positive Windows toast click. Signed update installation still
+requires independently pinned publisher packages and a configured feed.
