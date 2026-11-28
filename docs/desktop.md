@@ -45,6 +45,14 @@ its jobs. Collapsing affects the visible rows in both layouts while monitoring
 and accepted build actions continue. Search shows matching rows regardless of
 disclosure, and clearing the search restores the session's group choices.
 
+Enable **Problems only** beside search to show failed, unstable, indeterminate,
+stale, or currently stuck jobs in either layout. Acknowledged failures remain
+visible. Search further narrows the list by name. Clearing both controls
+restores the previous controller disclosure. The filter starts off each
+session and background monitoring continues for every selected job.
+[Light preview](screenshots/monitor-problems-light.png) ·
+[Dark preview](screenshots/monitor-problems-dark.png).
+
 Enable **Compact view** beside search to scan more jobs at once. Select a
 job's title with the mouse or keyboard to show its actions and build details.
 Selecting another title closes the previous job. Build requests and their

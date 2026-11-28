@@ -388,3 +388,13 @@ or a native dialog when no stderr is available. The linked PE and native
 fixture compile checks passed alongside both macOS coverage gates.
 Interactive Windows startup, dialog and toast execution remain the next
 platform checks. See the [GUI launcher review](reviews/windows-gui-launch.md).
+
+**Monitor problems filter completed (2026-11-28).** Both layouts can show
+problem jobs only, including acknowledged failures and current stuck queue
+items. The filter intersects with search and preserves controller disclosure.
+See the [monitor filter review](reviews/monitor-problems-filter.md).
+
+The original exposes each project's URL through its monitor. The Rust monitor
+can open the validated destination, and exposing it in expanded details would
+also let users inspect or copy it. Interactive Windows acceptance remains the
+next platform milestone.
