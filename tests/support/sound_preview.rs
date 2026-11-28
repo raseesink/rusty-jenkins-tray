@@ -10,6 +10,10 @@ fn preview_rejects_relative_paths_and_non_wav_extensions() {
     ] {
         assert_eq!(preview(&path), Err(SoundError::Path));
     }
+    assert_eq!(
+        preview(&temp.path().join("missing-file.wav")),
+        Err(SoundError::Playback)
+    );
 }
 
 #[test]
@@ -17,11 +21,18 @@ fn player_reports_failed_launch_failed_exit_and_timeout() {
     let invalid = tempfile::tempdir().unwrap().path().join("missing-player");
     let timeout = Duration::from_secs(5);
     assert_eq!(run(Exec::cmd(invalid), timeout), Err(SoundError::Playback));
+    assert_eq!(
+        playback_result(Err(io::Error::other("private wait failure"))),
+        Err(SoundError::Playback)
+    );
+
     let executable = std::env::current_exe().unwrap();
+    assert_eq!(run(Exec::cmd(&executable).arg("--list"), timeout), Ok(()));
     assert_eq!(
         run(Exec::cmd(&executable).arg("--invalid-flag"), timeout),
         Err(SoundError::Playback)
     );
+    let started = std::time::Instant::now();
     assert_eq!(
         run(
             Exec::cmd(executable)
@@ -31,15 +42,29 @@ fn player_reports_failed_launch_failed_exit_and_timeout() {
         ),
         Err(SoundError::Timeout)
     );
-    assert_eq!(
-        SoundError::Timeout.to_string(),
-        "WAV preview timed out. Try a shorter sound."
-    );
+    assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
 fn owned_child_wait_fixture() {
     if std::env::var_os("RJT_TEST_PREVIEW_WAIT").is_some() {
         std::thread::sleep(Duration::from_secs(30));
+    }
+}
+
+#[test]
+fn preview_errors_have_fixed_messages() {
+    for (error, message) in [
+        (SoundError::Path, "Choose an absolute path to a WAV file."),
+        (
+            SoundError::Playback,
+            "Unable to play the WAV file. Check the file and try again.",
+        ),
+        (
+            SoundError::Timeout,
+            "WAV preview timed out. Try a shorter sound.",
+        ),
+    ] {
+        assert_eq!(error.to_string(), message);
     }
 }

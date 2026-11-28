@@ -2,7 +2,7 @@
 
 ### Requirement: Preview a local WAV explicitly
 
-Settings SHALL accept an absolute native WAV path and offer an explicit Preview WAV action. The application SHALL play one instance at a time off the event thread, bound the playback operation, and report success or redacted failure. Preview SHALL neither request nor depend on OS notification authorization. The path SHALL remain session-only. Automatic alert delivery SHALL continue using its current settings.
+Settings SHALL accept an absolute local WAV path, using a drive letter and root directory on Windows, and offer an explicit Preview WAV action. The application SHALL play one instance at a time off the event thread, bound the playback operation, and report success or redacted failure. Preview SHALL neither request nor depend on OS notification authorization. The path SHALL remain session-only. Automatic alert delivery SHALL continue using its current settings.
 
 #### Scenario: Preview with notifications disabled
 

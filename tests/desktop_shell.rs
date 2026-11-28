@@ -5241,6 +5241,11 @@ fn wav_preview_is_explicit_session_only_and_permission_independent() {
     h.state_mut().alerts.as_mut().unwrap().preview_result = Some(Ok(()));
     h.run();
     assert!(h.query_by_label("WAV preview finished.").is_some());
+    h.get_by_label("WAV file path").focus();
+    h.run();
+    h.input_mut().events.push(egui::Event::Text("2".into()));
+    h.run();
+    assert!(h.query_by_label("WAV preview finished.").is_none());
     let calls = state.lock().unwrap();
     assert!(calls.permissions.is_empty());
     assert!(calls.messages.is_empty());

@@ -5,5 +5,5 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Review native argument boundaries and preview lifecycle. Fix findings with regressions.
-- [ ] 2.2 Pass strict OpenSpec validation, formatting, Clippy, 100% macOS coverage and Windows source checks.
+- [x] 2.1 Review native argument boundaries and preview lifecycle. Fix findings with regressions.
+- [x] 2.2 Pass strict OpenSpec validation, formatting, Clippy, 100% macOS coverage and Windows source checks.

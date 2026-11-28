@@ -10,6 +10,7 @@ pub mod jenkins;
 pub mod legacy_import;
 pub mod login;
 pub mod migration;
+mod native_process;
 pub mod notifications;
 pub mod polling;
 pub mod release;

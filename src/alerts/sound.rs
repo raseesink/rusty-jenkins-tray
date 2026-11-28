@@ -1,6 +1,9 @@
 //! Explicit, bounded playback of a local WAV on the alert worker.
+use crate::native_process::KillOnDrop;
 use std::{fmt, io, path::Path, time::Duration};
-use subprocess::{Exec, ExitStatus, Job, Redirection};
+use subprocess::{Exec, ExitStatus, Redirection};
+
+const PREVIEW_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SoundError {
@@ -27,16 +30,16 @@ pub(super) fn preview(path: &Path) -> Result<(), SoundError> {
     {
         return Err(SoundError::Path);
     }
-    run(player(path)?, Duration::from_secs(5))
+    play(path)
 }
 
 #[cfg(target_os = "macos")]
-fn player(path: &Path) -> Result<Exec, SoundError> {
-    Ok(Exec::cmd("/usr/bin/afplay").arg(path))
+fn play(path: &Path) -> Result<(), SoundError> {
+    run(Exec::cmd("/usr/bin/afplay").arg(path), PREVIEW_TIMEOUT)
 }
 
 #[cfg(target_os = "windows")]
-fn player(path: &Path) -> Result<Exec, SoundError> {
+fn play(path: &Path) -> Result<(), SoundError> {
     use base64::Engine;
     use std::path::{Component, PathBuf, Prefix};
     use subprocess::windows::{CREATE_NO_WINDOW, ExecExt};
@@ -66,7 +69,7 @@ try {
             .flat_map(u16::to_le_bytes)
             .collect::<Vec<_>>(),
     );
-    Ok(
+    run(
         Exec::cmd(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
             .args([
                 "-NoLogo",
@@ -77,34 +80,34 @@ try {
             .arg(encoded)
             .env("RJT_PREVIEW_WAV", path)
             .creation_flags(CREATE_NO_WINDOW),
+        PREVIEW_TIMEOUT,
     )
 }
 
-struct OwnedPlayer(Job);
-impl Drop for OwnedPlayer {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 fn run(command: Exec, timeout: Duration) -> Result<(), SoundError> {
-    let child = OwnedPlayer(
-        command
-            .stdin(Redirection::Null)
-            .stdout(Redirection::Null)
-            .stderr(Redirection::Null)
-            .start()
-            .map_err(|_| SoundError::Playback)?,
-    );
+    let child = command
+        .stdin(Redirection::Null)
+        .stdout(Redirection::Null)
+        .stderr(Redirection::Null)
+        .start();
+    let Ok(child) = child else {
+        return Err(SoundError::Playback);
+    };
+    let child = KillOnDrop(child);
     playback_result(child.0.wait_timeout(timeout))
 }
 
 fn playback_result(status: io::Result<Option<ExitStatus>>) -> Result<(), SoundError> {
     match status {
-        Ok(Some(status)) if status.success() => Ok(()),
+        Ok(Some(status)) => {
+            if status.success() {
+                Ok(())
+            } else {
+                Err(SoundError::Playback)
+            }
+        }
         Ok(None) => Err(SoundError::Timeout),
-        _ => Err(SoundError::Playback),
+        Err(_) => Err(SoundError::Playback),
     }
 }
 

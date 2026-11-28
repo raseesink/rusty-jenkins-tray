@@ -42,6 +42,12 @@ Settings now has a separate **Desktop alerts** section. **Show desktop alerts** 
 
 **Check notification permission** queries the OS without prompting. **Allow notifications** is the only action that asks macOS for permission or registers the app's Windows notification identity. **Send test alert** uses fixed test content and the current sound choice without contacting Jenkins or reading credentials. Denied permission must be changed in system notification settings. macOS requires the signed `.app` bundle; `cargo run` can monitor jobs but native alert operations report unavailable identity.
 
+To audition a local sound, paste its absolute path into **WAV file path**
+and choose **Preview WAV**. On Windows use a drive-rooted path. The five-second
+preview uses the native audio player and works with desktop alerts disabled.
+The field lasts for the current session. Automated build alerts keep using
+the configured system sound choice.
+
 Fresh accepted events are delivered on a background worker even while the window is hidden. Notifications contain the event label and bounded controller display name/job/build text, without controller URLs, raw build descriptions or credentials. Windows XML is escaped. Sound requests use the OS default and can still be suppressed by OS settings or Focus/Do Not Disturb. OS acceptance is not proof a banner or sound was presented.
 
 The command queue and result mailbox each hold at most 32 entries. Overflow/native/permission/worker errors are redacted and visible in the monitor and Settings. Successful unrelated sends do not clear a delivery warning; an explicit permission check can clear it. Events are never retried or replayed automatically. Preference/selection/acknowledgement changes invalidate queued delivery; an OS request already in flight cannot be recalled. Quit discards backlog and joins the worker after its current operation. macOS waits are capped at five seconds; a permission prompt may remain open after timeout, so Check can be used later.

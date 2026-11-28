@@ -37,7 +37,16 @@ pub(super) fn show(
     });
     ui.horizontal_wrapped(|ui| {
         let label = ui.label("WAV file path");
-        ui.text_edit_singleline(wav_path).labelled_by(label.id);
+        if ui
+            .add_enabled(
+                !service.management_pending(),
+                egui::TextEdit::singleline(wav_path),
+            )
+            .labelled_by(label.id)
+            .changed()
+        {
+            service.preview_result = None;
+        }
         if ui
             .add_enabled(
                 !service.management_pending(),

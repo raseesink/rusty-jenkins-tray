@@ -1,4 +1,5 @@
 use super::{Gate, PublisherError};
+use crate::native_process::KillOnDrop;
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -36,17 +37,10 @@ trait Running {
     fn read(&mut self, stdout: &mut dyn Write, stderr: &mut dyn Write) -> io::Result<()>;
     fn status(&self) -> io::Result<Option<bool>>;
 }
-struct KillGuard(Job);
-impl Drop for KillGuard {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
 struct NativeChild {
     // Close communication handles before dropping the process owner, including on unwind.
     communication: Communicator,
-    guard: KillGuard,
+    guard: KillOnDrop,
 }
 impl Running for NativeChild {
     fn read(&mut self, stdout: &mut dyn Write, stderr: &mut dyn Write) -> io::Result<()> {
@@ -76,7 +70,7 @@ fn spawn(spec: &CommandSpec) -> Result<NativeChild, PublisherError> {
 }
 type Communicate<'a> = dyn FnMut(&mut Job) -> io::Result<Communicator> + 'a;
 fn attach(job: Job, communicate: &mut Communicate<'_>) -> Result<NativeChild, PublisherError> {
-    let mut guard = KillGuard(job);
+    let mut guard = KillOnDrop(job);
     let communication = communicate(&mut guard.0)
         .map_err(|_| PublisherError::Io)?
         .limit_time(SLICE)
