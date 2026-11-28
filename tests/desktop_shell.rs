@@ -22,6 +22,8 @@ use std::{
 mod legacy_import_desktop;
 #[path = "support/legacy_properties_desktop.rs"]
 mod legacy_properties_desktop;
+#[path = "support/monitor_project_address.rs"]
+mod monitor_project_address;
 #[path = "support/project_display_names_desktop.rs"]
 mod project_display_names_desktop;
 #[path = "support/settings_restart.rs"]

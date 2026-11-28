@@ -1,7 +1,7 @@
 ## 1. Project address disclosure
 
-- [ ] 1.1 Write failing widget tests for visible encoded addresses, keyboard copy, stale observations and invalid destinations.
-- [ ] 1.2 Render and copy the existing project destination through the job action path.
+- [x] 1.1 Write failing widget tests for visible encoded addresses, keyboard copy, stale observations and invalid destinations.
+- [x] 1.2 Render and copy the existing project destination through the job action path.
 
 ## 2. Review and archive
 

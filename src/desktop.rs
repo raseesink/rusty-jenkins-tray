@@ -1098,7 +1098,16 @@ impl Desktop {
                                             });
                                             egui::CollapsingHeader::new("Build details")
                                                 .id_salt("build_details")
-                                                .show(ui, |ui| { for line in &detail.lines { ui.label(line); } });
+                                                .show(ui, |ui| {
+                                                    if let Some(destinations) = &destinations {
+                                                        ui.label("Project address");
+                                                        ui.add(egui::Label::new(&destinations.project).wrap());
+                                                        if ui.button("Copy project address").clicked() {
+                                                            job_requests.push((key.clone(), job_actions::Command::CopyAddress(destinations.project.clone())));
+                                                        }
+                                                    }
+                                                    for line in &detail.lines { ui.label(line); }
+                                                });
                                             ui.horizontal_wrapped(|ui| controls.monitoring(ui, &mut job_requests, true));
                                         });
                                 });

@@ -5,6 +5,7 @@ use eframe::egui;
 
 pub(super) enum Command {
     Open(String),
+    CopyAddress(String),
     BuildOptions,
     Run,
     Abort,
@@ -181,6 +182,7 @@ impl Desktop {
         for (key, command) in requests {
             match command {
                 Command::Open(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+                Command::CopyAddress(url) => ctx.copy_text(url),
                 Command::BuildOptions => options_request = Some(key),
                 Command::Run => {
                     let _ = self.request_build(key);
