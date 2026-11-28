@@ -370,3 +370,14 @@ and package evidence of the same revision. The PowerShell tests verify
 the evidence contract and source checks. The next milestone requires
 running the opt-in probe on an interactive Windows desktop. See the
 [recorded Windows toast review](reviews/record-windows-toast-acceptance.md).
+
+**Windows development cross-link completed (2026-11-28).** The opt-in LLVM
+check from macOS links the x64 app and 66 test executables. The linked library
+test contains the exact interactive toast probe name. See the
+[Windows link review](reviews/windows-development-cross-link.md).
+
+The linked desktop binary uses the console subsystem. The original uses
+the Windows GUI subsystem. A subsequent desktop cycle can remove the
+extra console on Windows while preserving explicit launch error feedback.
+Interactive MSVC acceptance and real Windows notifications still need
+Windows runtime evidence.

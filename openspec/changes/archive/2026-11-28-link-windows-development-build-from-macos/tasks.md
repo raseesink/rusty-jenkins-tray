@@ -6,4 +6,4 @@
 ## 2. Review and archive
 
 - [x] 2.1 Review tool and target isolation, fix findings and inspect the linked PE and exact toast test evidence.
-- [ ] 2.2 Document invocation and verification scope, retain the macOS coverage evidence, and sync and archive after strict validation.
+- [x] 2.2 Document invocation and verification scope, retain the macOS coverage evidence, and sync and archive after strict validation.
