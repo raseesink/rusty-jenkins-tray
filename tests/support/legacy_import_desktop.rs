@@ -1,10 +1,10 @@
 use super::*;
 use rusty_jenkins_tray::{credentials::CredentialVault, desktop::settings::ControllerSettings};
 use serde_json::json;
-fn source(path: &Path) {
+fn source(path: &Path, failed_sound: &str) {
     std::fs::write(path,serde_json::to_vec(&json!({"servers":[{"url":"https://migration.example/","displayName":"Migrated",
         "credentials":["private-user","cHJpdmF0ZS1wYXNz"],"ignoreUntrustedCertificate":true,"projects":[{"name":"api","displayName":null,"url":"https://migration.example/job/api/","acknowledged":true,"token":"private-build-token","causetext":"private-cause"}]}],
-        "notificationSettings":{"soundNotifications":true,"balloonNotifications":false,"failedSoundPath":"private-sound.wav","treatUnstableAsFailed":true},
+        "notificationSettings":{"soundNotifications":true,"balloonNotifications":false,"failedSoundPath":failed_sound,"fixedSoundPath":"private-sound.wav","treatUnstableAsFailed":true},
         "generalSettings":{"refreshIntervalInSeconds":45,"checkForUpdates":false,"updateMainWindowIcon":true,"showProjectDisplayNameInMainUI":true,"integrateWithClaimPlugin":true}})).unwrap()).unwrap();
 }
 fn wait(h: &mut Harness<Desktop>) {
@@ -23,7 +23,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
     for dark in [false, true] {
         let root = tempfile::tempdir().unwrap();
         let source_path = root.path().join("jenkins.configuration");
-        source(&source_path);
+        source(&source_path, "/private-saved.wav");
         let original = std::fs::read(&source_path).unwrap();
         let settings_path = root.path().join("settings.json");
         let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
@@ -38,6 +38,21 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
         h.get_by_label("Settings").click();
         h.run();
+        h.get_by_label("Custom build sounds").click_accesskit();
+        h.run();
+        h.get_by_label("Custom WAV file").focus();
+        h.run();
+        h.input_mut()
+            .events
+            .push(egui::Event::Text("/old-draft.wav".into()));
+        h.run();
+        assert_eq!(
+            h.get_by_label("Custom WAV file")
+                .accesskit_node()
+                .value()
+                .as_deref(),
+            Some("/old-draft.wav")
+        );
         h.get_by_label("Import original settings…").focus();
         h.run();
         h.key_press(egui::Key::Enter);
@@ -64,7 +79,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         for notice in [
             "Certificate bypass",
             "Invalid custom WAV paths",
-            "Sound-only delivery",
+            "Custom WAV choices: 1",
             "Treat unstable builds as failed: On",
             "Status window icon: On",
             "Saved acknowledgements",
@@ -77,6 +92,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             "private-build-token",
             "private-cause",
             "private-sound.wav",
+            "private-saved.wav",
         ] {
             assert!(h.query_by_label_contains(secret).is_none());
         }
@@ -141,6 +157,17 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         h.run();
         h.get_by_label("Cancel import").click();
         h.run();
+        if h.query_by_label("Custom WAV file").is_none() {
+            h.get_by_label("Custom build sounds").click_accesskit();
+            h.run();
+        }
+        assert_eq!(
+            h.get_by_label("Custom WAV file")
+                .accesskit_node()
+                .value()
+                .as_deref(),
+            Some("/private-saved.wav")
+        );
         h.get_by_label("Back to monitor").click();
         h.run();
         assert!(h.query_by_label("Search jobs").is_some());
@@ -150,7 +177,7 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
 fn cancel_hide_navigation_decline_secrets_and_source_errors_have_no_unconfirmed_effects() {
     let root = tempfile::tempdir().unwrap();
     let src = root.path().join("legacy");
-    source(&src);
+    source(&src, "relative.wav");
     let target = root.path().join("settings.json");
     let (mut desktop, _, _) = setup(Configuration::default());
     let mut settings = ControllerSettings::open(&target).unwrap();
@@ -233,7 +260,7 @@ fn cancel_hide_navigation_decline_secrets_and_source_errors_have_no_unconfirmed_
 fn editing_source_path_invalidates_the_old_confirmation_candidate() {
     let root = tempfile::tempdir().unwrap();
     let src = root.path().join("source");
-    source(&src);
+    source(&src, "relative.wav");
     let (mut desktop, _, _) = setup(Configuration::default());
     let mut s = ControllerSettings::open(&root.path().join("settings.json")).unwrap();
     s.import.path = src.to_string_lossy().into_owned();
@@ -242,6 +269,10 @@ fn editing_source_path_invalidates_the_old_confirmation_candidate() {
     desktop.settings_open = true;
     let mut h = Harness::new_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
     wait(&mut h);
+    assert!(
+        h.query_by_label_contains("Sound-only delivery has no saved WAV choice")
+            .is_some()
+    );
     assert!(h.query_by_label("Confirm import").is_some());
     h.get_by_label("Source file path").focus();
     h.run();

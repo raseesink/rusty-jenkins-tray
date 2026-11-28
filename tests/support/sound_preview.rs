@@ -62,7 +62,7 @@ fn preview_errors_have_fixed_messages() {
         ),
         (
             SoundError::Timeout,
-            "WAV preview timed out. Try a shorter sound.",
+            "WAV playback timed out. Try a shorter sound.",
         ),
     ] {
         assert_eq!(error.to_string(), message);

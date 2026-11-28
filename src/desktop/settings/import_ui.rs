@@ -319,6 +319,9 @@ impl ControllerSettings {
     pub fn poll_import(&mut self) -> bool {
         if let Some(store) = self.import.poll() {
             let changed = store.config() != self.store.config();
+            if store.config().custom_sounds() != self.store.config().custom_sounds() {
+                self.sound_draft = None;
+            }
             self.store = store;
             self.refresh_interval = self.configuration().refresh_interval_seconds().to_string();
             self.new_server();

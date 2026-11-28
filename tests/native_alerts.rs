@@ -91,6 +91,17 @@ fn native_preview_plays_a_literal_wav_path() {
     wait(&mut service);
     assert_eq!(service.preview_result, Some(Ok(())));
     assert_eq!(service.permission, Permission::Unknown);
+    service.submit_sound("relative.wav".into()).unwrap();
+    service.preview(path.clone()).unwrap();
+    wait(&mut service);
+    assert_eq!(service.sound_error, Some(SoundError::Path));
+
+    service.submit_sound(path.clone()).unwrap();
+    service.preview(path.clone()).unwrap();
+    wait(&mut service);
+    assert_eq!(service.sound_error, None);
+    assert_eq!(service.permission, Permission::Unknown);
+
     std::fs::remove_file(&path).unwrap();
     service.preview(path).unwrap();
     wait(&mut service);

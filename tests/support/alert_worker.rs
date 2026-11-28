@@ -37,3 +37,47 @@ impl AlertBackend for Fixture {
         Ok(())
     }
 }
+
+#[test]
+fn automatic_sound_failure_remains_visible_alongside_banner_denial() {
+    let mut service = AlertService::spawn(Box::new(Fixture));
+    let mut mailbox = service.control.results.lock().unwrap();
+    for playback in [Some(Playback::Automatic(Err(SoundError::Playback))), None] {
+        let is_banner = playback.is_none();
+        mailbox.push(Update {
+            epoch: Some(0),
+            permission: is_banner.then_some(Permission::Denied),
+            error: is_banner.then_some(AlertError::Permission),
+            management: false,
+            playback,
+        });
+    }
+    drop(mailbox);
+    service.poll();
+    assert_eq!(service.error, Some(AlertError::Permission));
+    assert_eq!(service.permission, Permission::Denied);
+    assert_eq!(service.sound_error, Some(SoundError::Playback));
+}
+
+#[test]
+fn automatic_sound_queued_for_an_old_epoch_does_not_run() {
+    let (tx, rx) = mpsc::channel();
+    for epoch in [0, 1] {
+        tx.send(Some(Request {
+            epoch,
+            command: Command::Play("relative.wav".into()),
+        }))
+        .unwrap();
+    }
+    drop(tx);
+    let control = Arc::new(Control::default());
+    control.epoch.store(1, Ordering::Release);
+    work(Box::new(Fixture), rx, control.clone()).unwrap();
+    let updates = &control.results.lock().unwrap().updates;
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].epoch, Some(1));
+    assert!(matches!(
+        updates[0].playback,
+        Some(Playback::Automatic(Err(SoundError::Path)))
+    ));
+}

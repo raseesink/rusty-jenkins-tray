@@ -74,13 +74,14 @@ source buffer; decoder-owned secret fields and the Base64 output buffer use
 zeroizing containers. This is not a guarantee of erasing allocator/parser scratch
 storage, OS copies, original files or caller-created copies.
 
-Compatibility notices identify certificate-bypass controllers, custom sound
-paths and persisted acknowledgements. A separate notice identifies legacy sound-only
-settings: Rust sounds require enabled desktop alerts, while the original played
-sounds independently. Import retains both switches without silently enabling
-balloons. No certificate bypass, custom sound file access
-or acknowledgement policy is enabled. Claim plugin state is ignored as excluded
-from product scope. Notices must be shown by the later confirmation workflow.
+Compatibility notices identify certificate-bypass controllers, invalid WAV
+paths, and persisted acknowledgements. The preview counts valid custom WAV
+paths without exposing them. Both input formats retain supported paths across
+platforms, and confirmation applies them only when you replace preferences.
+The importer preserves the alert and sound switches independently. A
+sound-only source with no saved WAV choice displays a notice. Import performs
+no playback and keeps certificate validation and acknowledgements at their
+normal defaults. Claim plugin state is ignored.
 
 Window-icon preferences are supported: JSON defaults off and indexed properties
 default on, matching their respective original loaders. Preview discloses

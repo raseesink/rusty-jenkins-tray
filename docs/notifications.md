@@ -45,10 +45,20 @@ Settings now has a separate **Desktop alerts** section. **Show desktop alerts** 
 To audition a local sound, paste its absolute path into **WAV file path**
 and choose **Preview WAV**. On Windows use a drive-rooted path. The five-second
 preview uses the native audio player and works with desktop alerts disabled.
-The field lasts for the current session. Automated build alerts keep using
-the configured system sound choice.
+The preview field lasts for the current session.
 
-Fresh accepted events are delivered on a background worker even while the window is hidden. Notifications contain the event label and bounded controller display name/job/build text, without controller URLs, raw build descriptions or credentials. Windows XML is escaped. Sound requests use the OS default and can still be suppressed by OS settings or Focus/Do Not Disturb. OS acceptance is not proof a banner or sound was presented.
+To assign a WAV to a build outcome, open **Custom build sounds** in
+Settings, select the outcome, enter the path and choose **Save WAV**.
+Enable **Play notification sound** to hear the saved sounds even with
+desktop alerts off. If several eligible events arrive in one batch, Rusty
+Jenkins Tray chooses the first configured sound in this order: still
+failing, failed, fixed, succeeded. Banners in that batch are silent.
+Batches without a matching WAV retain the existing system sound behavior.
+Both original configuration formats can bring over absolute WAV paths
+when you choose to replace preferences. Imported paths from the other
+platform remain editable.
+
+Fresh accepted events are delivered on a background worker even while the window is hidden. Notifications contain the event label and bounded controller display name/job/build text, without controller URLs, raw build descriptions or credentials. Windows XML is escaped. System sound requests can still be suppressed by OS settings or Focus/Do Not Disturb. OS acceptance is not proof a banner or sound was presented.
 
 The command queue and result mailbox each hold at most 32 entries. Overflow/native/permission/worker errors are redacted and visible in the monitor and Settings. Successful unrelated sends do not clear a delivery warning; an explicit permission check can clear it. Events are never retried or replayed automatically. Preference/selection/acknowledgement changes invalidate queued delivery; an OS request already in flight cannot be recalled. Quit discards backlog and joins the worker after its current operation. macOS waits are capped at five seconds; a permission prompt may remain open after timeout, so Check can be used later.
 

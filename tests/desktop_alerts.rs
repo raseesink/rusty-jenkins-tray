@@ -97,13 +97,15 @@ fn delivery_widgets_persist_sound_choice_and_roll_back_storage_failure() {
             settings,
         );
     assert!(
-        h.get_by_label("Play notification sound")
+        !h.get_by_label("Play notification sound")
             .accesskit_node()
             .is_disabled()
     );
-    h.get_by_label("Show desktop alerts").click();
-    h.run();
     h.get_by_label("Play notification sound").click();
+    h.run();
+    assert!(!h.state().configuration().delivery().enabled);
+    assert!(h.state().configuration().delivery().sound);
+    h.get_by_label("Show desktop alerts").click();
     h.run();
     assert_eq!(
         ConfigStore::open(&path).unwrap().config().delivery(),

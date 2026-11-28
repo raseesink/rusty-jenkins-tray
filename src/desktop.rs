@@ -728,6 +728,12 @@ impl Desktop {
         if let Some(error) = self.alerts.as_ref().and_then(|alerts| alerts.error) {
             ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
+        if let Some(error) = self.alerts.as_ref().and_then(|alerts| alerts.sound_error) {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                format!("Custom build sound: {error}"),
+            );
+        }
         if let Some(error) = self.login.as_ref().and_then(login_controls::Panel::error) {
             ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }

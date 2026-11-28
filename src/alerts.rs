@@ -83,7 +83,6 @@ impl Permission {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AlertError {
-    CustomSound(SoundError),
     Native,
     Timeout,
     Permission,
@@ -95,7 +94,6 @@ pub enum AlertError {
 impl std::fmt::Display for AlertError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-        Self::CustomSound(error) => return write!(f, "Custom build sound: {error}"),
         Self::Native=>"Desktop alerts are unavailable. Check system notification settings; on macOS run the signed .app bundle.",
         Self::Timeout=>"Notification operation timed out. An OS permission prompt may still be open; check permission again.",
         Self::Permission=>"Desktop alerts need OS permission. Use Allow notifications in Settings and check system notification settings.",

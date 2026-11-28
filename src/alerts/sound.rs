@@ -41,7 +41,8 @@ impl SoundKind {
         match event.kind {
             NotificationKind::StillFailing => Some(Self::StillFailing),
             NotificationKind::Regressed
-                if event.result == BuildResult::Failed || unstable_as_failed =>
+                if event.result == BuildResult::Failed
+                    || (event.result == BuildResult::Unstable && unstable_as_failed) =>
             {
                 Some(Self::Failed)
             }
@@ -54,8 +55,10 @@ impl SoundKind {
 
 /// Accept native absolute paths on either supported platform without opening them.
 pub(crate) fn portable_wav_path(path: &str) -> bool {
-    let drive_rooted =
-        matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic());
+    let drive_rooted = match path.as_bytes() {
+        [drive, b':', b'/' | b'\\', ..] => drive.is_ascii_alphabetic(),
+        _ => false,
+    };
     let unix_rooted = path.starts_with('/') && !path.starts_with("//");
     (drive_rooted || unix_rooted)
         && !path.chars().any(char::is_control)
@@ -76,7 +79,7 @@ impl fmt::Display for SoundError {
         f.write_str(match self {
             Self::Path => "Choose an absolute path to a WAV file.",
             Self::Playback => "Unable to play the WAV file. Check the file and try again.",
-            Self::Timeout => "WAV preview timed out. Try a shorter sound.",
+            Self::Timeout => "WAV playback timed out. Try a shorter sound.",
         })
     }
 }

@@ -5,5 +5,5 @@
 
 ## 2. Review and acceptance
 
-- [ ] 2.1 Review persistence, path handling, and backlog invalidation. Fix defects with regressions.
-- [ ] 2.2 Pass formatting, strict Clippy, Windows source checks and the full macOS coverage gate.
+- [x] 2.1 Review persistence, path handling, and backlog invalidation. Fix defects with regressions.
+- [x] 2.2 Pass formatting, strict Clippy, Windows source checks and the full macOS coverage gate.

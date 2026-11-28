@@ -64,6 +64,7 @@ pub struct AlertService {
     thread: Option<JoinHandle<Result<(), AlertError>>>,
     pub permission: Permission,
     pub error: Option<AlertError>,
+    pub sound_error: Option<SoundError>,
     pub preview_result: Option<Result<(), SoundError>>,
     management_pending: bool,
 }
@@ -82,6 +83,7 @@ impl AlertService {
             thread: Some(handle),
             permission: Permission::Unknown,
             error: None,
+            sound_error: None,
             preview_result: None,
             management_pending: false,
         }
@@ -158,10 +160,7 @@ impl AlertService {
             if let Some(playback) = update.playback {
                 match playback {
                     Playback::Preview(result) => self.preview_result = Some(result),
-                    Playback::Automatic(Err(error)) => {
-                        self.error = Some(AlertError::CustomSound(error))
-                    }
-                    Playback::Automatic(Ok(())) => {}
+                    Playback::Automatic(result) => self.sound_error = result.err(),
                 }
                 continue;
             }

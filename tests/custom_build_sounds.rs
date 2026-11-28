@@ -110,4 +110,51 @@ fn batch_selects_highest_configured_outcome_and_respects_unstable_classification
         c.custom_sound_for(&events[1..2]),
         Some("/sounds/Failed.wav")
     );
+    c.set_custom_sound(Succeeded, "D:/sounds/success.wav")
+        .unwrap();
+    assert_eq!(
+        c.custom_sound_for(&[event(Event::Successful, BuildResult::Successful)]),
+        Some("D:/sounds/success.wav")
+    );
+    assert_eq!(
+        c.custom_sound_for(&[event(Event::Regressed, BuildResult::Failed)]),
+        Some("/sounds/Failed.wav")
+    );
+    assert_eq!(
+        c.custom_sound_for(&[event(Event::Regressed, BuildResult::Unknown)]),
+        None
+    );
+}
+
+#[test]
+fn invalid_stored_paths_fail_without_rewriting_the_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let mut store = ConfigStore::open(&file).unwrap();
+    store
+        .update(|c| c.set_custom_sound(Failed, "/local/fail.wav"))
+        .unwrap();
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for path in [
+        "relative.wav",
+        "C:relative.wav",
+        "1:/file.wav",
+        "/extensionless",
+        r"\serverile.wav",
+        "//server/file.wav",
+        "/file.mp3",
+        "/bad
+file.wav",
+        "",
+    ] {
+        saved["custom_sounds"]["failed"] = path.into();
+        let bytes = serde_json::to_vec(&saved).unwrap();
+        std::fs::write(&file, &bytes).unwrap();
+        assert_eq!(
+            ConfigStore::open(&file).err(),
+            Some(ConfigError::InvalidSoundPath)
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    }
 }

@@ -5301,6 +5301,39 @@ fn custom_wav_settings_save_and_clear_with_banners_off() {
     h.get_by_label("Clear WAV").click_accesskit();
     h.run();
     assert!(h.state().configuration.custom_sounds().is_empty());
+    h.get_by_role(egui::accesskit::Role::ComboBox).focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    for kind in SoundKind::PRIORITY {
+        assert!(h.query_by_label(kind.label()).is_some(), "{kind:?}");
+    }
+    h.get_by_label("Fixed").click_accesskit();
+    h.run();
+    h.get_by_label("Custom WAV file").focus();
+    h.run();
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("relative.wav".into()));
+    h.run();
+    h.get_by_label("Save WAV").click_accesskit();
+    h.run();
+    assert!(
+        h.query_by_label("Enter an absolute path to a WAV file.")
+            .is_some()
+    );
+    assert!(h.state().configuration.custom_sounds().is_empty());
+
+    h.state_mut().alerts = Some(rusty_jenkins_tray::alerts::AlertService::spawn(Box::new(
+        FakeAlerts(Default::default()),
+    )));
+    h.state_mut().alerts.as_mut().unwrap().sound_error =
+        Some(rusty_jenkins_tray::alerts::SoundError::Playback);
+    h.run();
+    assert!(
+        h.query_by_label_contains("Custom build sound: Unable to play")
+            .is_some()
+    );
     assert_eq!(monitor.borrow().refreshes, 0);
 }
 
@@ -5342,19 +5375,17 @@ fn custom_wav_delivery_runs_once_without_banners_and_silences_matching_banners()
             monitor.borrow_mut().updates.push(after.clone());
             desktop.tick(&ctx, 0);
         }
+        // A check queued behind the deliveries gives the test a FIFO completion barrier.
+        desktop.alerts.as_mut().unwrap().check().unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        loop {
-            let state = observed.lock().unwrap();
-            if !state.sounds.is_empty() && (!enabled || !state.messages.is_empty()) {
-                break;
-            }
+        while desktop.alerts.as_ref().unwrap().management_pending() {
+            desktop.tick(&ctx, 0);
             assert!(std::time::Instant::now() < deadline);
-            drop(state);
             std::thread::yield_now();
         }
         let state = observed.lock().unwrap();
         assert_eq!(state.sounds, [PathBuf::from("/fixtures/failed.wav")]);
-        assert_eq!(state.permissions.len(), usize::from(enabled));
+        assert_eq!(state.permissions, vec![false; usize::from(enabled) + 1]);
         assert_eq!(state.messages.len(), usize::from(enabled));
         assert!(state.messages.iter().all(|message| !message.sound));
     }
