@@ -381,3 +381,10 @@ the Windows GUI subsystem. A subsequent desktop cycle can remove the
 extra console on Windows while preserving explicit launch error feedback.
 Interactive MSVC acceptance and real Windows notifications still need
 Windows runtime evidence.
+
+**Windows GUI launch completed (2026-11-28).** The Windows desktop app
+now links as a GUI executable. Launch failures reach redirected stderr
+or a native dialog when no stderr is available. The linked PE and native
+fixture compile checks passed alongside both macOS coverage gates.
+Interactive Windows startup, dialog and toast execution remain the next
+platform checks. See the [GUI launcher review](reviews/windows-gui-launch.md).
