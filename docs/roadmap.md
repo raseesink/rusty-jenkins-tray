@@ -333,3 +333,14 @@ at 100% production coverage. See the
 The next release milestone needs an actual interactive Windows acceptance
 run and independently publisher-signed packages. The generated manifest
 can then describe the exact hosted release artifacts.
+
+**Offline signed release verification completed (2026-11-28).** The manifest
+command now authenticates the detached signature and checks that the intended
+version and every local ZIP agree with the signed release. A disposable
+Ed25519 key verified both macOS architectures and a Windows development ZIP.
+See the [offline verification review](reviews/verify-offline-release-manifest.md).
+
+Interactive Windows acceptance and publisher-signed packages are still needed
+for release verification. The next independent desktop change can restore the
+original monitor's at-a-glance status cues with readable, high-contrast badges
+in both layouts.
