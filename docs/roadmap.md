@@ -247,7 +247,6 @@ and both legacy formats can import the choice. See the
 Current Windows source checks pass. Exact-revision native Windows tray and
 toast verification, publisher-signed fixtures, and the first manually
 published release still need their platform or account prerequisites.
-The original custom-sound choices remain a separate parity gap.
 
 **Compact job navigation completed (2026-11-28).** Double-click opens the
 contextual Jenkins destination in either layout. Compact titles still
@@ -262,6 +261,13 @@ silent audio fixture and 100% coverage gate passed. Native Windows playback
 still needs its interactive audio fixture. See the
 [WAV preview review](reviews/preview-custom-alert-sound.md).
 
-The next sound cycle should save a WAV choice for each of the original
-four build outcomes, route eligible events to the player and preserve
-those choices during legacy preference import.
+**Custom build sounds completed (2026-11-28).** Settings retains a WAV
+choice for each of the original four outcomes. Accepted batches select a
+single matching sound even when banners are disabled, and both legacy
+formats preserve valid paths through preference replacement. See the
+[custom build sounds review](reviews/custom-build-sounds.md).
+
+The next platform check is the current Windows build in an interactive
+session, including the silent WAV fixture and extracted-package smoke.
+The update installation path still needs real publisher-signed fixtures
+and release trust configuration.

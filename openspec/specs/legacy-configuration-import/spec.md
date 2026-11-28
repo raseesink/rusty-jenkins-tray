@@ -36,11 +36,15 @@ The JSON decoder SHALL reject inputs over 4 MiB, more than 128 controllers or mo
 - **THEN** decoding fails explicitly without returning a truncated candidate
 
 ### Requirement: Report compatibility differences
-The candidate SHALL expose fixed notices for certificate-bypass settings identifying affected controllers, nonempty custom sound paths, sound-only delivery and persisted acknowledgements. Sound-only legacy settings SHALL retain both stored switches and report that Rust sounds require enabled desktop alerts, without silently enabling alerts. It SHALL retain normal certificate validation and SHALL NOT import file paths, Claim state or acknowledgements into active runtime policy.
+The candidate SHALL report certificate-bypass settings, invalid nonempty custom sound paths, sound-only delivery without a usable choice in the source format, and persisted acknowledgements. Both original formats SHALL retain supported absolute WAV paths without reading those files. Import SHALL replace saved sound choices only after explicit preference replacement. Paths from another supported platform SHALL be preserved for editing. Preview SHALL show the number of retained paths without displaying their values. Normal certificate validation SHALL apply, and Claim state and acknowledgements SHALL remain excluded.
 
 #### Scenario: Original unsupported settings
 - **WHEN** the source enables certificate bypass and custom sounds and contains acknowledged projects
-- **THEN** the candidate reports those differences without enabling certificate bypass, reading sound files or acknowledging builds
+- **THEN** the candidate reports applicable differences without enabling certificate bypass, reading sound files or acknowledging builds
+
+#### Scenario: Retain legacy sounds
+- **WHEN** a user imports legacy WAV paths with preference replacement selected
+- **THEN** the saved sound choices retain valid paths and the import performs no playback
 
 ### Requirement: Decode original indexed properties
 An explicit properties decoder SHALL accept UTF-8 with optional BOM and CR/LF/CRLF line endings, blank lines and column-zero # comments. It SHALL split at the first equals sign, trim key/value and retain later equals, backslashes and inline # literally without escape/continuation processing. Missing equals and invalid UTF-8 SHALL fail. Repeated keys SHALL use their last definition with a fixed count-only override notice; unused keys SHALL produce a count-only ignored-properties notice. Key/value text SHALL NOT appear in notices, Debug or errors. Claim state SHALL be consumed and ignored as excluded.
