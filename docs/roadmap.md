@@ -271,3 +271,13 @@ The next platform check is the current Windows build in an interactive
 session, including the silent WAV fixture and extracted-package smoke.
 The update installation path still needs real publisher-signed fixtures
 and release trust configuration.
+
+**Tray job tooltip completed (2026-11-28).** The native tray keeps its
+aggregate header and lists up to two affected jobs with a remaining
+count. Job identity changes update only the tooltip, and animation
+updates only the icon. See the
+[tray job tooltip review](reviews/tray-job-tooltip.md).
+
+The original job right-click menu is another independent interaction gap.
+The monitor already has the corresponding actions on job cards, which
+gives the context menu existing validation and confirmation paths to reuse.
