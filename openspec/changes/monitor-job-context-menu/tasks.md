@@ -5,5 +5,5 @@
 
 ## 2. Review and acceptance
 
-- [ ] 2.1 Review focus, lifecycle and same-frame command admission. Fix issues with regressions.
-- [ ] 2.2 Pass strict validation, formatting, Clippy, the macOS coverage gate and Windows cross-checks.
+- [x] 2.1 Review focus, lifecycle and same-frame command admission. Fix issues with regressions.
+- [x] 2.2 Pass strict validation, formatting, Clippy, the macOS coverage gate and Windows cross-checks.

@@ -2219,11 +2219,18 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
 }
 
 fn navigation_harness() -> Harness<'static, (Desktop, Vec<String>)> {
+    navigation_harness_with(|_, _| {})
+}
+
+fn navigation_harness_with(
+    mut before_show: impl FnMut(&mut Desktop, &egui::Context) + 'static,
+) -> Harness<'static, (Desktop, Vec<String>)> {
     let (mut desktop, monitor, _) = setup(config());
     monitor.borrow_mut().updates = vec![update(0)];
     desktop.tick(&egui::Context::default(), 0);
     Harness::builder().with_step_dt(1.0 / 60.0).build_ui_state(
-        |ui, state: &mut (Desktop, Vec<String>)| {
+        move |ui, state: &mut (Desktop, Vec<String>)| {
+            before_show(&mut state.0, ui.ctx());
             state.0.show(ui);
             ui.ctx().output_mut(|output| {
                 for command in &output.commands {
@@ -3801,7 +3808,14 @@ fn abort_confirmation_cancels_on_durable_removal_and_disables_while_another_acti
     monitor.borrow_mut().updates = vec![running_update(42)];
     h.state_mut().tick(&egui::Context::default(), 0);
     h.state_mut().begin_abort(&key).unwrap();
-    h.state_mut().request_build(key.clone()).unwrap();
+    // Inject independently accepted work to test confirmation revalidation.
+    let configuration = h.state().configuration.clone();
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .request(key.clone(), &configuration)
+        .unwrap();
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     h.run();
     assert!(
@@ -3986,6 +4000,10 @@ fn queue_and_abort_prompts_replace_each_other_and_queue_ids_are_validated_in_wid
     h.run();
     assert!(h.query_by_label("Cancel queue item #42?").is_some());
     assert!(h.query_by_label("Confirm abort").is_none());
+    assert_eq!(
+        h.state_mut().request_build(key.clone()),
+        Err(BuildError::Busy)
+    );
     assert_eq!(h.state_mut().confirm_abort(), Err(BuildError::NotRunning));
     h.state_mut().begin_abort(&key).unwrap();
     h.run();
@@ -4312,7 +4330,14 @@ fn queue_cancellation_confirmation_cancels_on_durable_removal_and_disables_while
     monitor.borrow_mut().updates = vec![queued_update(42)];
     h.state_mut().tick(&egui::Context::default(), 0);
     h.state_mut().begin_cancel_queue(&key).unwrap();
-    h.state_mut().request_build(key.clone()).unwrap();
+    // Inject independently accepted work to test confirmation revalidation.
+    let configuration = h.state().configuration.clone();
+    h.state_mut()
+        .builds
+        .as_mut()
+        .unwrap()
+        .request(key.clone(), &configuration)
+        .unwrap();
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     h.run();
     assert!(

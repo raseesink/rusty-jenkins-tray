@@ -40,11 +40,13 @@ impl Controls<'_> {
         }
     }
 
-    pub fn build(&self, ui: &mut egui::Ui, requests: &mut Requests) {
+    pub fn build(
+        &self,
+        ui: &mut egui::Ui,
+        requests: &mut Requests,
+        builds: &super::builds::BuildActions,
+    ) {
         let desktop = self.desktop;
-        let Some(builds) = &desktop.builds else {
-            return;
-        };
         let active = builds.can_submit() && !desktop.quitting;
         let options = builds.options.available() && !builds.options.busy() && !desktop.quitting;
         let run =
@@ -138,20 +140,29 @@ impl Menu {
         }
         self.seen = true;
         let mut open = true;
-        egui::Popup::menu(title).open_bool(&mut open).show(|ui| {
-            let before = requests.len();
-            controls.browser(ui, requests);
-            if controls.desktop.builds.is_some() {
+        egui::Popup::menu(title)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .open_bool(&mut open)
+            .show(|ui| {
+                let before = requests.len();
+                controls.browser(ui, requests);
+                if let Some(builds) = &controls.desktop.builds {
+                    ui.separator();
+                    controls.build(ui, requests, builds);
+                }
                 ui.separator();
-                controls.build(ui, requests);
-            }
-            ui.separator();
-            controls.monitoring(ui, requests, false);
-            if requests.len() != before {
-                ui.close();
-            }
-        });
+                controls.monitoring(ui, requests, false);
+                if requests.len() != before {
+                    ui.close();
+                }
+            });
         if !open {
+            if title
+                .ctx
+                .input(|input| input.key_pressed(egui::Key::Escape))
+            {
+                title.request_focus();
+            }
             self.owner = None;
         }
     }
@@ -166,18 +177,13 @@ impl Menu {
 
 impl Desktop {
     pub(super) fn dispatch_job_commands(&mut self, ctx: &egui::Context, requests: Requests) {
+        let mut options_request = None;
         for (key, command) in requests {
             match command {
                 Command::Open(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-                Command::BuildOptions => {
-                    if let Some(builds) = &mut self.builds {
-                        builds.options.bind(key);
-                    }
-                }
+                Command::BuildOptions => options_request = Some(key),
                 Command::Run => {
-                    if self.abort_confirmation.is_none() && self.queue_confirmation.is_none() {
-                        let _ = self.request_build(key);
-                    }
+                    let _ = self.request_build(key);
                 }
                 Command::Abort => {
                     let _ = self.begin_abort(&key);
@@ -209,6 +215,12 @@ impl Desktop {
                     let _ = self.stop_monitoring(&key, ctx);
                 }
             }
+        }
+        if let Some(builds) = &mut self.builds {
+            if let Some(key) = options_request {
+                builds.options.bind(key);
+            }
+            builds.options.show(ctx);
         }
     }
 }

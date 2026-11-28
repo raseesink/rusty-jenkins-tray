@@ -282,6 +282,9 @@ impl Desktop {
         if self.quitting {
             return Err(builds::BuildError::Stopped);
         }
+        if self.abort_confirmation.is_some() || self.queue_confirmation.is_some() {
+            return Err(builds::BuildError::Busy);
+        }
         self.builds
             .as_mut()
             .ok_or(builds::BuildError::Stopped)?
@@ -1004,7 +1007,7 @@ impl Desktop {
                                                 expanded = compact_job.as_ref() == Some(key);
                                                 ui.horizontal_wrapped(|ui| {
                                                     let response = ui.add(egui::Button::new(typography::heading(ui, title, 16.0)).selected(expanded))
-                                                        .on_hover_text("Click for details, double-click to open Jenkins, or right-click for actions.");
+                                                        .on_hover_text("Click for details. Double-click to open Jenkins. Right-click or Shift+F10 for actions.");
                                                     let double_clicked = response.double_clicked();
                                                     if response.clicked() && !double_clicked {
                                                         expanded = !expanded;
@@ -1020,7 +1023,7 @@ impl Desktop {
                                                 ui.add(egui::Label::new(
                                                     typography::heading(ui, title, 20.0),
                                                 ).sense(egui::Sense::click()))
-                                                    .on_hover_text("Double-click to open Jenkins, or right-click for actions.")
+                                                    .on_hover_text("Double-click to open Jenkins. Right-click or Shift+F10 for actions.")
                                             };
                                             if title_response.double_clicked()
                                                 && let Some(destinations) = &destinations
@@ -1028,7 +1031,7 @@ impl Desktop {
                                                 job_requests.push((key.clone(), job_actions::Command::Open(destinations.default.clone())));
                                             }
                                             let controls = job_actions::Controls { desktop: self, key, destinations: destinations.as_ref() };
-                                            if allow_job_menu {
+                                            if allow_job_menu && ui.is_rect_visible(title_response.rect) {
                                                 job_menu.show(&title_response, &controls, &mut job_requests);
                                             }
                                             if friendly.is_some() {
@@ -1045,7 +1048,7 @@ impl Desktop {
                                             }
                                             if let Some(builds) = &self.builds {
                                                 if expanded {
-                                                    ui.horizontal_wrapped(|ui| controls.build(ui, &mut job_requests));
+                                                    ui.horizontal_wrapped(|ui| controls.build(ui, &mut job_requests, builds));
                                                 }
                                                 if builds.pending_key() == Some(key) {
                                                     ui.label(builds.pending_operation().unwrap_or(builds::BuildOperation::Run).pending_message());
@@ -1140,20 +1143,11 @@ impl Desktop {
         self.compact_job = compact_job;
         job_menu.finish_frame();
         self.job_menu = job_menu;
-        let terminal = actions
-            .iter()
-            .copied()
-            .find(|action| matches!(action, Action::Quit | Action::Hide));
+        let terminal = [Action::Quit, Action::Hide]
+            .into_iter()
+            .find(|action| actions.contains(action));
         if let Some(action) = terminal {
-            // If both were collected, honor Quit.
-            self.action(
-                if actions.contains(&Action::Quit) {
-                    Action::Quit
-                } else {
-                    action
-                },
-                &ctx,
-            );
+            self.action(action, &ctx);
         }
         if terminal.is_some()
             || self.about_open
@@ -1172,9 +1166,6 @@ impl Desktop {
             return;
         }
         self.dispatch_job_commands(&ctx, job_requests);
-        if let Some(builds) = &mut self.builds {
-            builds.options.show(&ctx);
-        }
         if actions.contains(&Action::Cancel) {
             self.action(Action::Cancel, &ctx);
         }
