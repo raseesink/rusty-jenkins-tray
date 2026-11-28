@@ -2,6 +2,41 @@ use super::*;
 use rusty_jenkins_tray::{config::ConfigStore, desktop::settings::ControllerSettings};
 
 #[test]
+fn monitor_badge_keeps_raw_failure_and_activity_after_acknowledgement() {
+    for (dark, compact) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut desktop, monitor, _) = setup(config());
+        desktop.dark = dark;
+        monitor.borrow_mut().updates.push(running_update(42));
+        desktop.tick(&egui::Context::default(), 0);
+        let mut h = Harness::builder()
+            .with_size([640.0, 420.0])
+            .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+        if compact {
+            h.get_by_label("Compact view").click_accesskit();
+            h.run();
+        }
+        let badge = h.get_by_label("Failed | Building");
+        assert!(h.ctx.content_rect().contains_rect(badge.rect()));
+        assert_eq!(h.state().status().result, BuildResult::Failed);
+        assert!(h.state().status().building);
+
+        if compact {
+            h.get_by_label("Platform / API").click_accesskit();
+            h.run();
+        }
+        h.get_by_label("Acknowledge project").scroll_to_me();
+        h.run();
+        h.get_by_label("Acknowledge project").click_accesskit();
+        h.run();
+        assert_eq!(h.state().status().result, BuildResult::Successful);
+        assert!(!h.state().status().building);
+        assert!(h.get_all_by_label("Failed | Building").next().is_some());
+        assert!(h.get_all_by_label("Last build #42").next().is_some());
+        assert_eq!(monitor.borrow().refreshes, 0);
+    }
+}
+
+#[test]
 fn compact_view_restores_on_restart_and_failed_save_keeps_disclosure() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("settings.json");
@@ -158,7 +193,7 @@ fn compact_view_shows_current_observations_and_discloses_existing_actions() {
         assert!(h.ctx.content_rect().contains_rect(worker));
         for label in [
             "Production CI",
-            "Jenkins: Failed | Building",
+            "Failed | Building",
             "Last build #42",
             "Last build #43",
             "Estimated remaining · 20 s",

@@ -993,10 +993,8 @@ impl Desktop {
                                             status.stuck &= current;
                                             let detail = details::JobDetails::from_view(view);
                                             let observations = |ui: &mut egui::Ui| {
-                                                ui.colored_label(
-                                                    status_color(status.result, self.dark),
-                                                    tray::tooltip(status),
-                                                ).on_hover_text(detail.lines.join("\n"));
+                                                presentation::status_badge(ui, status, self.dark)
+                                                    .on_hover_text(detail.lines.join("\n"));
                                                 if let Some(build) =
                                                     view.snapshot.as_ref().and_then(|snapshot| {
                                                         snapshot.last_build.as_ref()

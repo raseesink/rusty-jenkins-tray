@@ -2941,22 +2941,24 @@ fn detail_disclosure_is_independent_per_job_and_stale_details_are_retained() {
 }
 #[test]
 fn raw_status_tooltip_exposes_bounded_build_details() {
-    let (mut desktop, monitor, _) = setup(config());
-    let report = detail_update();
-    let tooltip =
-        rusty_jenkins_tray::tray::tooltip(report.report.jobs.values().next().unwrap().status());
-    monitor.borrow_mut().updates = vec![report];
-    desktop.tick(&egui::Context::default(), 0);
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1000., 1100.))
-        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
-    // Header and card can have the same status label; hover the last matching node.
-    h.get_all_by_label(&tooltip).last().unwrap().hover();
-    h.run_steps(30);
-    assert!(
-        h.query_by_label_contains("Description · <b>Release candidate</b>")
-            .is_some()
-    );
+    for compact in [false, true] {
+        let (mut desktop, monitor, _) = setup(config());
+        monitor.borrow_mut().updates = vec![detail_update()];
+        desktop.tick(&egui::Context::default(), 0);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1000., 1100.))
+            .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        if compact {
+            h.get_by_label("Compact view").click_accesskit();
+            h.run();
+        }
+        h.get_by_label("Failed").hover();
+        h.run_steps(30);
+        assert!(
+            h.query_by_label_contains("Description · <b>Release candidate</b>")
+                .is_some()
+        );
+    }
 }
 
 fn removal_desktop(path: &Path) -> (Desktop, Rc<RefCell<MonitorState>>, Rc<RefCell<TrayState>>) {

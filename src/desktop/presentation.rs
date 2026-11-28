@@ -1,4 +1,5 @@
 //! Shared desktop surfaces and standard egui control styling.
+use crate::{BuildStatus, tray};
 use eframe::egui::{self, Color32, RichText, Stroke};
 
 pub(super) fn apply(ui: &mut egui::Ui, dark: bool) {
@@ -105,6 +106,28 @@ pub(super) fn refresh(ui: &mut egui::Ui) -> egui::Response {
         );
     }
     response
+}
+
+pub(super) fn status_badge(ui: &mut egui::Ui, status: BuildStatus, dark: bool) -> egui::Response {
+    let foreground = super::status_color(status.result, dark);
+    let background = badge_fill(ui.visuals().faint_bg_color, foreground);
+    let text = tray::status_text(status);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text, egui::TextStyle::Body.resolve(ui.style()), foreground);
+    let inset = egui::vec2(8.0, 3.0);
+    let (response, painter) =
+        ui.allocate_painter(galley.size() + 2.0 * inset, egui::Sense::hover());
+    painter.rect_filled(response.rect, 7.0, background);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), galley.text())
+    });
+    painter.galley(response.rect.min + inset, galley, foreground);
+    response
+}
+
+fn badge_fill(surface: Color32, foreground: Color32) -> Color32 {
+    surface.lerp_to_gamma(foreground, 0.08)
 }
 
 #[cfg(test)]
@@ -238,6 +261,20 @@ mod tests {
                     ] {
                         readable(status_color(result, dark), background);
                     }
+                }
+                for result in [
+                    BuildResult::Unknown,
+                    BuildResult::Disabled,
+                    BuildResult::Aborted,
+                    BuildResult::Successful,
+                    BuildResult::Indeterminate,
+                    BuildResult::Unstable,
+                    BuildResult::Failed,
+                ] {
+                    let foreground = status_color(result, dark);
+                    let badge = badge_fill(v.faint_bg_color, foreground);
+                    assert_ne!(badge, v.faint_bg_color);
+                    readable(foreground, badge);
                 }
                 readable(Color32::WHITE, Color32::from_rgb(25, 105, 92));
             });

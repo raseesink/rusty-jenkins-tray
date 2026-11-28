@@ -32,11 +32,7 @@ fn queue_presence_and_reason_are_visible_with_a_running_build_in_both_layouts() 
             h.get_by_label("Compact view").click_accesskit();
             h.run();
         }
-        assert!(
-            h.get_all_by_label("Jenkins: Failed | Building")
-                .next()
-                .is_some()
-        );
+        assert!(h.get_all_by_label("Failed | Building").next().is_some());
         let rendered =
             "Queued · Since 2023-11-14 22:13:20 UTC · <agent> busy. Waiting for an executor.";
         h.get_all_by_label(rendered).next().unwrap().scroll_to_me();
@@ -96,11 +92,11 @@ fn cancelled_queue_snapshot_does_not_retain_a_stuck_cue_in_the_job_row() {
     let h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
     let row_top = h.get_by_label("Platform / API").rect().top();
     assert!(
-        !h.query_all_by_label("Jenkins: Failed | Building | Stuck")
+        !h.query_all_by_label("Failed | Building | Stuck")
             .any(|node| node.rect().top() > row_top)
     );
     assert!(
-        h.get_all_by_label("Jenkins: Failed | Building")
+        h.get_all_by_label("Failed | Building")
             .any(|node| node.rect().top() > row_top)
     );
     assert!(h.query_by_label_contains("Queued ·").is_none());

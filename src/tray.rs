@@ -19,7 +19,11 @@ fn result_label(result: BuildResult) -> &'static str {
 
 /// Human-readable aggregate health and activity.
 pub fn tooltip(status: BuildStatus) -> String {
-    let mut text = format!("Jenkins: {}", result_label(status.result));
+    format!("Jenkins: {}", status_text(status))
+}
+
+pub(crate) fn status_text(status: BuildStatus) -> String {
+    let mut text = result_label(status.result).to_owned();
     if status.building {
         text.push_str(" | Building");
     }

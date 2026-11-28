@@ -7,6 +7,13 @@ this does not promise coverage of every writing system. About includes the bundl
 font copyright and SIL Open Font License notice. Font provenance and digests are
 recorded in `assets/fonts/source-sans-3/README.md`.
 
+Each monitor layout shows the raw job result and any build activity in a
+tinted badge. Hover over the badge for build details. Acknowledging a project
+changes its contribution to the tray while the badge continues to show the
+Jenkins result. See the native fixture captures in
+[light](screenshots/monitor-status-badges-light.png) and
+[dark](screenshots/monitor-status-badges-dark.png).
+
 Run from this repository with the pinned Rust toolchain:
 
 ```sh
