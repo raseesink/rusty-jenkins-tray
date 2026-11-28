@@ -1101,7 +1101,7 @@ impl Desktop {
                                                 .show(ui, |ui| {
                                                     if let Some(destinations) = &destinations {
                                                         ui.label("Project address");
-                                                        ui.add(egui::Label::new(&destinations.project).wrap());
+                                                        ui.add(egui::Label::new(&destinations.project).wrap().selectable(false));
                                                         if ui.button("Copy project address").clicked() {
                                                             job_requests.push((key.clone(), job_actions::Command::CopyAddress(destinations.project.clone())));
                                                         }

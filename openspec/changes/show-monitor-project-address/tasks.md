@@ -5,5 +5,5 @@
 
 ## 2. Review and archive
 
-- [ ] 2.1 Review minimum-width wrapping and same-frame action precedence. Fix findings and run both macOS coverage gates and the Windows cross-check.
+- [x] 2.1 Review minimum-width wrapping and same-frame action precedence. Fix findings and run both macOS coverage gates and the Windows cross-check.
 - [ ] 2.2 Document the interaction, sync the spec and archive the change.
