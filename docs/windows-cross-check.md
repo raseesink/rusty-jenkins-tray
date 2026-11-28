@@ -1,8 +1,9 @@
-# Local Windows source checks from macOS
+# Local Windows checks from macOS
 
-This checks the real project's Windows GNU source and tests on macOS. It does
-not run Windows code, establish native coverage, verify an MSVC build, or replace
-the actual Windows native and extracted-package gates.
+The default command checks the project's Windows GNU source and tests on macOS.
+An optional LLVM mode also links the desktop app and all test executables.
+Interactive Windows execution, native coverage, and MSVC release verification
+have their own acceptance procedure.
 
 The known-good compiler prerequisite is the official
 [llvm-mingw 20261104 release](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261104):
@@ -37,6 +38,22 @@ only in its subprocess. It runs locked all-target/all-feature `cargo check` and
 strict Clippy for `x86_64-pc-windows-gnu`, with no fallback or skipped dependency.
 Its exit status remains a failed check if either command fails.
 
-The UCRT cross toolchain is a source-check prerequisite here. The Windows release
-pipeline remains MSVC with its configured static CRT and requires its own actual
-build, extracted executable/native smoke, credential checks and strict coverage.
+## Link Windows development executables
+
+Install the pinned [Windows LLVM Rust target](https://doc.rust-lang.org/rustc/platform-support/windows-gnullvm.html)
+to match llvm-mingw's C compiler and UCRT.
+
+```sh
+rustup target add x86_64-pc-windows-gnullvm
+bash scripts/check-windows-from-macos.sh "$PWD/.toolchain/llvm-mingw-20261104-ucrt-macos-universal/bin" --link
+```
+
+`--link` checks and lints the LLVM target, builds the app, then uses
+`cargo test --no-run` to link all test targets. With default Cargo paths,
+the desktop binary is `target/x86_64-pc-windows-gnullvm/debug/rusty-jenkins-tray.exe`
+and the test executables are in the adjacent `deps` directory. Cargo reports
+each linked test executable.
+
+Release packaging uses the x64 MSVC build with its configured static CRT.
+Run the [Windows acceptance procedure](releasing.md#local-windows-acceptance)
+on an interactive Windows desktop for the released target and native evidence.
