@@ -5,5 +5,5 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Review file admission, stale offers, navigation and shutdown. Fix findings with tests.
-- [ ] 2.2 Pass formatting, strict Clippy, Windows source checks and the complete macOS coverage gate.
+- [x] 2.1 Review file admission, stale offers, navigation and shutdown. Fix findings with tests.
+- [x] 2.2 Pass formatting, strict Clippy, Windows source checks and the complete macOS coverage gate.

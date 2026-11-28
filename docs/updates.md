@@ -126,6 +126,18 @@ release delivery still require separate work.
 
 ## Offline platform package inspection
 
+Once About reports a saved archive, choose **Inspect saved package** to
+recheck the file at the captured destination against that download's signed
+metadata. The result shows the version, target platform and ZIP entry count
+at inspection time. A later update offer or a destination edit does not change
+the file selected for inspection. A missing, changed or expired archive is
+reported with fixed feedback, and the file is left in place.
+
+**Cancel inspection** signals the worker and allows another attempt once it
+finishes. Inspection shares the download worker slot and continues when you
+hide or leave About. Quit cancels and joins the worker. The checks described
+below are structural and do not grant publisher trust or install the app.
+
 `VerifiedRelease::inspect_package` is a blocking offline prerequisite for later
 update preparation. It accepts a caller-supplied archive reader, current-time
 callback and cancellation token. It reuses signed size/SHA-256/freshness checks to

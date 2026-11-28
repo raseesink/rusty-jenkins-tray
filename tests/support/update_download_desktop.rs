@@ -15,10 +15,15 @@ use std::{
 };
 
 fn offer() -> VerifiedRelease {
+    versioned_offer("1.10.0")
+}
+
+fn versioned_offer(version: &str) -> VerifiedRelease {
     use ed25519_dalek::Signer;
     let now = release::service::unix_now();
     let mut doc: serde_json::Value =
         serde_json::from_str(include_str!("../../docs/release-manifest.example.json")).unwrap();
+    doc["version"] = version.into();
     doc["published_unix_seconds"] = now.into();
     doc["expires_unix_seconds"] = (now + 3600).into();
     let bytes = serde_json::to_vec(&doc).unwrap();
@@ -37,10 +42,10 @@ fn offer() -> VerifiedRelease {
     .unwrap()
     .unwrap()
 }
-struct Offer;
+struct Offer(VerifiedRelease);
 impl CheckSource for Offer {
     fn check(&self, _: &AtomicBool) -> Result<Option<VerifiedRelease>, release::service::Error> {
-        Ok(Some(offer()))
+        Ok(Some(self.0.clone()))
     }
 }
 struct Gate(
@@ -66,18 +71,21 @@ impl DownloadSource for Gate {
 }
 fn configured() -> (Desktop, Rc<RefCell<MonitorState>>) {
     let (mut desktop, monitor, _) = setup(config());
-    desktop.updates = UpdateService::new(Arc::new(Offer));
-    desktop.updates.set_automatic(false);
-    assert!(desktop.updates.request());
+    desktop.updates = updated_offer(offer());
+    (desktop, monitor)
+}
+
+fn updated_offer(release: VerifiedRelease) -> UpdateService {
+    let mut updates = UpdateService::new(Arc::new(Offer(release)));
+    updates.set_automatic(false);
+    assert!(updates.request());
     let deadline = Instant::now() + Duration::from_secs(3);
-    while desktop.updates.state() != release::service::State::Available {
-        desktop
-            .updates
-            .tick(Duration::ZERO, release::service::unix_now());
+    while updates.state() != release::service::State::Available {
+        updates.tick(Duration::ZERO, release::service::unix_now());
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    (desktop, monitor)
+    updates
 }
 fn wait_download(desktop: &mut Desktop) {
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -373,6 +381,9 @@ fn saved_package_inspection_survives_offer_changes_and_owns_cancel_and_quit() {
     );
     assert_eq!(h.state().downloads.state(), State::Saved);
 
+    h.state_mut().updates = updated_offer(versioned_offer("1.11.0"));
+    h.run();
+    assert!(h.query_by_label_contains("1.11.0").is_some());
     for (target, label) in [
         (release::Target::WindowsX64, "Windows x64"),
         (release::Target::MacArm64, "macOS (Apple silicon)"),
@@ -380,7 +391,10 @@ fn saved_package_inspection_survives_offer_changes_and_owns_cancel_and_quit() {
     ] {
         h.get_by_label("Inspect saved package").click_accesskit();
         h.run();
-        assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().0, path);
+        assert_eq!(
+            seen.recv_timeout(Duration::from_secs(2)).unwrap(),
+            (path.clone(), version.clone())
+        );
         h.state_mut()
             .action(Action::Cancel, &egui::Context::default());
         h.state_mut()

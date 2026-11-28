@@ -145,7 +145,7 @@ impl Desktop {
                     summary.version, summary.entries
                 ));
                 ui.label(
-                    "Package structure verified. Publisher signing and installation are separate.",
+                    "Package structure verified at inspection time. Publisher signing and installation are separate.",
                 );
             }
             InspectionState::Failed(error) => {

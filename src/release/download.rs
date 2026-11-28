@@ -6,7 +6,7 @@ use super::{
     transport::{NetworkOptions, TransportError, UpdateClient},
 };
 use std::{
-    fs::File,
+    fs::{File, Metadata},
     io,
     path::{Path, PathBuf},
     sync::{
@@ -28,8 +28,9 @@ fn spawn_download(task: DownloadTask) -> std::io::Result<JoinHandle<Outcome>> {
 }
 
 type InspectionOutcome = Result<PackageSummary, InspectionError>;
-type InspectionTask = Box<dyn FnOnce() -> InspectionOutcome + Send>;
-type InspectionSpawner = fn(InspectionTask) -> io::Result<JoinHandle<InspectionOutcome>>;
+pub type InspectionTask = Box<dyn FnOnce() -> InspectionOutcome + Send>;
+/// Trusted host boundary: run once on an owned background thread or fail without running.
+pub type InspectionSpawner = fn(InspectionTask) -> io::Result<JoinHandle<InspectionOutcome>>;
 fn spawn_inspection(task: InspectionTask) -> io::Result<JoinHandle<InspectionOutcome>> {
     thread::Builder::new()
         .name("release-inspection".into())
@@ -111,18 +112,21 @@ fn open_saved_archive(path: &Path) -> io::Result<File> {
     let file = {
         use std::os::windows::fs::OpenOptionsExt;
         use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        if !std::fs::symlink_metadata(path)?.is_file() {
-            return Err(io::Error::other("expected a regular archive"));
-        }
+        require_regular_archive(std::fs::symlink_metadata(path))?;
         std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(path)?
     };
-    if !file.metadata()?.is_file() {
+    require_regular_archive(file.metadata())?;
+    Ok(file)
+}
+
+fn require_regular_archive(metadata: io::Result<Metadata>) -> io::Result<()> {
+    if !metadata.is_ok_and(|metadata| metadata.is_file()) {
         return Err(io::Error::other("expected a regular archive"));
     }
-    Ok(file)
+    Ok(())
 }
 
 /// Trusted adapter. Keep work bounded and honor cancellation through publication.
@@ -197,6 +201,13 @@ impl DownloadService {
         Self::with_spawner(source, spawn_download)
     }
     pub fn with_spawner(source: Arc<dyn DownloadSource>, spawn: DownloadSpawner) -> Self {
+        Self::with_spawners(source, spawn, spawn_inspection)
+    }
+    pub fn with_spawners(
+        source: Arc<dyn DownloadSource>,
+        spawn: DownloadSpawner,
+        spawn_inspection: InspectionSpawner,
+    ) -> Self {
         Self {
             source,
             spawn,

@@ -7,8 +7,9 @@ use rusty_jenkins_tray::release::{
     Target, VerifiedRelease,
     download::{
         DownloadService, DownloadSource, DownloadTask, Error, HttpsDownload, InspectionFailure,
-        InspectionState, State,
+        InspectionSpawner, InspectionState, InspectionTask, State,
     },
+    package::{InspectionError, PackageSummary},
     transport::{NetworkOptions, TransportError},
     verify_release,
 };
@@ -209,6 +210,22 @@ fn real_background_https_publishes_only_matching_bytes_and_preserves_existing_ou
     finish(&mut service);
     assert_eq!(service.state(), State::Saved);
     assert_eq!(std::fs::read(&output).unwrap(), b"archive");
+    assert!(service.inspect());
+    finish(&mut service);
+    assert_eq!(
+        service.inspection(),
+        &InspectionState::Failed(InspectionFailure::Package(InspectionError::Artifact(
+            rusty_jenkins_tray::release::artifact::ArtifactError::Freshness,
+        ))),
+    );
+    std::fs::rename(&output, root.path().join("parked.zip")).unwrap();
+    assert!(service.inspect());
+    finish(&mut service);
+    assert_eq!(
+        service.inspection(),
+        &InspectionState::Failed(InspectionFailure::Package(InspectionError::Io))
+    );
+    std::fs::rename(root.path().join("parked.zip"), &output).unwrap();
     assert!(service.request(&release(), output.clone()));
     finish(&mut service);
     assert_eq!(
@@ -293,4 +310,132 @@ fn offline_inspection_checks_the_exact_saved_archive_and_is_retryable() {
     );
     assert_eq!(service.state(), State::Saved);
     assert_eq!(std::fs::read(&path).unwrap(), altered);
+}
+
+#[test]
+fn inspection_rejects_unavailable_and_nonregular_paths_and_resets_on_new_download() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("verified.zip");
+    let mut service = DownloadService::new(Arc::new(SavedBytes(b"archive".to_vec())));
+    assert!(service.request(&release(), path.clone()));
+    finish(&mut service);
+    assert!(service.inspect());
+    finish(&mut service);
+    assert_eq!(
+        service.inspection(),
+        &InspectionState::Failed(InspectionFailure::Package(InspectionError::Artifact(
+            rusty_jenkins_tray::release::artifact::ArtifactError::Freshness,
+        ))),
+    );
+
+    std::fs::remove_file(&path).unwrap();
+    for directory in [false, true] {
+        if directory {
+            std::fs::create_dir(&path).unwrap();
+        }
+        assert!(service.inspect());
+        finish(&mut service);
+        assert_eq!(
+            service.inspection(),
+            &InspectionState::Failed(InspectionFailure::Package(InspectionError::Io))
+        );
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::fs::remove_dir(&path).unwrap();
+        let other = directory.path().join("other.zip");
+        std::fs::write(&other, b"archive").unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(service.inspect());
+        finish(&mut service);
+        assert_eq!(
+            service.inspection(),
+            &InspectionState::Failed(InspectionFailure::Package(InspectionError::Io))
+        );
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            std::process::Command::new("/usr/bin/mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(service.inspect());
+        finish(&mut service);
+        assert_eq!(
+            service.inspection(),
+            &InspectionState::Failed(InspectionFailure::Package(InspectionError::Io))
+        );
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"archive").unwrap();
+        let exclusive = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(service.inspect());
+        finish(&mut service);
+        assert_eq!(
+            service.inspection(),
+            &InspectionState::Failed(InspectionFailure::Package(InspectionError::Io))
+        );
+        drop(exclusive);
+    }
+    assert!(service.request(&release(), directory.path().join("new.zip")));
+    assert_eq!(service.inspection(), &InspectionState::Idle);
+    finish(&mut service);
+    assert_eq!(service.state(), State::Saved);
+}
+
+struct PanicDuringInspection;
+impl DownloadSource for PanicDuringInspection {
+    fn download(&self, _: &VerifiedRelease, path: &Path, _: &AtomicBool) -> Result<(), Error> {
+        std::fs::write(path, b"archive").unwrap();
+        Ok(())
+    }
+
+    fn inspect_saved(
+        &self,
+        _: &VerifiedRelease,
+        _: &Path,
+        _: &AtomicBool,
+    ) -> Result<PackageSummary, InspectionError> {
+        panic!("private fixture path");
+    }
+}
+
+#[test]
+fn inspection_spawn_and_worker_failures_preserve_the_saved_capture() {
+    let directory = tempfile::tempdir().unwrap();
+    let refused: InspectionSpawner = |_| Err(std::io::Error::other("private fixture failure"));
+    let admitted: InspectionSpawner = |task: InspectionTask| thread::Builder::new().spawn(task);
+    for (spawn, starts) in [(refused, false), (admitted, true)] {
+        let path = directory.path().join(format!("saved-{starts}.zip"));
+        let mut service = DownloadService::with_spawners(
+            Arc::new(PanicDuringInspection),
+            |task| thread::Builder::new().spawn(task),
+            spawn,
+        );
+        assert!(service.request(&release(), path.clone()));
+        finish(&mut service);
+        assert_eq!(service.inspect(), starts);
+        finish(&mut service);
+        assert_eq!(
+            service.inspection(),
+            &InspectionState::Failed(InspectionFailure::Worker)
+        );
+        assert!(service.can_inspect());
+        assert_eq!(service.state(), State::Saved);
+        assert_eq!(service.destination(), Some(path.as_path()));
+        assert_eq!(std::fs::read(&path).unwrap(), b"archive");
+    }
+    assert_eq!(
+        InspectionFailure::Worker.to_string(),
+        "The package inspection worker could not complete."
+    );
 }
