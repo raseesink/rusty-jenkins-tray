@@ -499,7 +499,8 @@ fn saved_publisher_check_is_explicit_cancellable_and_uses_the_captured_archive()
     h.state_mut().downloads = downloads
         .with_publisher_policy(release::publisher::PublisherPolicy::windows(&"00".repeat(32)).ok());
     h.state_mut().updates = updated_offer(versioned_offer("1.11.0"));
-    h.state_mut().download_destination = root.path().join("different.zip").display().to_string();
+    let different = root.path().join("different.zip");
+    h.state_mut().download_destination = different.display().to_string();
     h.run();
     assert!(seen.try_recv().is_err());
     click_in_one_frame(&mut h, ["Back", "Check saved publisher"]);
@@ -554,13 +555,20 @@ fn saved_publisher_check_is_explicit_cancellable_and_uses_the_captured_archive()
         .action(Action::About, &egui::Context::default());
     h.run();
     assert!(
-        h.query_by_label_contains("Publisher verified at check time")
+        h.query_by_label("Publisher matched the pinned identity at check time.")
             .is_some()
     );
+    assert!(h.state_mut().request_download());
+    wait_download(h.state_mut());
+    h.run();
+    assert!(h.query_by_label_contains("Publisher matched").is_none());
+    assert!(!h.state().downloads.publisher_inspection());
 
     h.get_by_label("Check saved publisher").click_accesskit();
     h.run();
-    assert_eq!(seen.recv_timeout(Duration::from_secs(2)).unwrap().0, path);
+    let (captured, version) = seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(captured, different);
+    assert_eq!(version.to_string(), "1.11.0");
     h.get_by_label("Cancel publisher check").click_accesskit();
     h.run();
     assert!(

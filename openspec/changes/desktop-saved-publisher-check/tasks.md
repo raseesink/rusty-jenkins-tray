@@ -5,5 +5,5 @@
 
 ## 2. Review and verify
 
-- [ ] 2.1 Document the build pins and verdict limits. Verify format, strict Clippy, macOS native suites and 100% coverage, and Windows source checks.
-- [ ] 2.2 Review worker ownership, trust provenance and UI transitions. Fix findings, retain outstanding real publisher evidence requirements, and sync and archive the desktop change after acceptance.
+- [x] 2.1 Document the build pins and verdict limits. Verify format, strict Clippy, macOS native suites and 100% coverage, and Windows source checks.
+- [x] 2.2 Review worker ownership, trust provenance and UI transitions. Fix findings, retain outstanding real publisher evidence requirements, and sync and archive the desktop change after acceptance.

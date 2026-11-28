@@ -169,8 +169,8 @@ the destination before retrying; no request is replayed automatically.
 There is no automatic archive download: checking alone and opening About do not
 start a transfer. Unconfigured builds and fixture smoke cannot offer a release.
 Back takes precedence over a new download action in the same input frame.
-A real publisher feed/key, platform signature validation and installation/public
-release delivery still require separate work.
+A production feed, independently pinned publisher identities and real signed
+release packages are required to deliver updates.
 
 ## Offline platform package inspection
 
@@ -254,6 +254,29 @@ remain separate prerequisites. The desktop download action continues to report
 verified archive publication only.
 
 ## Native publisher verification
+
+### Check the publisher of a saved update
+
+In a configured build, choose **Check saved publisher** in About after saving
+the archive. The worker rechecks the captured ZIP's signed identity and structure,
+then applies the OS publisher policy to a private prepared copy. The result
+describes that copy at the time of the check. The private copy is disposed of
+before a verdict appears. Installation is a separate action outside this flow.
+
+Supply the current platform's independent pin at compile time.
+
+- macOS uses `RJT_UPDATE_APPLE_TEAM_ID`, a ten-character uppercase alphanumeric
+  Developer ID team.
+- Windows uses `RJT_UPDATE_WINDOWS_CERT_SHA256`, the 64-digit hexadecimal SHA-256
+  digest of the Authenticode signing certificate's DER bytes.
+
+These build inputs are separate from the Ed25519 manifest key. When the current
+platform pin is absent or invalid, About still offers structural inspection and
+shows that publisher trust is unconfigured. The native trust check can use OS
+networking. Cancel publisher check signals the shared archive worker, and Quit
+waits for its cleanup. Revalidate the actual bytes when using the archive later.
+
+### Native verification API
 
 `PreparedPackage::verify_publisher(policy, now, cancelled)` consumes the private
 prepared owner. `PublisherPolicy::macos(team)` requires an exact ten-character

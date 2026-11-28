@@ -126,6 +126,7 @@ impl Desktop {
                     !self.quitting && self.downloads.can_check_publisher(),
                     egui::Button::new("Check saved publisher"),
                 )
+                .on_hover_text("Checks the prepared copy using the system trust policy. The OS may use the network.")
                 .clicked()
             {
                 self.downloads.check_publisher();
@@ -168,7 +169,7 @@ impl Desktop {
                     summary.version, summary.entries
                 ));
                 ui.label(if publisher {
-                    "Publisher verified at check time. The saved ZIP is available for manual use."
+                    "Publisher matched the pinned identity at check time."
                 } else {
                     "Package structure verified at inspection time. Publisher signing and installation are separate."
                 });

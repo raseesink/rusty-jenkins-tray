@@ -160,6 +160,7 @@ pub trait DownloadSource: Send + Sync {
         let prepared = release
             .prepare_package(&mut input, &mut unix_now, cancelled)
             .map_err(InspectionFailure::Package)?;
+        drop(input);
         prepared
             .verify_publisher(Some(policy), &mut unix_now, cancelled)
             .map(PublisherVerifiedPackage::into_summary)

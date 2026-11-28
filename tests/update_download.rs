@@ -522,4 +522,19 @@ fn configured_saved_check_rejects_tampering_and_unsigned_package() {
     assert_eq!(error.to_string(), PublisherError::Untrusted.to_string());
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(service.state(), State::Saved);
+    let expired = package_fixture::signed(&bytes, target);
+    let expired_path = directory.path().join("expired.zip");
+    assert!(service.request(&expired, expired_path.clone()));
+    finish(&mut service);
+    assert_eq!(service.inspection(), &InspectionState::Idle);
+    assert!(!service.publisher_inspection());
+    assert!(service.check_publisher());
+    finish(&mut service);
+    assert_eq!(
+        service.inspection(),
+        &InspectionState::Failed(InspectionFailure::Package(InspectionError::Artifact(
+            rusty_jenkins_tray::release::artifact::ArtifactError::Freshness
+        )))
+    );
+    assert_eq!(std::fs::read(&expired_path).unwrap(), bytes);
 }
