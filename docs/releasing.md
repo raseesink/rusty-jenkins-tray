@@ -50,9 +50,21 @@ The evidence stays under `target/windows-acceptance/<run-name>/`. Check
 logs, coverage reports and package capture files for details. A failed run
 keeps the evidence it produced and a fresh run name keeps it available.
 
-The acceptance gate makes no GitHub release changes. A positive Windows
-toast click, Jenkins controller acceptance and publisher signature checks
-have their own procedures.
+To record manual toast activation with the same evidence, run from a Windows
+desktop that permits notifications and stay at the terminal for the final
+probe.
+
+```powershell
+pwsh -NoProfile -File scripts/accept-windows.ps1 -RunName before-release-with-toast -InteractiveToast
+```
+
+After packaging, click the body of each of the three fixture notifications
+as prompted. The runner saves their results to `interactive-toast.log` and
+sets `toast_probe_requested` in `result.json`. A failed manual probe preserves
+the automated results and package. See the [toast probe instructions](notifications.md#interactive-windows-toast-check).
+
+The acceptance gate leaves GitHub releases untouched. Jenkins controller
+acceptance and publisher signature checks have separate procedures.
 
 ## Steps
 

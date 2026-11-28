@@ -82,6 +82,10 @@ The actual controls were rendered with isolated fixture state and inspected in [
 ## Interactive Windows toast check
 
 Run this from a signed-in Windows desktop that permits notifications.
+For a revision-bound log with the automated Windows checks, use the
+acceptance runner with `-InteractiveToast`. See the
+[Windows acceptance procedure](releasing.md#local-windows-acceptance).
+To run the probe by itself, use the following command.
 
 ```powershell
 cargo test --lib interactive_owned_toast_activation --locked -- --ignored --nocapture

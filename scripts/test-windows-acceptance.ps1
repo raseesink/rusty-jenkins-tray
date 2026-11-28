@@ -31,6 +31,16 @@ function cargo {
         $global:LASTEXITCODE = 37
         return
     }
+    if ($command[0] -ceq 'test') {
+        if ($script:ToastOutput -ceq 'empty') {
+            Write-Output 'running 0 tests', 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 120 filtered out'
+            return
+        }
+        Write-Output 'running 1 test', 'PASS Live registration', 'PASS Retired registration'
+        if ($script:ToastOutput -cne 'partial') { Write-Output 'PASS Closed session' }
+        Write-Output 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 119 filtered out'
+        return
+    }
     if ($command[0] -ne 'metadata') { Write-Output 'fixture output' }
     if ($command[0] -eq 'metadata') {
         '{"packages":[{"name":"rusty-jenkins-tray","version":"0.1.0"}]}'
@@ -55,6 +65,7 @@ function cargo {
 $project = Join-Path ([IO.Path]::GetTempPath()) ('rusty-accept-test-' + [guid]::NewGuid())
 $script:Trace = [Collections.Generic.List[object]]::new()
 $script:Failure = $null
+$script:ToastOutput = $null
 $callerEnvironment = @{
     CARGO_TARGET_DIR = 'caller build'
     CARGO_LLVM_COV_TARGET_DIR = 'caller coverage'
@@ -74,10 +85,12 @@ function Assert-CallerRestored {
     }
 }
 
-function Invoke-ExpectedFailure([string]$Name, [string]$Message) {
+function Invoke-ExpectedFailure([string]$Name, [string]$Message, [switch]$InteractiveToast) {
     $script:Trace.Clear()
     $errorText = ''
-    try { Invoke-WindowsAcceptance -Repository $project -RunName $Name } catch { $errorText = $_.Exception.Message }
+    $options = @{}
+    if ($InteractiveToast) { $options.InteractiveToast = $true }
+    try { Invoke-WindowsAcceptance -Repository $project -RunName $Name @options } catch { $errorText = $_.Exception.Message }
     Assert-True ($errorText -like $Message) "unexpected result for $Name ($errorText)"
     Assert-CallerRestored
 }
@@ -110,6 +123,7 @@ Set-Content -LiteralPath (Join-Path $Captures 'verified.txt') -Value "$Archive"
     Assert-True ($record.result -ceq 'passed') 'a passing run must have success evidence'
     Assert-True ($record.commit -ceq (& git -C $project rev-parse HEAD)) 'wrong commit'
     Assert-True ($record.target -ceq 'x86_64-pc-windows-msvc') 'wrong target'
+    Assert-True ($record.toast_probe_requested -ceq $false) 'automated evidence must identify the skipped manual probe'
     Assert-True (Test-Path -LiteralPath (Join-Path $output 'package-smoke/verified.txt')) 'verifier was skipped'
     Assert-True ((Get-Location).Path -ceq $originalLocation) 'location leaked'
     $calls = @($script:Trace | ForEach-Object { $_.args -join ' ' })
@@ -134,6 +148,42 @@ Set-Content -LiteralPath (Join-Path $Captures 'verified.txt') -Value "$Archive"
     Assert-True (Test-Path -LiteralPath (Join-Path $output 'coverage-text') -PathType Container) 'coverage text missing'
     Assert-True (-not $script:Trace[1].flags) 'caller Rust flags leaked into analysis'
     Assert-True ($script:Trace[2].coverage -ceq (Join-Path $output 'coverage-build')) 'instrumented output escaped'
+
+    $script:Trace.Clear()
+    Invoke-WindowsAcceptance -Repository $project -RunName 'toast-success' -InteractiveToast
+    $toast = Read-Record 'toast-success'
+    Assert-True ($toast.result -ceq 'passed' -and $toast.toast_probe_requested -ceq $true) 'successful toast request missing from evidence'
+    Assert-True ($toast.commit -ceq $record.commit) 'toast evidence lost the source revision'
+    Assert-True (($toast.completed_stages[-3..-1] -join ',') -ceq 'package-smoke,interactive-toast,source') 'toast stage order'
+    $command = $script:Trace[-1]
+    Assert-True (($command.args -join ' ') -ceq 'test --lib --locked --target x86_64-pc-windows-msvc -- --ignored --exact --nocapture --color never alerts::native::windows::interactive_tests::interactive_owned_toast_activation') 'wrong native probe command'
+    Assert-True (-not $command.flags) 'the manual probe inherited release flags'
+    $toastLog = Join-Path $project 'target/windows-acceptance/toast-success/interactive-toast.log'
+    $observed = Get-Content -LiteralPath $toastLog
+    foreach ($marker in @('PASS Live registration', 'PASS Retired registration', 'PASS Closed session')) {
+        Assert-True ($observed -ccontains $marker) "missing $marker"
+    }
+    Assert-CallerRestored
+
+    foreach ($mode in @('empty', 'partial', 'failed')) {
+        $script:ToastOutput = $mode
+        $message = '*toast probe evidence was incomplete*'
+        if ($mode -ceq 'failed') {
+            $script:Failure = '--nocapture'
+            $message = '*stage failed: interactive-toast*'
+        }
+        $name = "toast-$mode"
+        Invoke-ExpectedFailure $name $message -InteractiveToast
+        $failed = Read-Record $name
+        Assert-True ($failed.toast_probe_requested -ceq $true -and $failed.result -ceq 'failed') 'toast failure was reported as success'
+        Assert-True ($failed.current_stage -ceq 'interactive-toast') 'toast failure stage missing'
+        Assert-True ($failed.completed_stages -contains 'package-smoke') 'toast failure lost package evidence'
+        Assert-True ($failed.completed_stages -notcontains 'source') 'toast failure reached the final source check'
+        Assert-True (Test-Path -LiteralPath (Join-Path $project "target/windows-acceptance/$name/coverage.json")) 'toast failure lost coverage evidence'
+        Assert-True (Test-Path -LiteralPath (Join-Path $project "target/windows-acceptance/$name/interactive-toast.log")) 'toast failure lost probe output'
+    }
+    $script:ToastOutput = $null
+    $script:Failure = $null
 
     $existing = Get-Content -Raw -LiteralPath (Join-Path $output 'result.json')
     Invoke-ExpectedFailure 'success' '*fresh acceptance run name*'

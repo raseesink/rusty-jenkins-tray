@@ -1,7 +1,7 @@
 ## 1. Record the opt-in native probe
 
-- [ ] 1.1 Write failing PowerShell contract cases for a passing probe, empty or incomplete output, nonzero exit and preservation of the default automated run.
-- [ ] 1.2 Add the switch, exact test invocation and evidence validation. Confirm the contract fixtures and documentation.
+- [x] 1.1 Write failing PowerShell contract cases for a passing probe, empty or incomplete output, nonzero exit and preservation of the default automated run.
+- [x] 1.2 Add the switch, exact test invocation and evidence validation. Confirm the contract fixtures and documentation.
 
 ## 2. Review and verify
 

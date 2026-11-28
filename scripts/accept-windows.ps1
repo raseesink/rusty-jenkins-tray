@@ -1,7 +1,10 @@
 #Requires -Version 7.0
 # Local Windows x64 desktop acceptance. Keeps evidence without publishing.
 [CmdletBinding()]
-param([string]$RunName = 'local')
+param(
+    [string]$RunName = 'local',
+    [switch]$InteractiveToast
+)
 
 function Assert-InteractiveWindows {
     if (-not $IsWindows -or -not [Environment]::UserInteractive -or
@@ -27,7 +30,8 @@ function Invoke-WindowsAcceptance {
     param(
         [ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z')]
         [string]$RunName,
-        [string]$Repository = (Split-Path -Parent $PSScriptRoot)
+        [string]$Repository = (Split-Path -Parent $PSScriptRoot),
+        [switch]$InteractiveToast
     )
 
     $ErrorActionPreference = 'Stop'
@@ -59,6 +63,7 @@ function Invoke-WindowsAcceptance {
         $record = [ordered]@{
             commit = $commit
             target = $target
+            toast_probe_requested = [bool]$InteractiveToast
             result = 'running'
             current_stage = $null
             failure = $null
@@ -81,10 +86,21 @@ function Invoke-WindowsAcceptance {
             Write-Record
         }
 
-        function Invoke-CargoStage([string]$Stage, [string[]]$Arguments) {
+        function Invoke-CargoStage([string]$Stage, [string[]]$Arguments, [switch]$CheckToastEvidence) {
             Start-Stage $Stage
-            & cargo @Arguments 2>&1 | Tee-Object -LiteralPath (Join-Path $runRoot "$Stage.log") | Out-Host
+            $log = Join-Path $runRoot "$Stage.log"
+            & cargo @Arguments 2>&1 | Tee-Object -LiteralPath $log | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Windows acceptance stage failed: $Stage." }
+            if ($CheckToastEvidence) {
+                $lines = @(Get-Content -LiteralPath $log)
+                if ($lines -cnotcontains 'running 1 test' -or
+                    $lines -cnotcontains 'PASS Live registration' -or
+                    $lines -cnotcontains 'PASS Retired registration' -or
+                    $lines -cnotcontains 'PASS Closed session' -or
+                    @($lines -cmatch '^test result: ok\. 1 passed; 0 failed; 0 ignored;').Count -ne 1) {
+                    throw 'Native toast probe evidence was incomplete.'
+                }
+            }
             Complete-Stage
         }
 
@@ -128,6 +144,12 @@ function Invoke-WindowsAcceptance {
             & $verifier -Executable $executable -Archive $archive -Version $version -Captures (Join-Path $runRoot 'package-smoke') *>&1 |
                 Tee-Object -LiteralPath (Join-Path $runRoot 'package-smoke.log') | Out-Host
             Complete-Stage
+            if ($InteractiveToast) {
+                $env:RUSTFLAGS = $null
+                $probe = 'alerts::native::windows::interactive_tests::interactive_owned_toast_activation'
+                Invoke-CargoStage 'interactive-toast' (@('test', '--lib') + $targetArgs +
+                    @('--', '--ignored', '--exact', '--nocapture', '--color', 'never', $probe)) -CheckToastEvidence
+            }
             Start-Stage 'source'
             if ((Get-AcceptanceCommit) -cne $commit) { throw 'Source commit changed during Windows acceptance.' }
             Complete-Stage
@@ -148,5 +170,5 @@ function Invoke-WindowsAcceptance {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-WindowsAcceptance -RunName $RunName
+    Invoke-WindowsAcceptance -RunName $RunName -InteractiveToast:$InteractiveToast
 }
