@@ -27,3 +27,5 @@ in the active native publisher verification change.
 Formatting, strict Clippy and Windows GNU source checks passed. The Apple
 silicon coverage gate passed 653 test executions with all 10,869 lines,
 1,157 functions and 16,566 regions covered.
+The Intel macOS gate under Rosetta independently passed the same 653 test
+executions and 100% coverage counts.

@@ -353,3 +353,13 @@ and both native theme captures. See the [badge review](reviews/monitor-status-ba
 The next platform milestone is interactive Windows acceptance of the current
 source, including the native tray and toast tests. Positive publisher-signed
 packages and configured feed trust remain prerequisites for release delivery.
+
+**Saved update publisher check completed (2026-11-28).** About can revalidate
+the saved ZIP and check its OS publisher with an independent build-time pin.
+The in-app verdict describes the prepared copy at check time. Real ad-hoc
+macOS development ZIPs were refused. See the
+[saved publisher review](reviews/desktop-saved-publisher-check.md).
+
+The Windows acceptance run and actual publisher-signed package fixtures
+remain the next platform evidence. The checkout still needs production
+feed trust before the desktop can offer published updates.
