@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Local Windows x64 desktop acceptance. Keeps evidence without publishing.
 [CmdletBinding()]
 param([string]$RunName = 'local')
@@ -60,6 +61,7 @@ function Invoke-WindowsAcceptance {
             target = $target
             result = 'running'
             current_stage = $null
+            failure = $null
             completed_stages = @()
         }
 
@@ -102,7 +104,7 @@ function Invoke-WindowsAcceptance {
             Invoke-CargoStage 'coverage-tests' (@('llvm-cov', '--all-targets') + $testArgs)
             Invoke-CargoStage 'desktop-smoke' (@('llvm-cov', '--test', 'desktop_shell') + $testArgs + @('--', '--ignored'))
             Invoke-CargoStage 'credentials-smoke' (@('llvm-cov', '--test', 'credentials_native') + $testArgs + @('--', '--ignored'))
-            Invoke-CargoStage 'audio-smoke' (@('llvm-cov', '--test', 'native_alerts') + $testArgs + @('--', '--ignored'))
+            Invoke-CargoStage 'audio-smoke' (@('llvm-cov', '--test', 'native_alerts') + $testArgs + @('--', '--ignored', '--exact', 'native_preview_plays_a_literal_wav_path'))
             Invoke-CargoStage 'coverage-json' (@('llvm-cov', 'report', '--json', '--output-path', (Join-Path $runRoot 'coverage.json')) + $targetArgs)
             Invoke-CargoStage 'coverage-text' (@('llvm-cov', 'report', '--text', '--output-dir', (Join-Path $runRoot 'coverage-text')) + $targetArgs)
             Invoke-CargoStage 'coverage-thresholds' (@('llvm-cov', 'report', '--fail-under-lines', '100', '--fail-under-functions', '100', '--fail-under-regions', '100') + $targetArgs)
@@ -122,7 +124,9 @@ function Invoke-WindowsAcceptance {
             Invoke-CargoStage 'package' (@('run', '--release', '--bin', 'package-windows') + $targetArgs + @('--', $executable, $archive))
 
             Start-Stage 'package-smoke'
-            & (Join-Path (Get-Location).Path 'scripts/verify-windows-package.ps1') -Executable $executable -Archive $archive -Version $version -Captures (Join-Path $runRoot 'package-smoke')
+            $verifier = Join-Path (Get-Location).Path 'scripts/verify-windows-package.ps1'
+            & $verifier -Executable $executable -Archive $archive -Version $version -Captures (Join-Path $runRoot 'package-smoke') *>&1 |
+                Tee-Object -LiteralPath (Join-Path $runRoot 'package-smoke.log') | Out-Host
             Complete-Stage
             Start-Stage 'source'
             if ((Get-AcceptanceCommit) -cne $commit) { throw 'Source commit changed during Windows acceptance.' }
@@ -131,6 +135,7 @@ function Invoke-WindowsAcceptance {
             Write-Record
         } catch {
             $record.result = 'failed'
+            $record.failure = $_.Exception.Message
             Write-Record
             throw
         }

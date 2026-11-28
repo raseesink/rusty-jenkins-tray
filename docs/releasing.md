@@ -31,6 +31,29 @@ cargo test --all-features --locked
 bash scripts/coverage.sh
 ```
 
+## Local Windows acceptance
+
+From a signed-in Windows desktop with graphics, audio, PowerShell 7 and
+the x64 MSVC toolchain available, run the gate against a clean commit.
+Install `cargo-llvm-cov` if it is missing. Use a fresh run name each time.
+
+```powershell
+pwsh -NoProfile -File scripts/accept-windows.ps1 -RunName before-release
+```
+
+The command runs formatting, strict Clippy, the instrumented test suite,
+and the native window/tray, disposable credential and silent WAV fixtures.
+It then checks 100% production line, function and region coverage and
+builds a static-CRT portable development ZIP for an extracted native smoke.
+The evidence stays under `target/windows-acceptance/<run-name>/`. Check
+`result.json` for the commit, completed stages and outcome, and the adjacent
+logs, coverage reports and package capture files for details. A failed run
+keeps the evidence it produced and a fresh run name keeps it available.
+
+The acceptance gate makes no GitHub release changes. A positive Windows
+toast click, Jenkins controller acceptance and publisher signature checks
+have their own procedures.
+
 ## Steps
 
 1. Set `version` in `Cargo.toml`, commit, then tag and push the tag:
