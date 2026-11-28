@@ -494,6 +494,40 @@ fn saved_project_acknowledgement_follows_selection_and_atomic_lifecycle() {
 }
 
 #[test]
+fn compact_monitor_defaults_to_detailed_and_preserves_the_choice_during_import() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let old = br#"{"version":1,"servers":[]}"#;
+    fs::write(&path, old).unwrap();
+    let mut store = ConfigStore::open(&path).unwrap();
+    assert!(!store.config().compact_monitor());
+    assert_eq!(fs::read(&path).unwrap(), old);
+
+    store.update(|_| Ok(())).unwrap();
+    let mut version_two: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(version_two["version"], 2);
+    assert!(version_two.get("compact_monitor").is_none());
+    assert!(!ConfigStore::open(&path).unwrap().config().compact_monitor());
+    store
+        .update(|config| {
+            config.set_compact_monitor(true);
+            config.merge_import(&Configuration::default(), true)
+        })
+        .unwrap();
+    assert!(ConfigStore::open(&path).unwrap().config().compact_monitor());
+
+    version_two["compact_monitor"] = json!("true");
+    let malformed = serde_json::to_vec(&version_two).unwrap();
+    fs::write(&path, &malformed).unwrap();
+    assert!(matches!(
+        ConfigStore::open(&path),
+        Err(ConfigError::InvalidDocument)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), malformed);
+}
+
+#[test]
 fn acknowledgement_schema_defaults_validates_and_preserves_bytes_on_error() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");

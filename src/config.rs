@@ -427,7 +427,7 @@ struct Document {
     version: u32,
     #[serde(default)]
     dark_theme: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     compact_monitor: bool,
     #[serde(default)]
     status_window_icon: bool,

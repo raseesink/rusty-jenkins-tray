@@ -5,5 +5,5 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Review older settings, legacy import, disclosure and monitoring side effects. Fix findings with regressions.
-- [ ] 2.2 Pass formatting, strict Clippy, Windows source checks and the complete macOS coverage gate.
+- [x] 2.1 Review older settings, legacy import, disclosure and monitoring side effects. Fix findings with regressions.
+- [x] 2.2 Pass formatting, strict Clippy, Windows source checks and the complete macOS coverage gate.

@@ -35,8 +35,9 @@ disclosure, and clearing the search restores the session's group choices.
 Enable **Compact view** beside search to scan more jobs at once. Select a
 job's title with the mouse or keyboard to show its actions and build details.
 Selecting another title closes the previous job. Build requests and their
-feedback continue when the controls are closed. The view choice lasts for the
-current session. [Light preview](screenshots/compact-monitor-light.png) ·
+feedback continue when the controls are closed. The layout is saved per settings
+file and restored on launch. If a save fails, the current layout stays active and
+you can retry the toggle. [Light preview](screenshots/compact-monitor-light.png) ·
 [Dark preview](screenshots/compact-monitor-dark.png).
 
 Use **Sort jobs** to order each controller's visible jobs by latest build,

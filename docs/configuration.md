@@ -50,3 +50,9 @@ The independent version-two `delivery` section controls desktop alerts and defau
 `refresh_interval_seconds()` returns the validated automatic delay. `set_refresh_interval_seconds(seconds)` accepts 1..=1000000; use it through ConfigStore for durable updates. Version-two JSON includes `refresh_interval_seconds`; version-one and older version-two documents without it default to 15 and open without rewriting. Malformed or out-of-range values fail explicitly. To roll back to an older executable whose strict decoder predates this optional field, remove only this field from the file first.
 
 `automatic_update_checks()` returns whether configured builds should check automatically at startup and hourly. `set_automatic_update_checks(bool)` changes that preference; use ConfigStore for persistence. Version-one and older version-two documents default to true without being rewritten. Version-two saves include the strict boolean `automatic_update_checks`; null, non-booleans and duplicates are rejected. Before downgrading to an older strict executable, remove only this optional field from a backup copy of the settings file. This preference does not configure a release feed or change Jenkins polling.
+
+The monitor's **Compact view** toggle saves `compact_monitor: true` in version
+two. Version one and version two without the field open in the detailed layout.
+Returning to Detailed view removes the optional field. Legacy preference imports
+preserve the current layout. For a downgrade to a version that predates this
+field, switch to Detailed view first or remove the field from a backup copy.

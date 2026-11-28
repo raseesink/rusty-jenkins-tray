@@ -113,6 +113,7 @@ pub struct Desktop {
     pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,
+    compact_override: Option<bool>,
     compact_save_failed: bool,
     compact_job: Option<JobKey>,
     job_menu: job_actions::Menu,
@@ -170,6 +171,7 @@ impl Desktop {
             activity: VecDeque::new(),
             error: None,
             search: String::new(),
+            compact_override: None,
             compact_save_failed: false,
             compact_job: None,
             job_menu: job_actions::Menu::default(),
@@ -655,9 +657,11 @@ impl Desktop {
         };
         let mut local_only = self.configuration.clone();
         let saved_compact = settings.configuration().compact_monitor();
-        if self.configuration.compact_monitor() != saved_compact {
+        if self.compact_monitor() != saved_compact {
             self.compact_job = None;
+            self.job_menu = job_actions::Menu::default();
         }
+        self.compact_override = None;
         local_only.set_compact_monitor(saved_compact);
         local_only
             .set_show_project_display_names(settings.configuration().show_project_display_names());
@@ -743,8 +747,13 @@ impl Desktop {
         }
     }
 
+    fn compact_monitor(&self) -> bool {
+        self.compact_override
+            .unwrap_or(self.configuration.compact_monitor())
+    }
+
     fn compact_monitor_checkbox(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut compact = self.configuration.compact_monitor();
+        let mut compact = self.compact_monitor();
         if !ui.checkbox(&mut compact, "Compact view").changed() {
             return false;
         }
@@ -755,7 +764,7 @@ impl Desktop {
             }
             self.settings_changed(ui.ctx());
         } else {
-            self.configuration.set_compact_monitor(compact);
+            self.compact_override = Some(compact);
         }
         self.compact_save_failed = false;
         true
@@ -947,6 +956,7 @@ impl Desktop {
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
                     if self.compact_monitor_checkbox(ui) {
                         compact_job = None;
+                        job_menu = job_actions::Menu::default();
                     }
                     self.job_order.show(ui);
                     if let Some(time) = self.last_check {
@@ -958,7 +968,7 @@ impl Desktop {
                     ui.colored_label(ui.visuals().error_fg_color, "Unable to save view. Check settings and try again.");
                 }
                 let query = self.search.to_lowercase();
-                let compact = self.configuration.compact_monitor();
+                let compact = self.compact_monitor();
                 let mut count = 0;
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(report) = &self.report {

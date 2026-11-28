@@ -91,6 +91,18 @@ fn open_from_shortcut<State>(h: &mut Harness<'_, State>) {
 }
 
 #[test]
+fn switching_monitor_layout_dismisses_the_old_job_context_menu() {
+    let mut h = navigation_harness();
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    open_from_shortcut(&mut h);
+    assert_eq!(h.get_all_by_label("Open project").count(), 1);
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    assert_eq!(h.get_all_by_label("Open project").count(), 1);
+}
+
+#[test]
 fn job_context_menu_escape_restores_keyboard_focus_and_filtering_closes_the_owner() {
     let mut h = navigation_harness();
     h.get_by_label("Compact view").click_accesskit();
