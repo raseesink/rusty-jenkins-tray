@@ -119,6 +119,7 @@ pub struct Desktop {
     job_menu: job_actions::Menu,
     collapsed_controllers: BTreeSet<String>,
     job_order: order::JobOrder,
+    problems_only: bool,
     pub dark: bool,
     theme_error: bool,
     pub visible: bool,
@@ -177,6 +178,7 @@ impl Desktop {
             job_menu: job_actions::Menu::default(),
             collapsed_controllers: BTreeSet::new(),
             job_order: order::JobOrder::default(),
+            problems_only: false,
             visible: true,
             closed: false,
             settings: None,
@@ -927,11 +929,13 @@ impl Desktop {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.search)
                             .id(egui::Id::unique(keyboard::SEARCH_ID))
-                            .hint_text("Project or folder name")
-                            .desired_width(260.0),
+                            .hint_text("Job or folder")
+                            .desired_width(140.0),
                     )
                     .labelled_by(label.id)
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
+                    ui.checkbox(&mut self.problems_only, "Problems only")
+                        .on_hover_text("Show failed, unstable, indeterminate, stale, or stuck jobs.");
                     if self.compact_monitor_checkbox(ui) {
                         compact_job = None;
                         job_menu = job_actions::Menu::default();
@@ -946,6 +950,10 @@ impl Desktop {
                     ui.colored_label(ui.visuals().error_fg_color, "Unable to save view. Check settings and try again.");
                 }
                 let query = self.search.to_lowercase();
+                let filtered = self.problems_only || !query.is_empty();
+                let waiting = self.report.is_none() && self.configuration.servers().values()
+                    .any(|server| !server.selected.is_empty());
+                let observations = self.report.as_ref().is_some_and(|report| !report.jobs.is_empty());
                 let compact = self.compact_monitor();
                 let mut count = 0;
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -959,6 +967,11 @@ impl Desktop {
                                 .filter(|(key, view)| {
                                     key.controller == *controller
                                         && names::matches(view, self.configuration.show_project_display_names(), &query)
+                                        && (!self.problems_only || {
+                                            let status = view.status();
+                                            status.result >= BuildResult::Indeterminate
+                                                || (current && status.stuck)
+                                        })
                                 })
                                 .collect();
                             if jobs.is_empty() {
@@ -966,7 +979,7 @@ impl Desktop {
                             }
                             count += jobs.len();
                             ui.add_space(10.0);
-                            let expanded = if query.is_empty() {
+                            let expanded = if !filtered {
                                 controller_disclosure(ui, &mut self.collapsed_controllers, controller, &settings.display_name)
                             } else {
                                 ui.heading(&settings.display_name);
@@ -1096,12 +1109,7 @@ impl Desktop {
                             "Last refresh · {:.1}s since monitoring started",
                             report.completed_at.as_secs_f64()
                         ));
-                    } else if self
-                        .configuration
-                        .servers()
-                        .values()
-                        .any(|server| !server.selected.is_empty())
-                    {
+                    } else if waiting {
                         ui.label("Connecting to Jenkins…");
                     }
                     for (controller, settings) in self.configuration.servers() {
@@ -1118,8 +1126,14 @@ impl Desktop {
                             ui.add_space(10.0);
                         }
                     }
-                    if count == 0 {
-                        if query.is_empty() {
+                    if count == 0 && (!waiting || (!self.problems_only && !query.is_empty())) {
+                        if self.problems_only && observations {
+                            ui.label(if query.is_empty() {
+                                "No reported problems."
+                            } else {
+                                "No problems match your search."
+                            });
+                        } else if query.is_empty() || self.problems_only {
                             ui.label("No monitored jobs yet.");
                             ui.label("Choose a server and monitored projects in Settings.");
                         } else {

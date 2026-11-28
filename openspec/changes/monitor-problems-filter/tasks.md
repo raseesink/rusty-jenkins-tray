@@ -1,7 +1,7 @@
 ## 1. Monitor filter
 
-- [ ] 1.1 Write failing desktop fixture tests for keyboard control, raw status and stale/queue matching, search, and preserved background state.
-- [ ] 1.2 Implement the row filter and empty feedback. Run the widget tests and inspect a native fixture view.
+- [x] 1.1 Write failing desktop fixture tests for keyboard control, raw status and stale/queue matching, search, and preserved background state.
+- [x] 1.2 Implement the row filter and empty feedback. Run the widget tests and inspect a native fixture view.
 
 ## 2. Review and archive
 

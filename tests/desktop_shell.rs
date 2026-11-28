@@ -40,6 +40,9 @@ mod monitor_controller_groups;
 #[path = "support/monitor_queue_state.rs"]
 mod monitor_queue_state;
 
+#[path = "support/monitor_problems.rs"]
+mod monitor_problems;
+
 #[path = "support/monitor_sort.rs"]
 mod monitor_sort;
 
