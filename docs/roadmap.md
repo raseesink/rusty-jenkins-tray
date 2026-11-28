@@ -254,3 +254,14 @@ contextual Jenkins destination in either layout. Compact titles still
 disclose actions by single click or keyboard. The macOS native coverage
 gate and Windows source checks passed. See the
 [compact job navigation review](reviews/compact-job-navigation.md).
+
+**Local WAV preview completed (2026-11-28).** Settings plays an explicitly
+selected WAV through the native audio player, with a five-second deadline
+and feedback independent of desktop notification authorization. The macOS
+silent audio fixture and 100% coverage gate passed. Native Windows playback
+still needs its interactive audio fixture. See the
+[WAV preview review](reviews/preview-custom-alert-sound.md).
+
+The next sound cycle should save a WAV choice for each of the original
+four build outcomes, route eligible events to the player and preserve
+those choices during legacy preference import.
