@@ -1,7 +1,7 @@
 ## 1. TDD and implementation
 
-- [ ] 1.1 Prove ranking, effective acknowledgement and UTF-16 budget with failing tests.
-- [ ] 1.2 Prove same-status job changes and animation-only cache behavior, then implement independent native updates.
+- [x] 1.1 Prove ranking, effective acknowledgement and UTF-16 budget with failing tests.
+- [x] 1.2 Prove same-status job changes and animation-only cache behavior, then implement independent native updates.
 
 ## 2. Review and acceptance
 

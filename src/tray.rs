@@ -1,13 +1,12 @@
 //! Shared RGBA tray presentation. Native adapters own installation and timing.
 
-use crate::{BuildResult, BuildStatus};
+use crate::{BuildResult, BuildStatus, polling::JobView};
 
 pub const ICON_SIZE: usize = 32;
 pub const FRAME_INTERVAL_MS: u64 = 125;
 
-/// Human-readable health and activity, kept short for native tray tooltips.
-pub fn tooltip(status: BuildStatus) -> String {
-    let label = match status.result {
+fn result_label(result: BuildResult) -> &'static str {
+    match result {
         BuildResult::Unknown => "Unknown",
         BuildResult::Disabled => "Disabled",
         BuildResult::Aborted => "Aborted",
@@ -15,8 +14,12 @@ pub fn tooltip(status: BuildStatus) -> String {
         BuildResult::Indeterminate => "Indeterminate",
         BuildResult::Unstable => "Unstable",
         BuildResult::Failed => "Failed",
-    };
-    let mut text = format!("Jenkins: {label}");
+    }
+}
+
+/// Human-readable aggregate health and activity.
+pub fn tooltip(status: BuildStatus) -> String {
+    let mut text = format!("Jenkins: {}", result_label(status.result));
     if status.building {
         text.push_str(" | Building");
     }
@@ -24,6 +27,96 @@ pub fn tooltip(status: BuildStatus) -> String {
         text.push_str(" | Stuck");
     }
     text
+}
+
+#[derive(Clone, Copy)]
+struct TrayJob<'a> {
+    view: &'a JobView,
+    status: BuildStatus,
+}
+impl TrayJob<'_> {
+    fn rank(self) -> (BuildResult, bool, bool) {
+        (self.status.result, self.status.stuck, self.status.building)
+    }
+
+    fn label(self) -> &'static str {
+        if self.status.stuck {
+            "Stuck"
+        } else if self.status.result > BuildResult::Successful {
+            result_label(self.status.result)
+        } else {
+            "Building"
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct JobSummary<'a> {
+    jobs: [Option<TrayJob<'a>>; 2],
+    count: usize,
+}
+impl<'a> JobSummary<'a> {
+    pub(crate) fn observe(&mut self, view: &'a JobView, status: BuildStatus) {
+        if status.result <= BuildResult::Successful && !status.building && !status.stuck {
+            return;
+        }
+        self.count += 1;
+        let mut candidate = TrayJob { view, status };
+        for slot in &mut self.jobs {
+            if slot.is_none_or(|current| candidate.rank() > current.rank()) {
+                match slot.replace(candidate) {
+                    Some(previous) => candidate = previous,
+                    None => break,
+                }
+            }
+        }
+    }
+
+    pub(crate) fn tooltip(&self, status: BuildStatus) -> String {
+        const LIMIT: usize = 127;
+        let mut text = tooltip(status);
+        let jobs = self.jobs.iter().flatten();
+        let visible = self.count.min(self.jobs.len());
+        if visible == 0 {
+            return text;
+        }
+        let extra = self.count - visible;
+        let suffix = if extra > 0 {
+            format!("\n+{extra} more")
+        } else {
+            String::new()
+        };
+        let label_units: usize = jobs.clone().map(|job| job.label().len() + 4).sum();
+        let path_budget =
+            (LIMIT - text.encode_utf16().count() - label_units - suffix.len()) / visible;
+        for job in jobs {
+            text.push('\n');
+            text.push_str(job.label());
+            text.push_str(" · ");
+            append_path(&mut text, &job.view.path.join(" / "), path_budget);
+        }
+        text.push_str(&suffix);
+        text
+    }
+}
+
+fn append_path(text: &mut String, path: &str, limit: usize) {
+    let clean = path
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch });
+    let truncated = clean.clone().map(char::len_utf16).sum::<usize>() > limit;
+    let mut left = limit - usize::from(truncated);
+    for ch in clean {
+        let width = ch.len_utf16();
+        if left < width {
+            break;
+        }
+        text.push(ch);
+        left -= width;
+    }
+    if truncated {
+        text.push('…');
+    }
 }
 
 /// Render unpremultiplied, row-major RGBA pixels. Elapsed time is milliseconds

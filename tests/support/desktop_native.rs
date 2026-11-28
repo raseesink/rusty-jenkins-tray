@@ -138,19 +138,39 @@ fn command_line_and_native_event_decoding() {
         Some(DesktopError::Worker)
     );
     let calls = std::cell::Cell::new(0);
-    let mut tooltip = || {
+    let mut tooltip = |_: &str| {
         calls.set(calls.get() + 1);
         Ok(())
     };
+    let update = || TrayUpdate {
+        frame: Some((
+            BuildStatus {
+                result: crate::BuildResult::Unknown,
+                building: false,
+                stuck: false,
+            },
+            0,
+        )),
+        tooltip: Some("Jenkins: Unknown"),
+    };
     assert_eq!(
-        install_icon(Err(tray_icon::Error::NotMainThread), &mut tooltip),
+        install_tray_update(
+            update(),
+            &mut |_, _| Err(tray_icon::Error::NotMainThread),
+            &mut tooltip
+        ),
         Err(DesktopError::Tray)
     );
     assert_eq!(calls.get(), 0);
-    assert_eq!(install_icon(Ok(()), &mut tooltip), Ok(()));
+    assert_eq!(
+        install_tray_update(update(), &mut |_, _| Ok(()), &mut tooltip),
+        Ok(())
+    );
     assert_eq!(calls.get(), 1);
     assert_eq!(
-        install_icon(Ok(()), &mut || Err(tray_icon::Error::NotMainThread)),
+        install_tray_update(update(), &mut |_, _| Ok(()), &mut |_| Err(
+            tray_icon::Error::NotMainThread
+        )),
         Err(DesktopError::Tray)
     );
     assert_eq!(
@@ -230,7 +250,7 @@ impl Tray for TestTray {
     fn actions(&mut self) -> Vec<Action> {
         Vec::new()
     }
-    fn update(&mut self, _: BuildStatus, _: u64) -> Result<(), DesktopError> {
+    fn update(&mut self, _: TrayUpdate<'_>) -> Result<(), DesktopError> {
         Ok(())
     }
 }
@@ -397,7 +417,7 @@ fn queued_tray_quit_wins_over_a_same_callback_reveal_request() {
                 vec![]
             }
         }
-        fn update(&mut self, _: BuildStatus, _: u64) -> Result<(), DesktopError> {
+        fn update(&mut self, _: TrayUpdate<'_>) -> Result<(), DesktopError> {
             Ok(())
         }
     }

@@ -278,16 +278,19 @@ impl NotificationState {
                     .is_some_and(|ack| eligible(view) == Some(*ack)))
     }
     pub fn tray(&self) -> BuildStatus {
-        aggregate(self.views.iter().map(|(key, view)| {
+        aggregate(self.tray_jobs().map(|(_, status)| status))
+    }
+
+    pub(crate) fn tray_jobs(&self) -> impl Iterator<Item = (&JobView, BuildStatus)> {
+        self.views.iter().map(|(key, view)| {
             let raw = view.status();
-            if self.cancelled {
-                return BuildStatus {
+            let status = if self.cancelled {
+                BuildStatus {
                     result: raw.result.max(BuildResult::Indeterminate),
                     building: false,
                     stuck: false,
-                };
-            }
-            if self.is_acknowledged(key) {
+                }
+            } else if self.is_acknowledged(key) {
                 let project = self.project_acknowledgements.contains(key);
                 BuildStatus {
                     result: BuildResult::Successful,
@@ -296,7 +299,8 @@ impl NotificationState {
                 }
             } else {
                 raw
-            }
-        }))
+            };
+            (view, status)
+        })
     }
 }

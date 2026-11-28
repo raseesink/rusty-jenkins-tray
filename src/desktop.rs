@@ -1,7 +1,7 @@
 //! Desktop session and UI. Blocking monitoring operations remain on its worker.
 
 use crate::{
-    BuildResult, BuildStatus,
+    BuildResult, BuildStatus, aggregate,
     config::{ConfigStore, Configuration},
     diagnostics::{Event, Journal},
     notifications::{Notification, NotificationState},
@@ -86,9 +86,14 @@ pub trait Monitoring {
     fn is_finished(&self) -> bool;
     fn join(&mut self) -> Result<(), WorkerError>;
 }
+pub struct TrayUpdate<'a> {
+    pub frame: Option<(BuildStatus, u64)>,
+    pub tooltip: Option<&'a str>,
+}
+
 pub trait Tray {
     fn actions(&mut self) -> Vec<Action>;
-    fn update(&mut self, status: BuildStatus, elapsed_ms: u64) -> Result<(), DesktopError>;
+    fn update(&mut self, update: TrayUpdate<'_>) -> Result<(), DesktopError>;
 }
 
 pub fn load_configuration(path: Option<&Path>) -> Result<Configuration, DesktopError> {
@@ -133,6 +138,7 @@ pub struct Desktop {
     worker_failed: bool,
     tray_available: bool,
     last_frame: Option<(BuildStatus, u64)>,
+    last_tooltip: String,
     last_window_icon: Option<Option<(BuildStatus, u64)>>,
     abort_confirmation: Option<builds::AbortTarget>,
     queue_confirmation: Option<builds::QueueTarget>,
@@ -184,11 +190,14 @@ impl Desktop {
             worker_failed: false,
             tray_available: true,
             last_frame: None,
+            last_tooltip: String::new(),
             last_window_icon: None,
         }
     }
     pub fn status(&self) -> BuildStatus {
-        let status = self.policy.tray();
+        self.effective_status(self.policy.tray())
+    }
+    fn effective_status(&self, status: BuildStatus) -> BuildStatus {
         if self.worker_failed {
             BuildStatus {
                 result: status.result.max(BuildResult::Indeterminate),
@@ -529,14 +538,28 @@ impl Desktop {
                 Err(_) => self.monitoring_failed(),
             }
         }
-        let status = self.status();
+        let mut jobs = tray::JobSummary::default();
+        let include_jobs =
+            !self.worker_failed && self.report.as_ref().is_some_and(|report| !report.cancelled);
+        let status = aggregate(self.policy.tray_jobs().map(|(view, status)| {
+            if include_jobs {
+                jobs.observe(view, status);
+            }
+            status
+        }));
+        let status = self.effective_status(status);
         let frame = if status.building {
             (elapsed_ms / tray::FRAME_INTERVAL_MS) % 8
         } else {
             0
         };
-        if self.tray_available && self.last_frame != Some((status, frame)) {
-            if self.tray.update(status, elapsed_ms).is_err() {
+        let tooltip = jobs.tooltip(status);
+        let update = TrayUpdate {
+            frame: (self.last_frame != Some((status, frame))).then_some((status, elapsed_ms)),
+            tooltip: (self.last_tooltip != tooltip).then_some(tooltip.as_str()),
+        };
+        if self.tray_available && (update.frame.is_some() || update.tooltip.is_some()) {
+            if self.tray.update(update).is_err() {
                 self.journal.record(Event::TrayFailed);
                 self.tray_available = false;
                 self.error = Some(DesktopError::Tray);
@@ -544,6 +567,7 @@ impl Desktop {
                 ctx.send_viewport_cmd(ViewportCommand::Visible(true));
             } else {
                 self.last_frame = Some((status, frame));
+                self.last_tooltip = tooltip;
             }
         }
         if !self.quitting {

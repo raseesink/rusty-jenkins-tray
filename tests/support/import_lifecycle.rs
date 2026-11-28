@@ -180,8 +180,7 @@ impl crate::desktop::Tray for NoTray {
     }
     fn update(
         &mut self,
-        _: crate::BuildStatus,
-        _: u64,
+        _: crate::desktop::TrayUpdate<'_>,
     ) -> Result<(), crate::desktop::DesktopError> {
         Ok(())
     }

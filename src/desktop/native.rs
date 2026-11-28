@@ -1,6 +1,6 @@
 use super::projects::{DiscoveryWorker, JenkinsDiscovery};
 use super::settings::{ControllerSettings, SettingsError, configuration_path};
-use super::{Action, Desktop, DesktopError, Monitoring, Tray};
+use super::{Action, Desktop, DesktopError, Monitoring, Tray, TrayUpdate};
 use crate::{
     BuildStatus,
     config::Configuration,
@@ -191,27 +191,37 @@ impl Tray for NativeTray {
             )
             .collect()
     }
-    fn update(&mut self, status: BuildStatus, elapsed_ms: u64) -> Result<(), DesktopError> {
-        let icon = Icon::from_rgba(
-            tray::icon_rgba(status, elapsed_ms),
-            tray::ICON_SIZE as u32,
-            tray::ICON_SIZE as u32,
+    fn update(&mut self, update: TrayUpdate<'_>) -> Result<(), DesktopError> {
+        install_tray_update(
+            update,
+            &mut |status, elapsed_ms| {
+                let icon = Icon::from_rgba(
+                    tray::icon_rgba(status, elapsed_ms),
+                    tray::ICON_SIZE as u32,
+                    tray::ICON_SIZE as u32,
+                )
+                .expect("renderer produces exactly 32x32 RGBA");
+                self.icon.set_icon(Some(icon))
+            },
+            &mut |text| self.icon.set_tooltip(Some(text)),
         )
-        .expect("renderer produces exactly 32x32 RGBA");
-        install_icon(self.icon.set_icon(Some(icon)), &mut || {
-            self.icon.set_tooltip(Some(tray::tooltip(status)))
-        })
     }
 }
 fn native_result(result: tray_icon::Result<()>) -> Result<(), DesktopError> {
     result.map_err(|_| DesktopError::Tray)
 }
-fn install_icon(
-    result: tray_icon::Result<()>,
-    tooltip: &mut dyn FnMut() -> tray_icon::Result<()>,
+fn install_tray_update(
+    update: TrayUpdate<'_>,
+    icon: &mut dyn FnMut(BuildStatus, u64) -> tray_icon::Result<()>,
+    tooltip: &mut dyn FnMut(&str) -> tray_icon::Result<()>,
 ) -> Result<(), DesktopError> {
-    native_result(result)?;
-    native_result(tooltip())
+    if let Some((status, elapsed_ms)) = update.frame {
+        native_result(icon(status, elapsed_ms))?;
+    }
+    if let Some(text) = update.tooltip {
+        native_result(tooltip(text))?;
+    }
+    Ok(())
 }
 
 struct NativeApp {

@@ -118,6 +118,7 @@ impl Monitoring for Monitor {
 struct TrayState {
     actions: Vec<Action>,
     frames: Vec<(BuildStatus, u64)>,
+    tooltips: Vec<String>,
     fail: bool,
 }
 struct FakeTray(Rc<RefCell<TrayState>>);
@@ -125,12 +126,16 @@ impl Tray for FakeTray {
     fn actions(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.0.borrow_mut().actions)
     }
-    fn update(&mut self, status: BuildStatus, ms: u64) -> Result<(), DesktopError> {
+    fn update(
+        &mut self,
+        update: rusty_jenkins_tray::desktop::TrayUpdate<'_>,
+    ) -> Result<(), DesktopError> {
         let mut s = self.0.borrow_mut();
         if s.fail {
             Err(DesktopError::Tray)
         } else {
-            s.frames.push((status, ms));
+            s.frames.extend(update.frame);
+            s.tooltips.extend(update.tooltip.map(str::to_owned));
             Ok(())
         }
     }
@@ -5389,4 +5394,101 @@ fn custom_wav_delivery_runs_once_without_banners_and_silences_matching_banners()
         assert_eq!(state.messages.len(), usize::from(enabled));
         assert!(state.messages.iter().all(|message| !message.sound));
     }
+}
+
+#[test]
+fn tray_job_tooltip_updates_without_reinstalling_the_same_icon() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    let mut report = update(0);
+    monitor.borrow_mut().updates.push(report.clone());
+    desktop.tick(&ctx, 0);
+    assert_eq!(
+        tray.borrow().tooltips,
+        ["Jenkins: Failed | Building\nFailed · Platform / API"]
+    );
+    assert_eq!(tray.borrow().frames.len(), 1);
+
+    let view = report.report.jobs.values_mut().next().unwrap();
+    view.path = vec!["Platform".into(), "Workers".into()];
+    monitor.borrow_mut().updates.push(report.clone());
+    desktop.tick(&ctx, 0);
+    assert_eq!(tray.borrow().tooltips.len(), 2);
+    assert!(tray.borrow().tooltips[1].ends_with("Platform / Workers"));
+    assert_eq!(tray.borrow().frames.len(), 1);
+
+    report.request_id = 99;
+    report.report.jobs.clear();
+    monitor.borrow_mut().updates.push(report);
+    desktop.tick(&ctx, 125);
+    assert_eq!(tray.borrow().frames.len(), 2);
+    assert_eq!(tray.borrow().tooltips.len(), 2);
+}
+
+#[test]
+fn tray_job_tooltip_prioritizes_and_bounds_unicode_names() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    let mut report = update(0);
+    let (key, failed) = report.report.jobs.pop_first().unwrap();
+    for (number, color) in ["yellow", "red", "red"].into_iter().enumerate() {
+        let key = JobKey {
+            relative_url: format!("job/{number}/"),
+            ..key.clone()
+        };
+        let mut view = failed.clone();
+        view.path = vec![format!("job-{number}-\0\n{}", "🧪".repeat(100))];
+        view.snapshot.as_mut().unwrap().color = color.into();
+        report.report.jobs.insert(key, view);
+    }
+    monitor.borrow_mut().updates.push(report);
+    desktop.tick(&ctx, 0);
+    let state = tray.borrow();
+    let text = state.tooltips.last().unwrap();
+    assert!(text.encode_utf16().count() <= 127);
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines[0], "Jenkins: Failed");
+    assert!(lines[1].starts_with("Failed · job-1-"));
+    assert!(lines[2].starts_with("Failed · job-2-"));
+    assert!(lines[1].ends_with('…') && lines[2].ends_with('…'));
+    assert_eq!(lines[3], "+1 more");
+    assert!(!text.contains('\0'));
+}
+
+#[test]
+fn tray_job_tooltip_uses_effective_acknowledgements_and_omits_cancelled_details() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    let mut report = update(0);
+    let key = report.report.jobs.first_key_value().unwrap().0.clone();
+    let (other, mut building) = (
+        JobKey {
+            relative_url: "job/other/".into(),
+            ..key.clone()
+        },
+        report.report.jobs[&key].clone(),
+    );
+    building.path = vec!["Other".into()];
+    building.snapshot.as_mut().unwrap().color = "blue_anime".into();
+    report.report.jobs.insert(other, building);
+    monitor.borrow_mut().updates.push(report.clone());
+    desktop.tick(&ctx, 0);
+    assert!(
+        tray.borrow()
+            .tooltips
+            .last()
+            .unwrap()
+            .contains("Platform / API")
+    );
+    assert!(desktop.acknowledge_project(&key, true).unwrap());
+    desktop.tick(&ctx, 0);
+    assert_eq!(
+        tray.borrow().tooltips.last().unwrap(),
+        "Jenkins: Successful | Building\nBuilding · Other"
+    );
+
+    report.report.cancelled = true;
+    monitor.borrow_mut().updates.push(report);
+    desktop.tick(&ctx, 0);
+    assert_eq!(tray.borrow().tooltips.last().unwrap(), "Jenkins: Failed");
 }
