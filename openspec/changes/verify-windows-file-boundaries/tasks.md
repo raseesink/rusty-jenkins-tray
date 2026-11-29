@@ -5,5 +5,5 @@
 
 ## 2. Verify and review
 
-- [ ] 2.1 Verify production line, function and region coverage on native Windows, including the desktop, credential and audio fixtures.
-- [ ] 2.2 Review the Windows evidence, fix any findings and archive the technical change.
+- [x] 2.1 Verify production line, function and region coverage on native Windows, including the desktop, credential and audio fixtures.
+- [x] 2.2 Review the Windows evidence, fix any findings and archive the technical change.
