@@ -9,7 +9,6 @@ use std::collections::BTreeSet;
 pub struct JobDetails {
     pub history: [String; 2],
     pub lines: Vec<String>,
-    pub history_culprits: Vec<HistoryCulprits>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -23,7 +22,6 @@ impl JobDetails {
             return Self {
                 history: [history("Last success", None), history("Last failure", None)],
                 lines: vec!["No build details available.".into()],
-                history_culprits: Vec::new(),
             };
         };
         let mut details = Self {
@@ -32,13 +30,6 @@ impl JobDetails {
                 history("Last failure", snapshot.last_failed_build.as_ref()),
             ],
             lines: Vec::new(),
-            history_culprits: [
-                ("Last success", snapshot.last_successful_build.as_ref()),
-                ("Last failure", snapshot.last_failed_build.as_ref()),
-            ]
-            .into_iter()
-            .filter_map(|(label, build)| history_culprits(label, build?))
-            .collect(),
         };
         if view.error.is_some() {
             details
@@ -95,10 +86,25 @@ fn culprit_names(build: &BuildSummary) -> impl Iterator<Item = String> + '_ {
         .culprits
         .iter()
         .flatten()
-        .filter_map(|person| text(person.full_name.as_deref(), 256))
+        .filter_map(|person| person.full_name.as_deref())
+        .map(|name| name.trim_matches(|ch: char| ch.is_whitespace() || ch.is_control()))
+        .filter(|name| !name.is_empty())
+        .map(|name| bounded(name, 256))
 }
 
-fn history_culprits(label: &str, build: &BuildSummary) -> Option<HistoryCulprits> {
+pub fn history_culprits(view: &JobView) -> impl Iterator<Item = HistoryCulprits> + '_ {
+    view.snapshot
+        .iter()
+        .flat_map(|snapshot| {
+            [
+                ("Last success", snapshot.last_successful_build.as_ref()),
+                ("Last failure", snapshot.last_failed_build.as_ref()),
+            ]
+        })
+        .filter_map(|(label, build)| culprits_for_history_build(label, build?))
+}
+
+fn culprits_for_history_build(label: &str, build: &BuildSummary) -> Option<HistoryCulprits> {
     let mut names = culprit_names(build).peekable();
     names.peek()?;
     let mut lines = Vec::new();

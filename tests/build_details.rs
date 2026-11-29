@@ -1,5 +1,5 @@
 use rusty_jenkins_tray::{
-    desktop::details::{JobDetails, format_duration, format_timestamp},
+    desktop::details::{JobDetails, format_duration, format_timestamp, history_culprits},
     jenkins::ReadError,
     polling::{JobView, PollError},
 };
@@ -47,7 +47,7 @@ fn presents_history_and_provenance_without_blame_or_markup_execution() {
             "Last failure · #42 · Not available"
         ]
     );
-    assert!(details.history_culprits.is_empty());
+    assert_eq!(history_culprits(&v).count(), 0);
     for line in [
         "Build #42",
         "Result · FAILURE",
@@ -109,6 +109,7 @@ fn running_stale_and_missing_metadata_remain_explicit() {
             .contains(&"No build details available.".into())
     );
     v.snapshot = None;
+    assert_eq!(history_culprits(&v).count(), 0);
     assert_eq!(
         JobDetails::from_view(&v).lines,
         vec!["No build details available."]
@@ -161,6 +162,8 @@ fn history_names_are_independent_and_bounded_even_without_a_latest_build() {
     let mut names = vec![
         serde_json::json!(null),
         serde_json::json!({"fullName": " \t "}),
+        serde_json::json!({"fullName": " \t ".repeat(257)}),
+        serde_json::json!({"fullName": "\0".repeat(257)}),
         serde_json::json!({"fullName": &name}),
         serde_json::json!({"fullName": &name}),
     ];
@@ -176,9 +179,9 @@ fn history_names_are_independent_and_bounded_even_without_a_latest_build() {
         details.history[0],
         "Last success · #40 · 1970-01-01 00:00:00 UTC"
     );
-    let [failure] = details.history_culprits.as_slice() else {
-        panic!("expected names only for the failed build");
-    };
+    let mut history = history_culprits(&v);
+    let failure = history.next().unwrap();
+    assert!(history.next().is_none());
     assert_eq!(failure.title, "Last failure #42 · Jenkins culprits");
     assert_eq!(failure.lines.len(), 11);
     let bounded = failure.lines[0].strip_prefix("Jenkins culprit · ").unwrap();
