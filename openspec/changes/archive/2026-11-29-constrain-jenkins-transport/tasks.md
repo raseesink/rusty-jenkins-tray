@@ -5,5 +5,5 @@
 
 ## 2. Review and finalize
 
-- [ ] 2.1 Run formatting, strict Clippy, complete tests with strict coverage, and the three pinned Jenkins profiles on the native Windows host.
-- [ ] 2.2 Review the change, fix findings, document platform evidence, sync the spec, and archive the change.
+- [x] 2.1 Run formatting, strict Clippy, complete tests with strict coverage, and the three pinned Jenkins profiles on the native Windows host.
+- [x] 2.2 Review the change, fix findings, document platform evidence, sync the spec, and archive the change.
