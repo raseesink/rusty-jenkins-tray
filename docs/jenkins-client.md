@@ -4,7 +4,7 @@
 
 - `children(resource_url)` returns the immediate child entries for a controller or folder, including names, URLs, and optional Jenkins classes. It does not recurse yet.
 - `snapshot(job_url)` returns color, optional queue identity, queue stuck state, queue reason and optional last/last successful/last failed build metadata. `snapshot.status()` converts Jenkins colors into the portable status consumed by the tray renderer.
-- `with_builder` accepts a reqwest builder for enterprise trust roots/proxies while enforcing timeout, redirect refusal, and TLS certificate/hostname verification.
+- `with_transport` accepts additional roots and system, direct or explicit proxy routing. The client merges the roots with system trust and verifies the certificate chain and hostname. The desktop uses the standard constructor and follows platform trust.
 - `discover(max_resources)` traverses the configured controller's folders, workflow multibranch projects and organization folders, using missing color as a fallback for custom containers. It returns unique leaf jobs with a vector of ancestor/local name components in depth-first server order. Encoded branch URLs are preserved; a slash inside a branch name remains within one name component.
 
 Resource URLs must stay on the configured HTTP(S) origin and under its context directory. A base of `https://ci.example/jenkins` means the `/jenkins/` directory, not `/`. Existing percent escapes in branch/job URLs are preserved. Credentials in URLs, queries, and fragments are rejected. Use HTTPS when configuring authenticated servers.
@@ -37,7 +37,7 @@ This API and the desktop source adapter are exercised with loopback fixtures. De
 
 ## Build investigation metadata
 
-The existing snapshot request now includes `lastBuild.culprits[fullName]` and `lastBuild.actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]`. Last-success/failure references retain their existing compact fields. No follow-up requests or payload URL navigation are introduced.
+The snapshot requests `culprits[fullName]` for the latest, last successful and last failed builds. It also requests `lastBuild.actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]`. These values arrive with the rest of the snapshot.
 
 Null/missing lists and null entries are tolerated; unrelated plugin action fields are ignored. Wrong non-null types in known fields still fail as invalid payload. Negative or out-of-u64 estimated durations become unavailable while valid nonnegative millisecond values are preserved; invalid estimate types fail. Missing provenance remains absent rather than inferred from status.
 

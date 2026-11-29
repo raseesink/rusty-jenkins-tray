@@ -1,11 +1,7 @@
 //! Blocking Jenkins reads. Call from a worker, never the desktop event thread.
 
 use crate::{BuildResult, BuildStatus};
-use reqwest::{
-    Url,
-    blocking::{Client, ClientBuilder},
-    redirect::Policy,
-};
+use reqwest::{Certificate, Proxy, Url, blocking::Client, redirect::Policy};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{io::Read, time::Duration};
 use zeroize::Zeroizing;
@@ -157,22 +153,37 @@ pub struct JenkinsClient {
     credentials: Option<(Zeroizing<String>, Zeroizing<String>)>,
 }
 
+/// Proxy policy for an individual Jenkins client.
+#[derive(Default)]
+pub enum ProxyRouting {
+    #[default]
+    System,
+    Direct,
+    Explicit(Proxy),
+}
+
+/// Normal TLS verification and Jenkins request policy apply to every option.
+#[derive(Default)]
+pub struct TransportOptions {
+    pub roots: Vec<Certificate>,
+    pub proxy: ProxyRouting,
+}
+
 impl JenkinsClient {
     pub fn new(
         base: &str,
         credentials: Option<(String, String)>,
         timeout: Duration,
     ) -> Result<Self, ReadError> {
-        Self::with_builder(base, credentials, timeout, Client::builder())
+        Self::with_transport(base, credentials, timeout, TransportOptions::default())
     }
 
-    /// Configure trusted roots or proxies for an enterprise controller.
-    /// Timeout, redirect refusal and TLS verification are always enforced here.
-    pub fn with_builder(
+    /// Add trusted roots or select a proxy without replacing the HTTP policy.
+    pub fn with_transport(
         base: &str,
         credentials: Option<(String, String)>,
         timeout: Duration,
-        builder: ClientBuilder,
+        options: TransportOptions,
     ) -> Result<Self, ReadError> {
         let credentials =
             credentials.map(|(username, token)| (Zeroizing::new(username), Zeroizing::new(token)));
@@ -180,6 +191,12 @@ impl JenkinsClient {
             return Err(ReadError::InvalidTimeout);
         }
         let base = directory_url(base)?;
+        let builder = Client::builder().tls_certs_merge(options.roots);
+        let builder = match options.proxy {
+            ProxyRouting::System => builder,
+            ProxyRouting::Direct => builder.no_proxy(),
+            ProxyRouting::Explicit(proxy) => builder.proxy(proxy),
+        };
         let http = builder
             .timeout(timeout)
             .cookie_store(true)

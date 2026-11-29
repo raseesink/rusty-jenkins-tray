@@ -37,6 +37,10 @@ pub struct Server {
 }
 impl Server {
     pub fn start(replies: Vec<Reply>) -> Self {
+        Self::start_with_names(replies, &["updates.test", "cdn.test"])
+    }
+
+    pub fn start_with_names(replies: Vec<Reply>, names: &[&str]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
@@ -55,8 +59,13 @@ impl Server {
         let ca_cert = ca.self_signed(&ca_key).unwrap();
         let root = reqwest::Certificate::from_der(ca_cert.der()).unwrap();
         let issuer = rcgen::Issuer::from_params(&ca, &ca_key);
-        let mut leaf =
-            rcgen::CertificateParams::new(vec!["updates.test".into(), "cdn.test".into()]).unwrap();
+        let mut leaf = rcgen::CertificateParams::new(
+            names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
         leaf.distinguished_name
             .push(rcgen::DnType::CommonName, "updates.test");
         leaf.not_before = now - time::Duration::days(1);

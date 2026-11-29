@@ -4,7 +4,7 @@ use rusty_jenkins_tray::{
     BuildResult,
     config::Configuration,
     credentials::{BuildOptions, CredentialVault, Credentials},
-    jenkins::{JenkinsClient, JobSnapshot, ReadError},
+    jenkins::{JenkinsClient, JobSnapshot, ProxyRouting, ReadError, TransportOptions},
     polling::{JenkinsSource, PollControl, PollError, Poller, SnapshotSource},
 };
 use serde::Deserialize;
@@ -209,11 +209,14 @@ impl Controller {
         server
     }
     fn client(&self, credentials: Option<(String, String)>) -> JenkinsClient {
-        JenkinsClient::with_builder(
+        JenkinsClient::with_transport(
             &self.base,
             credentials,
             Duration::from_secs(4),
-            Client::builder().no_proxy(),
+            TransportOptions {
+                proxy: ProxyRouting::Direct,
+                ..Default::default()
+            },
         )
         .unwrap()
     }

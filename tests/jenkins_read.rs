@@ -1,6 +1,6 @@
 use rusty_jenkins_tray::{
     BuildResult,
-    jenkins::{JenkinsClient, JobSnapshot, ReadError},
+    jenkins::{JenkinsClient, JobSnapshot, ProxyRouting, ReadError, TransportOptions},
 };
 use std::{
     io::{Read, Write},
@@ -52,11 +52,14 @@ fn client(base: &str) -> JenkinsClient {
 
 #[test]
 fn transport_initialization_errors_are_redacted() {
-    let outcome = JenkinsClient::with_builder(
+    let outcome = JenkinsClient::with_transport(
         "https://ci.example/",
         Some(("user".into(), "secret-token".into())),
         Duration::from_secs(1),
-        reqwest::blocking::Client::builder().user_agent("invalid\nsecret-token"),
+        TransportOptions {
+            roots: vec![reqwest::Certificate::from_der(b"invalid synthetic root").unwrap()],
+            ..Default::default()
+        },
     );
     assert_eq!(outcome.err(), Some(ReadError::Transport));
 }
@@ -375,15 +378,21 @@ fn timeout_covers_body_reads_after_successful_headers() {
 fn custom_transport_cannot_enable_redirects() {
     let raw = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/secret-token\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     let (url, server) = fixture(raw.into(), Duration::ZERO);
-    let api = JenkinsClient::with_builder(
-        &url,
+    let proxy = reqwest::Proxy::all(&url).unwrap();
+    let controller = "http://jenkins.invalid/jenkins/";
+    let api = JenkinsClient::with_transport(
+        controller,
         Some(("user".into(), "secret-token".into())),
         Duration::from_secs(1),
-        reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::limited(10)),
+        TransportOptions {
+            proxy: ProxyRouting::Explicit(proxy),
+            ..Default::default()
+        },
     )
     .unwrap();
-    assert_eq!(api.children(&url), Err(ReadError::Http(302)));
-    server.join().unwrap();
+    assert_eq!(api.children(controller), Err(ReadError::Http(302)));
+    let request = server.join().unwrap();
+    assert!(request.starts_with("GET http://jenkins.invalid/jenkins/api/json?"));
 }
 
 #[test]

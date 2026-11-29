@@ -1,6 +1,7 @@
 #[path = "support/update_https.rs"]
 mod https;
 use https::*;
+use rusty_jenkins_tray::jenkins::{JenkinsClient, ProxyRouting, ReadError, TransportOptions};
 use rusty_jenkins_tray::release::{
     MetadataError, Target, VerifiedRelease,
     artifact::ArtifactError,
@@ -23,6 +24,46 @@ fn feed(key: [u8; 32]) -> Feed {
         key,
     )
     .unwrap()
+}
+
+#[test]
+fn jenkins_additional_trust_requires_a_valid_chain_and_controller_name() {
+    let server = Server::start_with_names(
+        vec![ok(br#"{"jobs":[]}"#.to_vec()), ok(vec![])],
+        &["127.0.0.1"],
+    );
+    let base = format!("https://{}/jenkins/", server.address);
+    let direct = |roots| TransportOptions {
+        roots,
+        proxy: ProxyRouting::Direct,
+    };
+    let make_client = |base: &str, options| {
+        JenkinsClient::with_transport(
+            base,
+            Some(("fixture".into(), "synthetic-api-token".into())),
+            Duration::from_secs(3),
+            options,
+        )
+        .unwrap()
+    };
+    let trusted = make_client(&base, direct(server.options().roots));
+    assert!(trusted.children(&base).unwrap().is_empty());
+    let ordinary = make_client(&base, direct(vec![]));
+    assert_eq!(ordinary.children(&base), Err(ReadError::Transport));
+    let seen = server.finish();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].starts_with("GET /jenkins/api/json?"));
+    assert!(
+        seen[0]
+            .to_ascii_lowercase()
+            .contains("authorization: basic ")
+    );
+
+    let mismatched = Server::start_with_names(vec![ok(vec![])], &["other.invalid"]);
+    let other_base = format!("https://{}/jenkins/", mismatched.address);
+    let client = make_client(&other_base, direct(mismatched.options().roots));
+    assert_eq!(client.children(&other_base), Err(ReadError::Transport));
+    assert!(mismatched.finish().is_empty());
 }
 
 #[test]
