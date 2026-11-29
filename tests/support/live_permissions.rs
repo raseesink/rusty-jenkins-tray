@@ -148,7 +148,15 @@ pub fn permission_acceptance(runtime: Runtime, plugins: PluginSet) {
     let builder_token =
         Zeroizing::new(fs::read_to_string(server.home.path().join("rjt-builder-token")).unwrap());
     assert!(!reader_token.is_empty() && !builder_token.is_empty() && reader_token != builder_token);
-    let admin = server.client(Some(("rjt-fixture".into(), server.token().to_string())));
+    // Allow the same time as desktop cancellation for Jenkins to render a
+    // retired item's error page on a cold controller.
+    let admin = JenkinsClient::with_builder(
+        &server.base,
+        Some(("rjt-fixture".into(), server.token().to_string())),
+        Duration::from_secs(10),
+        Client::builder().no_proxy(),
+    )
+    .unwrap();
     let reader = server.client(Some(("rjt-reader".into(), reader_token.to_string())));
     let builder = server.client(Some(("rjt-builder".into(), builder_token.to_string())));
     let anonymous = server.client(None);

@@ -1,6 +1,6 @@
 ## 1. Reproduce and correct the retired-ID result
 
-- [ ] 1.1 Reproduce the Windows failure with the pinned runtime and capture evidence that identifies the failing boundary.
+- [x] 1.1 Reproduce the Windows failure with the pinned runtime and capture evidence that identifies the failing boundary.
 - [ ] 1.2 Correct the boundary and pass the scoped Windows profile, including explicit retired-ID failure and preservation of a separate replacement queue item.
 
 ## 2. Review and verify
