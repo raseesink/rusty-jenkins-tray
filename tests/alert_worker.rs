@@ -60,7 +60,14 @@ fn permission_actions_are_explicit_and_every_send_rechecks_permission() {
         assert_eq!(state.lock().unwrap().calls, vec![false, true]);
         s.submit(AlertMessage::test(false)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
-        while state.lock().unwrap().calls.len() < 3 {
+        loop {
+            let state = state.lock().unwrap();
+            if state.calls.len() == 3
+                && (permission != Permission::Granted || !state.sent.is_empty())
+            {
+                break;
+            }
+            drop(state);
             assert!(Instant::now() < deadline);
             thread::yield_now();
         }
@@ -82,7 +89,9 @@ struct Gated {
 impl AlertBackend for Gated {
     fn permission(&mut self, _: bool) -> Result<Permission, AlertError> {
         self.entered.send(()).unwrap();
-        self.release.recv().unwrap();
+        self.release
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| AlertError::Worker)?;
         Ok(Permission::Granted)
     }
     fn send(&mut self, m: &AlertMessage) -> Result<(), AlertError> {
@@ -110,6 +119,8 @@ fn bounded_queue_invalidates_and_stop_prevents_send_after_delayed_permission() {
             s.submit(AlertMessage::test(false)),
             Err(AlertError::QueueFull)
         );
+        assert_eq!(s.check(), Err(AlertError::QueueFull));
+        assert!(!s.management_pending());
         if stop {
             s.stop();
         } else {
