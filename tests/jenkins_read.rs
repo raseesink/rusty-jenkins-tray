@@ -375,7 +375,7 @@ fn timeout_covers_body_reads_after_successful_headers() {
 }
 
 #[test]
-fn custom_transport_cannot_enable_redirects() {
+fn explicit_proxy_routes_reads_and_cannot_follow_redirects() {
     let raw = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/secret-token\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     let (url, server) = fixture(raw.into(), Duration::ZERO);
     let proxy = reqwest::Proxy::all(&url).unwrap();
@@ -393,6 +393,23 @@ fn custom_transport_cannot_enable_redirects() {
     assert_eq!(api.children(controller), Err(ReadError::Http(302)));
     let request = server.join().unwrap();
     assert!(request.starts_with("GET http://jenkins.invalid/jenkins/api/json?"));
+}
+
+#[test]
+fn additional_tls_roots_require_an_https_controller() {
+    let root = rcgen::generate_simple_self_signed(vec!["fixture.invalid".into()])
+        .unwrap()
+        .cert;
+    let result = JenkinsClient::with_transport(
+        "http://fixture.invalid/jenkins/",
+        Some(("fixture".into(), "synthetic-token".into())),
+        Duration::from_secs(1),
+        TransportOptions {
+            roots: vec![reqwest::Certificate::from_der(root.der()).unwrap()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(result.err(), Some(ReadError::InvalidUrl));
 }
 
 #[test]

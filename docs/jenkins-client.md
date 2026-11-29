@@ -4,7 +4,7 @@
 
 - `children(resource_url)` returns the immediate child entries for a controller or folder, including names, URLs, and optional Jenkins classes. It does not recurse yet.
 - `snapshot(job_url)` returns color, optional queue identity, queue stuck state, queue reason and optional last/last successful/last failed build metadata. `snapshot.status()` converts Jenkins colors into the portable status consumed by the tray renderer.
-- `with_transport` accepts additional roots and system, direct or explicit proxy routing. The client merges the roots with system trust and verifies the certificate chain and hostname. The desktop uses the standard constructor and follows platform trust.
+- `with_transport` accepts additional roots for HTTPS controllers and supports system, direct or explicit proxy routing. The client merges the roots with system trust and verifies the certificate chain and hostname. The desktop uses the standard constructor and follows platform trust.
 - `discover(max_resources)` traverses the configured controller's folders, workflow multibranch projects and organization folders, using missing color as a fallback for custom containers. It returns unique leaf jobs with a vector of ancestor/local name components in depth-first server order. Encoded branch URLs are preserved; a slash inside a branch name remains within one name component.
 
 Resource URLs must stay on the configured HTTP(S) origin and under its context directory. A base of `https://ci.example/jenkins` means the `/jenkins/` directory, not `/`. Existing percent escapes in branch/job URLs are preserved. Credentials in URLs, queries, and fragments are rejected. Use HTTPS when configuring authenticated servers.

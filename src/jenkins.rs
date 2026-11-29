@@ -191,6 +191,9 @@ impl JenkinsClient {
             return Err(ReadError::InvalidTimeout);
         }
         let base = directory_url(base)?;
+        if !options.roots.is_empty() && base.scheme() != "https" {
+            return Err(ReadError::InvalidUrl);
+        }
         let builder = Client::builder().tls_certs_merge(options.roots);
         let builder = match options.proxy {
             ProxyRouting::System => builder,
