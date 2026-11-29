@@ -207,7 +207,8 @@ impl JenkinsClient {
     }
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
-        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck,why,inQueueSince],lastBuild[{BUILD_FIELDS},culprits[fullName],actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{BUILD_FIELDS}],lastFailedBuild[{BUILD_FIELDS}]"))
+        let build = format!("{BUILD_FIELDS},culprits[fullName]");
+        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck,why,inQueueSince],lastBuild[{build},actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{build}],lastFailedBuild[{build}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

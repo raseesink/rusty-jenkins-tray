@@ -9,6 +9,13 @@ use std::collections::BTreeSet;
 pub struct JobDetails {
     pub history: [String; 2],
     pub lines: Vec<String>,
+    pub history_culprits: Vec<HistoryCulprits>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct HistoryCulprits {
+    pub title: String,
+    pub lines: Vec<String>,
 }
 impl JobDetails {
     pub fn from_view(view: &JobView) -> Self {
@@ -16,6 +23,7 @@ impl JobDetails {
             return Self {
                 history: [history("Last success", None), history("Last failure", None)],
                 lines: vec!["No build details available.".into()],
+                history_culprits: Vec::new(),
             };
         };
         let mut details = Self {
@@ -24,6 +32,13 @@ impl JobDetails {
                 history("Last failure", snapshot.last_failed_build.as_ref()),
             ],
             lines: Vec::new(),
+            history_culprits: [
+                ("Last success", snapshot.last_successful_build.as_ref()),
+                ("Last failure", snapshot.last_failed_build.as_ref()),
+            ]
+            .into_iter()
+            .filter_map(|(label, build)| history_culprits(label, build?))
+            .collect(),
         };
         if view.error.is_some() {
             details
@@ -66,20 +81,39 @@ impl JobDetails {
             "Cause",
             "More causes available in Jenkins.",
         );
-        let people = build
-            .culprits
-            .iter()
-            .flatten()
-            .filter_map(|person| text(person.full_name.as_deref(), 256));
         append_list(
             &mut details.lines,
-            people,
+            culprit_names(build),
             "Jenkins culprit",
             "More culprits available in Jenkins.",
         );
         details
     }
 }
+fn culprit_names(build: &BuildSummary) -> impl Iterator<Item = String> + '_ {
+    build
+        .culprits
+        .iter()
+        .flatten()
+        .filter_map(|person| text(person.full_name.as_deref(), 256))
+}
+
+fn history_culprits(label: &str, build: &BuildSummary) -> Option<HistoryCulprits> {
+    let mut names = culprit_names(build).peekable();
+    names.peek()?;
+    let mut lines = Vec::new();
+    append_list(
+        &mut lines,
+        names,
+        "Jenkins culprit",
+        "More culprits available in Jenkins.",
+    );
+    Some(HistoryCulprits {
+        title: format!("{label} #{} · Jenkins culprits", build.number),
+        lines,
+    })
+}
+
 fn history(label: &str, build: Option<&BuildSummary>) -> String {
     match build {
         Some(build) => format!(

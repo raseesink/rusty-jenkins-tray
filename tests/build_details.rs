@@ -47,6 +47,7 @@ fn presents_history_and_provenance_without_blame_or_markup_execution() {
             "Last failure · #42 · Not available"
         ]
     );
+    assert!(details.history_culprits.is_empty());
     for line in [
         "Build #42",
         "Result · FAILURE",
@@ -152,6 +153,41 @@ fn bounds_description_and_distinct_provenance_with_unicode_safe_omissions() {
         d.lines
             .contains(&"More culprits available in Jenkins.".into())
     );
+}
+
+#[test]
+fn history_names_are_independent_and_bounded_even_without_a_latest_build() {
+    let name = format!("<b>\n{}", "é".repeat(300));
+    let mut names = vec![
+        serde_json::json!(null),
+        serde_json::json!({"fullName": " \t "}),
+        serde_json::json!({"fullName": &name}),
+        serde_json::json!({"fullName": &name}),
+    ];
+    names.extend((0..12).map(|number| serde_json::json!({"fullName": format!("Name {number}")})));
+    let v = view(serde_json::json!({
+        "name": "API", "color": "red",
+        "lastSuccessfulBuild": {"number": 40, "timestamp": 0, "culprits": null},
+        "lastFailedBuild": {"number": 42, "culprits": names}
+    }));
+    let details = JobDetails::from_view(&v);
+    assert_eq!(details.lines, ["No build details available."]);
+    assert_eq!(
+        details.history[0],
+        "Last success · #40 · 1970-01-01 00:00:00 UTC"
+    );
+    let [failure] = details.history_culprits.as_slice() else {
+        panic!("expected names only for the failed build");
+    };
+    assert_eq!(failure.title, "Last failure #42 · Jenkins culprits");
+    assert_eq!(failure.lines.len(), 11);
+    let bounded = failure.lines[0].strip_prefix("Jenkins culprit · ").unwrap();
+    assert_eq!(bounded.chars().count(), 256);
+    assert!(bounded.starts_with("<b> é"));
+    assert!(bounded.ends_with('…'));
+    assert_eq!(failure.lines[1], "Jenkins culprit · Name 0");
+    assert_eq!(failure.lines[9], "Jenkins culprit · Name 8");
+    assert_eq!(failure.lines[10], "More culprits available in Jenkins.");
 }
 
 #[test]

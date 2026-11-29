@@ -388,7 +388,7 @@ fn custom_transport_cannot_enable_redirects() {
 
 #[test]
 fn reads_provenance_in_one_snapshot_and_tolerates_nullable_plugin_actions() {
-    let body = r#"{"name":"api","color":"red","lastBuild":{"number":42,"estimatedDuration":-1,"culprits":[null,{"fullName":"Alice"},{}],"actions":[null,{}, {"causes":null},{"causes":[null,{"shortDescription":"Started by Alice","userName":"Alice","future":"ignored"},{"upstreamProject":"Team/API","upstreamBuild":41}]}]},"lastSuccessfulBuild":{"number":40},"lastFailedBuild":{"number":42}}"#;
+    let body = r#"{"name":"api","color":"red","lastBuild":{"number":42,"estimatedDuration":-1,"culprits":[null,{"fullName":"Alice"},{}],"actions":[null,{}, {"causes":null},{"causes":[null,{"shortDescription":"Started by Alice","userName":"Alice","future":"ignored"},{"upstreamProject":"Team/API","upstreamBuild":41}]}]},"lastSuccessfulBuild":{"number":40,"culprits":[{"fullName":"Mina"}]},"lastFailedBuild":{"number":41,"culprits":[{"fullName":"Sam"}]}}"#;
     let (url, server) = fixture(response(200, body), Duration::ZERO);
     let snapshot = client(&url).snapshot(&format!("{url}job/api/")).unwrap();
     let build = snapshot.last_build.unwrap();
@@ -403,6 +403,16 @@ fn reads_provenance_in_one_snapshot_and_tolerates_nullable_plugin_actions() {
         Some("Started by Alice")
     );
     assert_eq!(causes[2].as_ref().unwrap().upstream_build, Some(41));
+    for (history, number, name) in [
+        (snapshot.last_successful_build.unwrap(), 40, "Mina"),
+        (snapshot.last_failed_build.unwrap(), 41, "Sam"),
+    ] {
+        assert_eq!(history.number, number);
+        assert_eq!(
+            history.culprits[0].as_ref().unwrap().full_name.as_deref(),
+            Some(name)
+        );
+    }
     let wire = server.join().unwrap();
     let target = wire.split_whitespace().nth(1).unwrap();
     let request = reqwest::Url::parse(&format!("http://fixture{target}")).unwrap();
@@ -411,7 +421,16 @@ fn reads_provenance_in_one_snapshot_and_tolerates_nullable_plugin_actions() {
     assert!(
         tree.contains("actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]")
     );
-    assert_eq!(tree.matches("culprits[").count(), 1);
+    for field in ["lastSuccessfulBuild", "lastFailedBuild"] {
+        let fields = tree.split_once(&format!("{field}[")).unwrap().1;
+        assert!(
+            fields
+                .split_once(",culprits[fullName]]")
+                .is_some_and(|(fields, _)| !fields.contains(']')),
+            "{field}: {tree}"
+        );
+    }
+    assert_eq!(tree.matches("culprits[").count(), 3);
 }
 #[test]
 fn optional_metadata_and_estimates_remain_compatible_and_wrong_types_fail() {

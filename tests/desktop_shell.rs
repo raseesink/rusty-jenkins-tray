@@ -3025,6 +3025,65 @@ fn detail_disclosure_is_independent_per_job_and_stale_details_are_retained() {
             .is_some()
     );
 }
+
+#[test]
+fn history_culprits_remain_in_the_disclosure_in_both_layouts() {
+    for compact in [false, true] {
+        let (mut desktop, monitor, _) = setup(config());
+        let mut report = detail_update();
+        let view = report.report.jobs.values_mut().next().unwrap();
+        view.snapshot = Some(serde_json::from_value(serde_json::json!({
+            "name": "API", "color": "red_anime",
+            "lastBuild": {"number": 43, "building": true, "culprits": [{"fullName": "Alice"}]},
+            "lastSuccessfulBuild": {"number": 40, "timestamp": 0, "culprits": [{"fullName": "Mina"}]},
+            "lastFailedBuild": {"number": 42, "timestamp": 1700000000000_u64, "culprits": [{"fullName": "Sam"}]}
+        })).unwrap());
+        if compact {
+            view.error = Some(rusty_jenkins_tray::polling::PollError::Read(
+                rusty_jenkins_tray::jenkins::ReadError::Transport,
+            ));
+        }
+        monitor.borrow_mut().updates = vec![report];
+        desktop.tick(&egui::Context::default(), 0);
+        let mut h = Harness::builder()
+            .with_size([640.0, 1000.0])
+            .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+        if compact {
+            h.get_by_label("Compact view").click_accesskit();
+            h.run();
+            h.get_by_label("Platform / API").click_accesskit();
+            h.run();
+        }
+        assert!(
+            h.query_by_label("Last failure · #42 · 2023-11-14 22:13:20 UTC")
+                .is_some()
+        );
+        assert!(
+            h.query_by_label("Last failure #42 · Jenkins culprits")
+                .is_none()
+        );
+        h.get_by_label("Build details").click_accesskit();
+        h.run();
+        for label in [
+            "Build #43",
+            "Jenkins culprit · Alice",
+            "Last success #40 · Jenkins culprits",
+            "Jenkins culprit · Mina",
+            "Last failure #42 · Jenkins culprits",
+            "Jenkins culprit · Sam",
+        ] {
+            assert!(h.query_by_label(label).is_some(), "{label}");
+        }
+        if compact {
+            assert!(
+                h.query_by_label("Saved snapshot · the latest refresh failed.")
+                    .is_some()
+            );
+        }
+        assert_eq!(monitor.borrow().refreshes, 0);
+    }
+}
+
 #[test]
 fn raw_status_tooltip_exposes_bounded_build_details() {
     for compact in [false, true] {

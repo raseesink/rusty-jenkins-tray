@@ -1114,6 +1114,13 @@ impl Desktop {
                                                         }
                                                     }
                                                     for line in &detail.lines { ui.label(line); }
+                                                    for history in &detail.history_culprits {
+                                                        ui.add_space(6.0);
+                                                        ui.label(RichText::new(&history.title).strong());
+                                                        for line in &history.lines {
+                                                            ui.add(egui::Label::new(line).wrap());
+                                                        }
+                                                    }
                                                 });
                                             ui.horizontal_wrapped(|ui| controls.monitoring(ui, &mut job_requests, true));
                                         });
