@@ -159,7 +159,7 @@ pub enum ProxyRouting {
     #[default]
     System,
     Direct,
-    Explicit(Proxy),
+    Explicit(Box<Proxy>),
 }
 
 /// Normal TLS verification and Jenkins request policy apply to every option.
@@ -198,7 +198,7 @@ impl JenkinsClient {
         let builder = match options.proxy {
             ProxyRouting::System => builder,
             ProxyRouting::Direct => builder.no_proxy(),
-            ProxyRouting::Explicit(proxy) => builder.proxy(proxy),
+            ProxyRouting::Explicit(proxy) => builder.proxy(*proxy),
         };
         let http = builder
             .timeout(timeout)

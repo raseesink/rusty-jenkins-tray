@@ -385,7 +385,7 @@ fn explicit_proxy_routes_reads_and_cannot_follow_redirects() {
         Some(("user".into(), "secret-token".into())),
         Duration::from_secs(1),
         TransportOptions {
-            proxy: ProxyRouting::Explicit(proxy),
+            proxy: ProxyRouting::Explicit(Box::new(proxy)),
             ..Default::default()
         },
     )
