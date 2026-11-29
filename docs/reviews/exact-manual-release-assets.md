@@ -14,4 +14,12 @@ A clean disposable checkout with a local bare origin exercised real Git tag chec
 
 The extracted app passed `codesign --verify --strict`. It launched from a separate directory with `--smoke --require-bundle`, exercised the native tray and produced both light and dark window captures. The macOS Rust gate passed formatting, strict Clippy and 100% production coverage across 9,582 lines, 1,012 functions and 14,559 regions.
 
-The project still needs the first GitHub release and the local Windows MSVC build and interactive native smoke for that release. This Mac has no authenticated GitHub CLI session.
+## Native Windows rehearsal
+
+A disposable checkout and local bare origin exercised the real Windows release script. It refused the dirty checkout, missing local tag, missing origin tag, published release, and duplicate Windows asset before building or writing to the release fixture.
+
+The first successful package smoke wrote its captures under the caller's process directory when launched from outside the checkout. A regression test reproduced the path mismatch with distinct PowerShell and process directories. Commit `02a7641` resolves the capture destination with PowerShell's path resolver and uses the same destination for the existence check and smoke. The verifier and acceptance runner contract tests passed.
+
+At `02a7641`, the Windows script built the static-CRT x64 MSVC executable and produced `RustyJenkinsTray-windows-x64-0.1.0.zip` with SHA-256 `649cf99430f0ccd1e572ad02d7f884b52c3f977ec7ea5d1fe6beaf7758eef2bf`. The native extracted smoke produced both captures under the tagged checkout. Forcing the captures directory to exist after packaging caused the real verifier to exit before any simulated release write. The success case issued one upload and one publish against the simulated draft with a macOS asset already present. Logs and captures are under `target/windows-acceptance/rehearsal-65d75b6/`.
+
+The first GitHub release and remote Actions check are still open. The rehearsal used a local origin and simulated GitHub responses.

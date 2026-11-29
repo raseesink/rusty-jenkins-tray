@@ -11,8 +11,8 @@
 
 ## 3. Windows release script
 
-- [ ] 3.1 Add `scripts/release-windows.ps1` with the same precondition checks as 2.1; verify refusals on the Windows machine the same way
-- [ ] 3.2 Add static-CRT MSVC release build, `package-windows` and `verify-windows-package.ps1` gate writing `target/release-out/<version>/RustyJenkinsTray-windows-x64-<version>.zip` and `windows-smoke` captures; verify that a forced verifier failure (e.g. a pre-existing captures directory) exits non-zero before any `gh` write
+- [x] 3.1 Add `scripts/release-windows.ps1` with the same precondition checks as 2.1; verify refusals on the Windows machine the same way
+- [x] 3.2 Add static-CRT MSVC release build, `package-windows` and `verify-windows-package.ps1` gate writing `target/release-out/<version>/RustyJenkinsTray-windows-x64-<version>.zip` and `windows-smoke` captures; verify that a forced verifier failure (e.g. a pre-existing captures directory) exits non-zero before any `gh` write
 - [x] 3.3 Add the shared draft/upload/publish logic; verify the script parses with `pwsh -NoProfile -Command "[ScriptBlock]::Create((Get-Content -Raw scripts/release-windows.ps1)) | Out-Null"`
 
 ## 4. Documentation
@@ -26,4 +26,4 @@
 - [ ] 5.1 Tag and push `v0.1.0`, run the macOS script then the Windows script; verify `gh release view v0.1.0 --json isDraft,assets` shows a published release with exactly the two platform zips and `gh run list -L 3` shows no new Actions run
 - [x] 5.2 Run `openspec validate local-manual-release --strict` and verify it passes
 
-The [local release review](../../../docs/reviews/exact-manual-release-assets.md) records the real macOS release ZIP, refusal checks, PowerShell fixture results and the remaining native Windows and GitHub acceptance.
+The [local release review](../../../docs/reviews/exact-manual-release-assets.md) records the real macOS and Windows release ZIPs, refusal checks, PowerShell fixture results and the remaining GitHub acceptance.
