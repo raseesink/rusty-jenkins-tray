@@ -6,4 +6,7 @@
 ## 2. Review and archive
 
 - [x] 2.1 Review queue shutdown, failure isolation and ownership, address findings, and run macOS native coverage and Windows cross-link checks.
-- [ ] 2.2 Document the evidence, sync the requirement and archive the change.
+- [x] 2.2 Document the evidence, sync the requirement and archive the change.
+
+See the [review](../../../../docs/reviews/persist-desktop-runtime-failures.md)
+for macOS coverage and Windows link evidence.
