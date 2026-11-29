@@ -142,7 +142,7 @@ Settings offers separate opt-in alert/sound preferences and Check/Allow/Test con
 
 ## Build details
 
-Each job shows last-success and last-failure references with UTC scheduling timestamps. **Build details** expands with mouse or keyboard to show the observed build result/running state, scheduling timestamp, reported duration, estimate, description, causes and Jenkins-reported culprits. Hover raw status for the same bounded details. Expansion performs no network request and stays independent per job; acknowledgement does not rewrite the raw values.
+Each job shows last-success and last-failure references with UTC scheduling timestamps. **Build details** expands with mouse or keyboard to show the observed build result or running state, scheduling timestamp, reported duration, estimate, description, and causes. It identifies Jenkins-reported culprits for the latest build and groups any names for the last success and last failure under their own build numbers. Hover raw status for the bounded latest-build details. Expansion uses the accepted snapshot and stays independent per job. Acknowledgement preserves the raw values.
 
 **Build details** also shows the full Jenkins project address used by **Open
 project**. Use **Copy project address** to copy it, including the controller

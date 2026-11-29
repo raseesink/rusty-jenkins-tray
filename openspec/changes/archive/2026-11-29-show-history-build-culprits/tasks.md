@@ -5,5 +5,5 @@
 
 ## 2. Review and finalize
 
-- [ ] 2.1 Run formatting, strict Clippy, complete tests and strict production coverage. Inspect the native details in light and dark themes at a readable window size.
-- [ ] 2.2 Review the diff and fix findings. Record platform evidence, sync the delta into `job-build-details`, and archive the change.
+- [x] 2.1 Run formatting, strict Clippy, complete tests and strict production coverage. Inspect the native details in light and dark themes at a readable window size.
+- [x] 2.2 Review the diff and fix findings. Record platform evidence, sync the delta into `job-build-details`, and archive the change.
