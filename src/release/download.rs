@@ -121,6 +121,10 @@ pub(super) fn open_saved_archive(path: &Path) -> io::Result<(File, u64)> {
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(path)?
     };
+    checked_archive_handle(file)
+}
+
+fn checked_archive_handle(file: File) -> io::Result<(File, u64)> {
     let length = require_regular_archive(file.metadata())?.len();
     Ok((file, length))
 }
@@ -418,3 +422,7 @@ impl Drop for DownloadService {
         self.join();
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "../../tests/support/windows_archive_handle.rs"]
+mod windows_archive_handle;

@@ -1,5 +1,16 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn windows_file_boundary_rejects_nonlocal_sound_and_unusable_system_root() {
+    let unc = Path::new(r"\\example.invalid\share\sound.wav");
+    assert_eq!(preview(unc), Err(SoundError::Path));
+    let local = Path::new(r"C:\fixture\sound.wav");
+    for root in [None, Some("relative".into())] {
+        assert_eq!(play_windows(local, root), Err(SoundError::Playback));
+    }
+}
+
 #[test]
 fn preview_rejects_relative_paths_and_non_wav_extensions() {
     let temp = tempfile::tempdir().unwrap();

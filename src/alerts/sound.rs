@@ -102,6 +102,11 @@ fn play(path: &Path) -> Result<(), SoundError> {
 
 #[cfg(target_os = "windows")]
 fn play(path: &Path) -> Result<(), SoundError> {
+    play_windows(path, std::env::var_os("SystemRoot"))
+}
+
+#[cfg(target_os = "windows")]
+fn play_windows(path: &Path, system_root: Option<std::ffi::OsString>) -> Result<(), SoundError> {
     use base64::Engine;
     use std::path::{Component, PathBuf, Prefix};
     use subprocess::windows::{CREATE_NO_WINDOW, ExecExt};
@@ -110,7 +115,7 @@ fn play(path: &Path) -> Result<(), SoundError> {
     {
         return Err(SoundError::Path);
     }
-    let root = PathBuf::from(std::env::var_os("SystemRoot").ok_or(SoundError::Playback)?);
+    let root = PathBuf::from(system_root.ok_or(SoundError::Playback)?);
     if !root.is_absolute() {
         return Err(SoundError::Playback);
     }
