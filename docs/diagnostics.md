@@ -16,8 +16,28 @@ Opening About clears pending destructive confirmations and credential/build-opti
 
 After acquiring exclusive settings ownership, normal launches write a sidecar beside the **resolved settings file**, appending `.startup-journal` to its filename. For example, `settings.json` uses `settings.json.startup-journal` in the same directory. This follows the standard OS configuration location described in [desktop instructions](desktop.md), or the `--config` override, including its resolved symlink target. Smoke runs and duplicate launches never write it. Settings filenames ending in `.startup-journal` (case-insensitive, after resolving aliases) are reserved and rejected before settings access.
 
-The file contains only fixed newline-delimited categories: `startup`, `ready` (services prepared), `completed` (native window execution returned successfully), `failed` (preparation or window execution returned an error), `previous session incomplete`, and `history reset`. It contains no dates, timestamps, machine/user names, addresses, settings values, paths, credentials or exception text. At most the latest 64 records are retained in order, replaced atomically. Only 4097 bytes of old history are read; content exceeding 4096 bytes, invalid UTF-8, unknown records, missing final newline or more than 64 records resets history to the fixed reset observation. Nonregular destinations, including symlinks, are rejected.
+The file contains fixed newline-delimited categories for `startup`, `ready`
+(services prepared), `completed` (the native window returned successfully),
+`failed` (preparation or the native window returned an error), `worker failed`,
+`tray failed`, `previous session incomplete`, and `history reset`. It contains
+no dates, machine or user names, addresses, settings values, paths, credentials,
+or exception text. Atomic replacement retains at most the latest 64 records.
+The reader takes at most 4097 bytes. More than 4096 bytes, invalid UTF-8,
+unknown records, a missing final newline, or more than 64 records resets
+history. Nonregular destinations, including symlinks, are rejected.
 
-A previous final `startup` or `ready` observation yields `previous session incomplete` on the next launch. This can follow a crash, forced termination, power loss or a failed final journal write; it does **not** establish a crash or its cause. Recording is best effort and cannot guarantee evidence after a disk or power failure. Argument/bundle/ownership errors before session admission, panic stacks and individual service errors are not retained. `ready` does not prove that the OS displayed a window, tray icon or notification.
+When the desktop sees a terminal worker or tray failure, it sends one record
+per category to a background writer. Accepted records drain before the final
+session observation. A journal ending in `startup`, `ready`, `worker failed`,
+or `tray failed` yields `previous session incomplete` on the next launch.
+A crash, forced termination, power loss, or failed final write can leave that
+history. The record identifies the missing terminal observation. Argument,
+bundle, and ownership errors before admission, panic stacks, and individual
+Jenkins read errors stay outside this history.
 
-Read/write failures emit only `Startup diagnostics unavailable; monitoring can continue.` on stderr and do not alter the desktop launch result. Local filesystem operations can still delay startup or shutdown if storage stalls. The journal is local support evidence, not a tamper-proof audit log. To clear it, quit the application and delete the sidecar; the next admitted launch creates a fresh one. It is not automatically copied or uploaded; review it before sharing it manually.
+Journal failures try to emit the fixed message `Startup diagnostics unavailable;
+monitoring can continue.` on stderr. The desktop launch result is independent
+of journal and stderr availability. Storage can delay startup or the final
+drain after the window exits, and forced termination can lose queued records.
+To clear the local evidence, quit the app and delete the sidecar. The next
+admitted launch creates a fresh one. Review the file before sharing it manually.

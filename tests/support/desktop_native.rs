@@ -923,6 +923,47 @@ fn runtime_journal_persists_terminal_desktop_failures_once_during_the_session() 
 }
 
 #[test]
+fn runtime_journal_drains_accepted_records_before_the_terminal_write() {
+    use crate::diagnostics::startup::{
+        Lifecycle, RuntimeFailure, StartupJournal, with_runtime_journal,
+    };
+
+    for storage_fails in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let settings = root.path().join("settings.json");
+        let owner = super::super::instance::InstanceGuard::acquire(&settings)
+            .unwrap()
+            .unwrap();
+        let path = root.path().join("settings.json.startup-journal");
+        let mut journal = StartupJournal::start(owner.configuration_path()).unwrap();
+        journal.record(Lifecycle::Ready).unwrap();
+        if storage_fails {
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+        }
+        let result = with_runtime_journal(Some(&mut journal), |recorder| {
+            recorder.unwrap().record(RuntimeFailure::Tray);
+            Err::<(), _>(DesktopError::Window)
+        });
+        assert_eq!(result, Err(DesktopError::Window));
+        if storage_fails {
+            assert!(path.is_dir());
+            std::fs::remove_dir(&path).unwrap();
+        } else {
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "startup\nready\ntray failed\n"
+            );
+        }
+        journal.record(Lifecycle::Failed).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "startup\nready\ntray failed\nfailed\n"
+        );
+    }
+}
+
+#[test]
 fn tray_menu_has_recognizable_pages_and_settings_requires_storage() {
     for available in [false, true] {
         assert_eq!(

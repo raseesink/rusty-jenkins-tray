@@ -188,7 +188,10 @@ pub(crate) fn nonfatal<T>(result: io::Result<T>) -> Option<T> {
     match result {
         Ok(value) => Some(value),
         Err(_) => {
-            eprintln!("Startup diagnostics unavailable; monitoring can continue.");
+            let _ = writeln!(
+                io::stderr(),
+                "Startup diagnostics unavailable; monitoring can continue."
+            );
             None
         }
     }

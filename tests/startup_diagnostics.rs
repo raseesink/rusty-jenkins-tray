@@ -48,6 +48,26 @@ fn restart_preserves_runtime_failure_as_incomplete_history() {
 }
 
 #[test]
+fn an_unwritable_diagnostic_stream_preserves_the_launch_exit_result() {
+    use std::process::{Command, Stdio};
+
+    let directory = tempfile::tempdir().unwrap();
+    let settings = directory.path().join("settings.json");
+    fs::write(&settings, "invalid settings").unwrap();
+    fs::create_dir(directory.path().join("settings.json.startup-journal")).unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_rusty-jenkins-tray"))
+        .arg("--config")
+        .arg(&settings)
+        .stderr(Stdio::from(writer))
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+    assert_eq!(fs::read_to_string(settings).unwrap(), "invalid settings");
+}
+
+#[test]
 fn corrupt_oversized_or_excessive_input_resets_without_copying_private_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings");
