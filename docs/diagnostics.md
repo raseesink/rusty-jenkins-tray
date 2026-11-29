@@ -40,4 +40,5 @@ monitoring can continue.` on stderr. The desktop launch result is independent
 of journal and stderr availability. Storage can delay startup or the final
 drain after the window exits, and forced termination can lose queued records.
 To clear the local evidence, quit the app and delete the sidecar. The next
-admitted launch creates a fresh one. Review the file before sharing it manually.
+admitted launch creates a fresh one. The app never uploads the sidecar. Review
+the file before sharing it manually.

@@ -5,5 +5,5 @@
 
 ## 2. Review and archive
 
-- [ ] 2.1 Review queue shutdown, failure isolation and ownership, address findings, and run macOS native coverage and Windows cross-link checks.
+- [x] 2.1 Review queue shutdown, failure isolation and ownership, address findings, and run macOS native coverage and Windows cross-link checks.
 - [ ] 2.2 Document the evidence, sync the requirement and archive the change.

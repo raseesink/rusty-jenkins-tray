@@ -38,11 +38,14 @@ enum RuntimeMessage {
     Finish,
 }
 
-pub(crate) struct RuntimeRecorder(Sender<RuntimeMessage>);
+#[derive(Default)]
+pub(crate) struct RuntimeRecorder(Option<Sender<RuntimeMessage>>);
 
 impl RuntimeRecorder {
     pub(crate) fn record(&self, failure: RuntimeFailure) {
-        let _ = self.0.send(RuntimeMessage::Failure(failure));
+        if let Some(sender) = &self.0 {
+            let _ = sender.send(RuntimeMessage::Failure(failure));
+        }
     }
 }
 
@@ -56,10 +59,10 @@ impl Drop for FinishRuntime {
 
 pub(crate) fn with_runtime_journal<T>(
     journal: Option<&mut StartupJournal>,
-    run: impl FnOnce(Option<RuntimeRecorder>) -> T,
+    run: impl FnOnce(RuntimeRecorder) -> T,
 ) -> T {
     let Some(journal) = journal else {
-        return run(None);
+        return run(RuntimeRecorder::default());
     };
     thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
@@ -74,7 +77,7 @@ pub(crate) fn with_runtime_journal<T>(
                     nonfatal(journal.persist());
                 }
             });
-        let recorder = nonfatal(writer).map(|_| RuntimeRecorder(sender.clone()));
+        let recorder = RuntimeRecorder(nonfatal(writer).map(|_| sender.clone()));
         let _finish = FinishRuntime(sender);
         run(recorder)
     })

@@ -942,7 +942,7 @@ fn runtime_journal_drains_accepted_records_before_the_terminal_write() {
             std::fs::create_dir(&path).unwrap();
         }
         let result = with_runtime_journal(Some(&mut journal), |recorder| {
-            recorder.unwrap().record(RuntimeFailure::Tray);
+            recorder.record(RuntimeFailure::Tray);
             Err::<(), _>(DesktopError::Window)
         });
         assert_eq!(result, Err(DesktopError::Window));
