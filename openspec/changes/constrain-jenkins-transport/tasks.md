@@ -1,0 +1,9 @@
+## 1. Establish and enforce the transport boundary
+
+- [ ] 1.1 Add failing tests for typed client construction and the real private-root, unknown-issuer, and hostname-mismatch outcomes.
+- [ ] 1.2 Implement typed transport options and migrate all builder callers. Verify explicit proxy routing, redacted errors, and existing no-redirect and one-shot action behavior.
+
+## 2. Review and finalize
+
+- [ ] 2.1 Run formatting, strict Clippy, complete tests with strict coverage, and the three pinned Jenkins profiles on the native Windows host.
+- [ ] 2.2 Review the change, fix findings, document platform evidence, sync the spec, and archive the change.
