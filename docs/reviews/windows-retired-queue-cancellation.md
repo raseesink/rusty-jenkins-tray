@@ -1,0 +1,9 @@
+# Windows retired queue cancellation review
+
+The Windows run at `65d75b6` passed the live core and plugin hierarchy profiles. The scoped profile reached the first retired queue request and received `Uncertain` with the four-second fixture deadline. An ordinary repeat passed. A timed Windows experiment with Java in interpreter mode reproduced `Uncertain` at a two-second deadline. A separate fresh controller with a ten-second deadline returned HTTP 500 in about 3.35 seconds, and the rest of the scoped profile passed. The experiment shows how a slow response can produce the initial verdict. The initial run did not record the underlying transport error.
+
+The scoped administrator fixture now uses the desktop's existing ten-second deadline. Review confirmed that each cancellation still uses its exact observed ID once, that each explicitly requested retired ID must yield HTTP 500 for this pinned controller, and that an independent read confirms the replacement is still queued. The production client and the core and hierarchy fixture deadlines are unchanged.
+
+At `cfed2d0f63d25afea5a4d379b1a85a6a2eb845b8`, the native Windows x64 core, hierarchy and scoped permission tests passed against Jenkins 2.580.2 and OpenJDK 25 with the verified plugin pins. Each profile confirmed cleanup. The ordinary Windows suite passed 666 test executions plus four desktop, four credential and one audio fixture. Formatting, strict Clippy and the extracted-package smoke passed. Production coverage was 11,138/11,138 lines, 1,190/1,190 functions and 16,980/16,980 regions.
+
+The local logs are under `target/windows-acceptance/live-65d75b6/`, `target/windows-acceptance/live-cfed2d0/` and `target/windows-acceptance/win-cfed2d0-live/`. The exact-revision run covers Windows. The earlier macOS fixture evidence remains in the [scoped queue review](scoped-queue-cancellation-acceptance.md).

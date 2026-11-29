@@ -246,3 +246,11 @@ This closes the outstanding hosted/Windows execution gap for these exact
 fixture profiles. It does not establish SCM indexing/checkout, other Jenkins
 versions or permission schemes, user notification delivery, login sessions,
 desktop coverage or package verification; those have separate evidence gates.
+
+## Local Windows acceptance (2026-11-29)
+
+All three disposable profiles passed again on a Windows x64 MSVC checkout at
+`cfed2d0`, including both retired-ID checks and replacement protection. The
+scoped administrator fixture now uses the desktop action deadline after a
+Windows run exposed a timing-sensitive result. See the
+[native Windows review](reviews/windows-retired-queue-cancellation.md).
