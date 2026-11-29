@@ -36,6 +36,7 @@ function Start-Process {
 function Assert([bool]$condition, [string]$message) { if (-not $condition) { throw $message } }
 $root = Join-Path ([IO.Path]::GetTempPath()) ('rusty-verifier-test-' + [guid]::NewGuid())
 $priorSystemRoot = $env:SystemRoot
+$priorProcessDirectory = [Environment]::CurrentDirectory
 try {
     New-Item -ItemType Directory -Path $root | Out-Null
     if (-not $IsWindows) {
@@ -47,7 +48,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Unable to prepare byte-comparison fixture.' }
         $env:SystemRoot = Split-Path $system
     }
-    foreach ($global:RustyVerifierMode in @('success', 'entries', 'identity', 'digest', 'bytes', 'exit', 'timeout', 'capture', 'stale', 'corrupt', 'case')) {
+    foreach ($global:RustyVerifierMode in @('success', 'relative', 'entries', 'identity', 'digest', 'bytes', 'exit', 'timeout', 'capture', 'stale', 'corrupt', 'case')) {
         $case = Join-Path $root $global:RustyVerifierMode
         New-Item -ItemType Directory -Path $case | Out-Null
         $built = Join-Path $case 'built.exe'
@@ -75,9 +76,21 @@ try {
         $global:RustyVerifierObservedProcess = $null
         $global:RustyVerifierWorkingDirectory = $null
         $failed = $false
-        try { & "$PSScriptRoot/verify-windows-package.ps1" -Executable $built -Archive $archive -Version '0.1.0' -Captures $captures }
+        $captureArgument = $captures
+        if ($global:RustyVerifierMode -eq 'relative') {
+            [Environment]::CurrentDirectory = $root
+            $captureArgument = 'captures with spaces'
+        }
+        Push-Location -LiteralPath $case
+        try { & "$PSScriptRoot/verify-windows-package.ps1" -Executable $built -Archive $archive -Version '0.1.0' -Captures $captureArgument }
         catch { $failed = $true; Write-Output "$global:RustyVerifierMode rejected: $($_.Exception.Message)" }
-        Assert ($failed -eq ($global:RustyVerifierMode -ne 'success')) "Unexpected result for $global:RustyVerifierMode"
+        finally { Pop-Location }
+        $shouldPass = $global:RustyVerifierMode -in @('success', 'relative')
+        Assert ($failed -ne $shouldPass) "Unexpected result for $global:RustyVerifierMode"
+        if ($shouldPass) {
+            Assert (Test-Path -LiteralPath (Join-Path $captures 'desktop-smoke-light.png')) 'Expected capture under the PowerShell location.'
+            Assert (-not (Test-Path -LiteralPath (Join-Path $root 'captures with spaces'))) 'Unexpected capture under the process directory.'
+        }
         if ($null -ne $global:RustyVerifierObservedProcess) {
             Assert $global:RustyVerifierObservedProcess.Disposed 'Process handle leaked.'
             Assert (-not (Test-Path -LiteralPath $global:RustyVerifierWorkingDirectory)) 'Extraction directory leaked.'
@@ -89,5 +102,6 @@ try {
     Write-Output 'Windows package verifier contract tests passed (simulated process).'
 } finally {
     $env:SystemRoot = $priorSystemRoot
+    [Environment]::CurrentDirectory = $priorProcessDirectory
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }

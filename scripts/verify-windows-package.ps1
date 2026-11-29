@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $built = (Resolve-Path -LiteralPath $Executable).Path
 $archivePath = (Resolve-Path -LiteralPath $Archive).Path
-if (Test-Path -LiteralPath $Captures) { throw 'Choose a new captures directory.' }
-$capturePath = [IO.Path]::GetFullPath($Captures)
+$capturePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Captures)
+if (Test-Path -LiteralPath $capturePath) { throw 'Choose a new captures directory.' }
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('rusty-package-' + [guid]::NewGuid())
 $process = $null
 try {
