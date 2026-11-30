@@ -17,7 +17,7 @@ at the status item. Windows runtime is outside this verification step.
   the test and recording separate interactive menu-bar observations.
 - Poll the child across the existing smoke deadline. Cleanup owns only the
   launched child and waits for termination, including on assertion failure.
-- Inspect WindowServer metadata for the owned preview process. Glow orders the
+- Sample WindowServer metadata throughout the owned preview run. Glow orders the
   root viewport onscreen on its first paint. When macOS asks for UI from a
   hidden session, send a hide command that applies after that paint and omit the
   monitor contents from the frame. Explicit reveal uses the normal tray action.

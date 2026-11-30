@@ -154,7 +154,7 @@ Combine native and headless execution for the full project coverage gate:
 bash scripts/coverage.sh
 ```
 
-The script cleans old profiles, runs all default tests (including expected CLI failure), explicitly runs the ignored native smoke tests against the instrumented executables, then enforces 100% line/function/region coverage. Using the test-built executable keeps one dependency-feature graph for UI tests and native runtime coverage. There are no project-source exclusions. Native startup, adapter setters, executable and event loop are included. Native smoke is additional runtime evidence and does not establish every OS event or branch. Windows runtime verification must be recorded separately from macOS results.
+The script cleans old profiles, runs all default tests (including expected CLI failure), explicitly runs the ignored native smoke tests against the instrumented executables, then enforces 100% line/function/region coverage. The signed macOS smoke also uses Apple's Swift compiler for a WindowServer probe of the background preview's visibility. Using the test-built executable keeps one dependency-feature graph for UI tests and native runtime coverage. There are no project-source exclusions. Native startup, adapter setters, executable and event loop are included. Native smoke is additional runtime evidence and does not establish every OS event or branch. Windows runtime verification must be recorded separately from macOS results.
 
 ## Framework decision
 

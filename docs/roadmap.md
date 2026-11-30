@@ -417,6 +417,13 @@ The extracted Windows package passed native smoke, the hidden preview passed
 its launch check, and the full Windows gate reported 100% production
 coverage. See the [native tray preview review](reviews/preview-native-tray.md).
 
-The next platform milestone is to run the preview in the macOS menu bar and
-verify macOS coverage. The interactive Windows toast probe, independently
-pinned publisher-signed packages and production feed trust also remain open.
+**macOS tray preview runtime verified (2026-11-30).** A WindowServer check
+found that the background launch showed its monitor. The fix passed repeated
+native visibility checks, the signed-bundle preview and 100% production
+coverage. The native smoke exercised sixteen status item updates while hidden.
+Direct inspection of the menu-bar animation and clicks on the preview menu
+remain open on a desktop with the necessary access. See the
+[macOS tray preview review](reviews/verify-macos-tray-preview.md).
+
+The interactive Windows toast probe, independently pinned publisher-signed
+packages and production feed trust remain open.

@@ -2260,6 +2260,23 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     let dark = fs::read(captures.join("desktop-smoke-dark.png")).unwrap();
     assert!(!light.is_empty());
     assert_ne!(light, dark);
+    let window_probe = directory.path().join("window-probe");
+    let compile = Command::new("/usr/bin/swiftc")
+        .arg("-module-cache-path")
+        .arg(directory.path().join("swift-cache"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/macos_preview_window.swift"
+        ))
+        .arg("-o")
+        .arg(&window_probe)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
     let preview_dir = directory.path().join("preview");
     fs::create_dir(&preview_dir).unwrap();
     let mut preview = OwnedChild(
@@ -2269,8 +2286,13 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
             .spawn()
             .unwrap(),
     );
-    // Allow the preview to run past the native smoke watchdog (20 seconds).
-    let deadline = Instant::now() + Duration::from_secs(21);
+    let mut probe = OwnedChild(
+        Command::new(&window_probe)
+            .arg(preview.0.id().to_string())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         assert_eq!(
             preview.0.try_wait().unwrap(),
@@ -2281,27 +2303,16 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
             fs::read_dir(&preview_dir).unwrap().next().is_none(),
             "bundled tray preview wrote files in its working directory"
         );
-        if Instant::now() >= deadline {
+        if let Some(status) = probe.0.try_wait().unwrap() {
+            assert!(status.success(), "WindowServer visibility check failed");
             break;
         }
+        assert!(
+            Instant::now() < deadline,
+            "WindowServer visibility check timed out"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
-    let visibility = Command::new("/usr/bin/swift")
-        .arg("-module-cache-path")
-        .arg(directory.path().join("swift-cache"))
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/macos_preview_window.swift"
-        ))
-        .arg(preview.0.id().to_string())
-        .output()
-        .unwrap();
-    assert!(
-        visibility.status.success(),
-        "{}",
-        String::from_utf8_lossy(&visibility.stderr)
-    );
-    assert!(preview.0.try_wait().unwrap().is_none());
     drop(preview);
     assert_eq!(snapshot(&destination), before);
     assert_eq!(snapshot(&restored_app), before);
