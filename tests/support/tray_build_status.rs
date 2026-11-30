@@ -200,6 +200,21 @@ fn empty_tray_build_status_returns_to_about_and_hiding_dismisses_it() {
 }
 
 #[test]
+fn tray_build_status_keeps_an_observation_but_omits_an_unconfigured_address() {
+    let (mut desktop, monitor, _) = setup(Configuration::default());
+    let ctx = egui::Context::default();
+    monitor.borrow_mut().updates.push(update(0));
+    desktop.tick(&ctx, 0);
+    desktop.action(Action::DisplayBuildStatus, &ctx);
+    let h = Harness::new_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+
+    assert!(h.query_by_label("Platform / API").is_some());
+    assert!(h.query_by_label("Unknown controller").is_some());
+    assert!(h.query_by_label("https://ci.example/").is_none());
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
 fn interrupted_monitoring_suppresses_obsolete_activity_in_status_view() {
     let (desktop, monitor, _) = setup(config());
     let mut h = Harness::new_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
