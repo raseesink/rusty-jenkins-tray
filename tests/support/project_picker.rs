@@ -11,6 +11,23 @@ impl crate::desktop::projects::DiscoverySource for Source {
     }
 }
 #[test]
+fn rejected_project_route_preserves_the_category_and_server_draft() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut settings = ControllerSettings::open(&path).unwrap();
+    settings.category = Category::General;
+    settings.name = "Unsent name".into();
+    settings.url = "https://draft.example/".into();
+
+    assert!(!settings.open_project_picker("https://missing.example/"));
+    assert_eq!(settings.category, Category::General);
+    assert_eq!(settings.name, "Unsent name");
+    assert_eq!(settings.url, "https://draft.example/");
+    assert!(!settings.focus_project_search);
+    assert!(!path.exists());
+}
+
+#[test]
 fn obsolete_results_and_closed_producers_do_not_replace_the_current_view() {
     let directory = tempfile::tempdir().unwrap();
     let mut editor = ControllerSettings::open(&directory.path().join("settings.json")).unwrap();
