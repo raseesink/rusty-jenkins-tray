@@ -405,7 +405,12 @@ groups and filtered results. Search receives keyboard focus, and returning to
 the monitor preserves disclosure and monitoring selections. See the
 [monitor project management review](reviews/manage-projects-from-monitor.md).
 
-The next milestone is an exact-revision run on a signed-in Windows x64 MSVC
-desktop, including the owned startup error dialog, extracted-package smoke
-and the interactive toast probe. The update check also needs independently
-pinned publisher-signed packages and production feed trust.
+**Tray icon redesign completed on Windows (2026-11-30).** The shared health
+badge has antialiased edges, a persistent running ring and a two-second sweep.
+Windows x64 passed strict 100% coverage and extracted-package smoke, including
+all sixteen native icon updates while hidden. See the
+[tray icon review](reviews/polish-tray-status-icons.md).
+
+The next platform milestone is to verify the redesign in the macOS menu bar
+and run the macOS coverage gates. The interactive Windows toast probe, independently
+pinned publisher-signed packages and production feed trust also remain open.

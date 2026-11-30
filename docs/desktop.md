@@ -73,7 +73,14 @@ batch with monitored jobs. The time is in UTC. Read errors still count as
 attempts and remain visible on the affected jobs. Cancelled, obsolete and empty
 batches leave the previous time in place, and the label starts empty each session.
 
-Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows/focuses it; the menu also offers Settings, About, Hide window, Refresh and Quit. Settings/About open the existing session at that page without refreshing. Settings is disabled in hosts without a settings store. Page navigation clears unsent confirmations and sensitive drafts, while accepted work continues. Active or uncertain import commits take precedence and remain visible in Settings. The tray uses the shared health icon and tooltip, updating all eight building frames every 125ms. eframe's logic callback continues while the window is hidden. A tray update failure brings the window back and disables hiding. Closing without a healthy tray quits.
+Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows and focuses it. The menu also offers Settings, About, Hide window, Refresh and Quit. Settings and About open the existing session at that page without refreshing. Settings is disabled in hosts without a settings store. Page navigation clears unsent confirmations and sensitive drafts while accepted work continues. Active or uncertain import commits take precedence and remain visible in Settings.
+
+On macOS and Windows, a smooth-edged badge shows build health. During a build,
+a highlight sweeps around the surrounding ring in a two-second loop, including
+while the window is hidden. The ring identifies a running build even when the
+shell displays a single frame. A small amber badge indicates a stuck job.
+A tray update failure brings the window back and disables hiding. Closing
+without a healthy tray quits.
 
 Right-click a job title for its actions in either monitor layout. With a job
 title focused, press the Menu key or Shift+F10, use the arrows to choose an
@@ -106,7 +113,7 @@ Quit requests worker stop and keeps the event loop running until the current ope
 cargo run --locked -- --smoke
 ```
 
-Smoke mode uses in-memory fixture jobs and never reads user settings or credentials. It creates a real window/tray, refreshes, captures the app's own light/dark window, hides/reopens and quits. It requires all eight animation frames, an accepted report, both captures, hidden/reopened states and clean worker shutdown. Missing evidence fails the command. Images default to `target/desktop-smoke-light.png` and `target/desktop-smoke-dark.png`. Use `--smoke-output DIR` with `--smoke` to choose another directory; the app creates it before opening the window. `--require-bundle` additionally requires the expected macOS runtime app identity.
+Smoke mode uses in-memory fixture jobs and never reads user settings or credentials. It creates a real window and tray, refreshes, captures the app's light and dark window, hides and reopens it, then quits. It requires all sixteen animation frames to reach the native tray adapter while hidden, an accepted report, both captures, hidden and reopened states, and clean worker shutdown. Missing evidence fails the command. Images default to `target/desktop-smoke-light.png` and `target/desktop-smoke-dark.png`. Use `--smoke-output DIR` with `--smoke` to choose another directory. The app creates it before opening the window. `--require-bundle` additionally requires the expected macOS runtime app identity.
 
 `--smoke --background` additionally proves the fixture session starts hidden, then opens for the first capture and completes the same tray lifecycle. Smoke skips real instance ownership as well as user configuration/credential access. The coverage gate explicitly runs both foreground and background native smoke tests; their output files are isolated for the background test.
 

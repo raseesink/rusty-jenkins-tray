@@ -6,4 +6,4 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Review actual-size artwork against light and dark backgrounds, fix defects and run widget, native smoke and strict coverage checks. Record observed Windows and macOS results separately.
+- [x] 2.1 Review actual-size artwork against light and dark backgrounds, fix defects and run widget, native smoke and strict coverage checks. Record observed Windows and macOS results separately.

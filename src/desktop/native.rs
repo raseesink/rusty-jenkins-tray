@@ -273,11 +273,13 @@ impl eframe::App for NativeApp {
                 );
             }
         }
-        let animation_ms = if self.smoke {
-            smoke_elapsed(self.smoke_flags.load(Ordering::Relaxed))
-        } else {
-            ms
+        let animation_ms = match (self.smoke, phase) {
+            (true, 2) => smoke_elapsed(self.smoke_flags.load(Ordering::Relaxed)),
+            // Start on a different frame so hiding forces an actual first update.
+            (true, _) => (tray::FRAME_COUNT - 1) * tray::FRAME_INTERVAL_MS,
+            (false, _) => ms,
         };
+        let previous_frame = self.desktop.last_frame;
         self.desktop.tick(ctx, animation_ms);
         // Drain terminal tray actions before considering an external reveal request.
         if !self.desktop.quitting
@@ -308,6 +310,7 @@ impl eframe::App for NativeApp {
                 flags |= 8;
             }
             if phase == 2
+                && self.desktop.last_frame != previous_frame
                 && let Some((status, frame)) = self.desktop.last_frame
                 && status.building
             {

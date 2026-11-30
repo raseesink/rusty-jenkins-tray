@@ -542,6 +542,21 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
             harness.state_mut().epoch = Instant::now() - Duration::from_secs(8);
             harness.step();
             assert_eq!(harness.state().phase, phase);
+            if phase == 1 {
+                assert_eq!(harness.state().desktop.last_frame.unwrap().1, 15);
+                assert_eq!(
+                    harness.state().smoke_flags.load(Ordering::Relaxed) & 0xffff00,
+                    0
+                );
+            }
+            if phase == 2 {
+                assert!(!harness.state().desktop.visible);
+                assert_eq!(harness.state().desktop.last_frame.unwrap().1, 0);
+                assert_eq!(
+                    harness.state().smoke_flags.load(Ordering::Relaxed) & 0xffff00,
+                    0x100
+                );
+            }
         }
         while !harness.state().desktop.closed {
             assert!(Instant::now() < until);
