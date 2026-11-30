@@ -71,7 +71,7 @@ pub struct ControllerSettings {
     pub name: String,
     pub url: String,
     removing: bool,
-    certificate: certificate::Editor,
+    certificate: Option<certificate::Editor>,
     pub error: Option<SettingsError>,
     pub presentation_error: Option<ConfigError>,
     pub notification_error: Option<ConfigError>,
@@ -303,7 +303,7 @@ impl ControllerSettings {
                 });
                 changed |= self.certificate_panel(right, available);
             }
-            if let Some(error) = self.error {
+            if self.certificate.is_none() && let Some(error) = self.error {
                 right.colored_label(right.visuals().error_fg_color, error.to_string());
             }
         });

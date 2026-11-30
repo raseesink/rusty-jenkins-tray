@@ -4,13 +4,15 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use x509_parser::parse_x509_certificate;
 
+pub(crate) const MAX_CONTROLLER_CERTIFICATE_PEM_BYTES: usize = 32 * 1024;
+
 /// One public CA certificate, canonicalized to DER for equality and fingerprinting.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ControllerCertificate(Arc<[u8]>);
 
 impl ControllerCertificate {
     pub fn from_pem(pem: &str) -> Result<Self, ConfigError> {
-        if pem.len() > 32 * 1024 {
+        if pem.len() > MAX_CONTROLLER_CERTIFICATE_PEM_BYTES {
             return Err(ConfigError::InvalidCertificate);
         }
         let body = pem

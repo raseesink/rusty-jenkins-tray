@@ -41,6 +41,25 @@ Unknown fields and unsupported versions are rejected. Loaded controller and sele
 
 The store creates missing parent directories and uses atomicwrites to sync a temporary file and replace the destination in the same directory. Readers see complete old or new JSON. Failed mutations never write; save failures retain old in-memory state. A filesystem error after replacement (for example a directory-sync error) can leave a complete new file on disk, so reopen the store to resolve uncertain disk state after a storage error.
 
+## Private Jenkins certificate authorities
+
+For a saved HTTPS server, open **Settings → HTTPS trust → Add CA certificate**.
+Paste one public CA certificate in PEM format, up to 32 KiB, and choose
+**Review certificate**. Compare the displayed SHA-256 fingerprint with a value
+from your Jenkins administrator before choosing **Save CA certificate**.
+The same section shows the saved fingerprint and offers replacement and removal.
+
+The trust root applies to polling, project discovery and build actions for the
+saved address, including its Jenkins context path. TLS still checks the
+hostname and certificate chain. Removing the certificate restores platform
+trust. Changing the server address clears its additional certificate and a
+display-name edit preserves it. Legacy imports use platform trust.
+
+The optional server field `ca_certificate_pem` stores a copy of the public
+certificate in version-two settings. Older settings default to platform trust.
+For a downgrade to a strict reader that predates the field, remove the
+certificate in Settings or remove the field from a backup copy first.
+
 Own one writable store per path. The desktop now takes an OS-backed exclusive guard before opening its resolved settings target and retains it through shutdown; duplicate launches never open a second store. The adjacent `.instance.lock` file remains after exit and must not be deleted to bypass a live owner. Direct `ConfigStore` consumers and external editors do not participate in that protocol. See [desktop lifecycle](desktop.md). Tests exercise actual local files and child-process locking/recovery; Windows CI is configured but has not run.
 
 Notification event IDs are `started`, `successful`, `regressed`, `fixed`, `improved`, `still_failing`, `still_unstable` and `aborted`. Version two requires the notification object and both fields; unknown kinds/fields and wrong types are rejected. Version one permits only its original fields, loads with recording enabled/no muted kinds, and is left unchanged on open. The next successful mutation writes version two atomically. Older binaries reject version-two documents; keep an older-format copy when planning a downgrade. Activity entries and build acknowledgements remain session-only. Each selected project accepts an optional boolean `acknowledged`, defaulting to false in version one and two. Project acknowledgements persist atomically in version two; endpoint/name edits retain them and deselection/removal discards them. Older readers that reject this field require an exported copy with the field removed before downgrade.

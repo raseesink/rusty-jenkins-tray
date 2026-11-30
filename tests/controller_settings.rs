@@ -7,21 +7,30 @@ use std::path::Path;
 
 #[test]
 fn ca_certificate_widgets_review_save_replace_and_remove_explicitly() {
+    for theme in [eframe::egui::Theme::Light, eframe::egui::Theme::Dark] {
+        exercise_ca_certificate_widgets(theme);
+    }
+}
+
+fn exercise_ca_certificate_widgets(theme: eframe::egui::Theme) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
     let address = "https://ci.example/team/";
     let mut editor = ControllerSettings::open(&path).unwrap();
-    let mut harness = Harness::builder().with_size([900.0, 780.0]).build_ui_state(
-        |ui, state: &mut ControllerSettings| {
-            state.show(ui);
-        },
-        {
-            editor.name = "CI".into();
-            editor.url = address.into();
-            editor.save().unwrap();
-            editor
-        },
-    );
+    let mut harness = Harness::builder()
+        .with_size([640.0, 420.0])
+        .with_theme(theme)
+        .build_ui_state(
+            |ui, state: &mut ControllerSettings| {
+                state.show(ui);
+            },
+            {
+                editor.name = "CI".into();
+                editor.url = address.into();
+                editor.save().unwrap();
+                editor
+            },
+        );
     let activate = |harness: &mut Harness<'_, ControllerSettings>, label: &str| {
         harness.get_by_label(label).click_accesskit();
         harness.run();
@@ -36,16 +45,39 @@ fn ca_certificate_widgets_review_save_replace_and_remove_explicitly() {
     };
     let first = make_ca();
     let second = make_ca();
+    let paste = |harness: &mut Harness<'_, ControllerSettings>, input: &str| {
+        harness.get_by_label("Public CA certificate (PEM)").focus();
+        harness.run();
+        harness.event(eframe::egui::Event::Paste(input.into()));
+        harness.run();
+    };
+    activate(&mut harness, "Add CA certificate");
+    paste(&mut harness, &first.repeat(100));
+    let review = harness.get_by_label("Review certificate");
+    assert!(review.rect().bottom() < 420.0);
+    review.focus();
+    harness.run();
+    harness.key_press(eframe::egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().error,
+        Some(SettingsError::Configuration(
+            ConfigError::InvalidCertificate
+        ))
+    );
+    activate(&mut harness, "Cancel certificate edit");
+    assert_eq!(harness.state().error, None);
+    activate(&mut harness, "Add CA certificate");
+    harness.key_press(eframe::egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Review certificate").is_none());
     for (button, pem) in [
         ("Add CA certificate", &first),
         ("Replace CA certificate", &second),
     ] {
         let before = ConfigStore::open(&path).unwrap().config().clone();
         activate(&mut harness, button);
-        harness.get_by_label("Public CA certificate (PEM)").focus();
-        harness.run();
-        harness.event(eframe::egui::Event::Paste(pem.clone()));
-        harness.run();
+        paste(&mut harness, pem);
         activate(&mut harness, "Review certificate");
         let expected = rusty_jenkins_tray::config::ControllerCertificate::from_pem(pem).unwrap();
         assert!(
@@ -68,6 +100,23 @@ fn ca_certificate_widgets_review_save_replace_and_remove_explicitly() {
         );
     }
     activate(&mut harness, "Remove CA certificate");
+    let saved = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    activate(&mut harness, "Confirm CA removal");
+    assert_eq!(
+        harness.state().error,
+        Some(SettingsError::Configuration(ConfigError::Storage))
+    );
+    assert!(
+        harness
+            .state()
+            .configuration()
+            .controller_certificate(address)
+            .is_some()
+    );
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, saved).unwrap();
     activate(&mut harness, "Confirm CA removal");
     assert_eq!(
         ConfigStore::open(&path)

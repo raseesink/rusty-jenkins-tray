@@ -1,14 +1,17 @@
 use super::{ControllerSettings, SettingsError};
-use crate::config::ControllerCertificate;
+use crate::config::{ControllerCertificate, MAX_CONTROLLER_CERTIFICATE_PEM_BYTES};
 use eframe::egui;
 
-#[derive(Default)]
 pub(super) enum Editor {
-    #[default]
-    Closed,
     Input(String),
     Review(ControllerCertificate),
     Remove,
+}
+
+enum Decision {
+    Keep,
+    Close,
+    Commit(Option<ControllerCertificate>),
 }
 
 impl ControllerSettings {
@@ -25,35 +28,62 @@ impl ControllerSettings {
         let current = self.configuration().controller_certificate(&address);
         if let Some(certificate) = current {
             ui.label("Saved CA SHA-256 fingerprint");
-            ui.monospace(certificate.fingerprint());
+            ui.add(
+                egui::Label::new(egui::RichText::new(certificate.fingerprint()).monospace()).wrap(),
+            );
         }
         let replacing = current.is_some();
-        let commit = ui
-            .add_enabled_ui(available, |ui| {
-                match &mut self.certificate {
-                    Editor::Closed => {
-                        let label = if replacing {
-                            "Replace CA certificate"
-                        } else {
-                            "Add CA certificate"
-                        };
-                        if ui.button(label).clicked() {
-                            self.certificate = Editor::Input(String::new());
-                            self.error = None;
-                        }
-                        if replacing && ui.button("Remove CA certificate").clicked() {
-                            self.certificate = Editor::Remove;
-                            self.error = None;
-                        }
-                    }
+        let Some(editor) = &mut self.certificate else {
+            ui.horizontal_wrapped(|ui| {
+                let label = if replacing {
+                    "Replace CA certificate"
+                } else {
+                    "Add CA certificate"
+                };
+                if ui
+                    .add_enabled(available, egui::Button::new(label))
+                    .clicked()
+                {
+                    self.certificate = Some(Editor::Input(String::new()));
+                    self.error = None;
+                }
+                if replacing
+                    && ui
+                        .add_enabled(available, egui::Button::new("Remove CA certificate"))
+                        .clicked()
+                {
+                    self.certificate = Some(Editor::Remove);
+                    self.error = None;
+                }
+            });
+            return false;
+        };
+        let modal =
+            egui::Modal::new(egui::Id::unique("controller-certificate")).show(ui.ctx(), |ui| {
+                ui.set_width(420.0);
+                ui.heading("Jenkins CA certificate");
+                ui.label(&address);
+                ui.add_space(8.0);
+                match editor {
                     Editor::Input(pem) => {
                         let label = ui.label("Public CA certificate (PEM)");
-                        ui.add(egui::TextEdit::multiline(pem).desired_rows(4))
-                            .labelled_by(label.id);
+                        egui::ScrollArea::vertical()
+                            .id_salt("controller-ca-pem")
+                            .max_height(108.0)
+                            .show(ui, |ui| {
+                                // Keep one extra character so oversized pastes are rejected.
+                                ui.add(
+                                    egui::TextEdit::multiline(pem)
+                                        .desired_rows(4)
+                                        .desired_width(f32::INFINITY)
+                                        .char_limit(MAX_CONTROLLER_CERTIFICATE_PEM_BYTES + 1),
+                                )
+                                .labelled_by(label.id);
+                            });
                         if ui.button("Review certificate").clicked() {
                             match ControllerCertificate::from_pem(pem) {
                                 Ok(certificate) => {
-                                    self.certificate = Editor::Review(certificate);
+                                    *editor = Editor::Review(certificate);
                                     self.error = None;
                                 }
                                 Err(error) => {
@@ -66,34 +96,43 @@ impl ControllerSettings {
                         ui.label(
                             "Verify this SHA-256 fingerprint with your Jenkins administrator.",
                         );
-                        ui.monospace(certificate.fingerprint());
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(certificate.fingerprint()).monospace(),
+                            )
+                            .wrap(),
+                        );
                         if ui.button("Save CA certificate").clicked() {
-                            return Some(Some(certificate.clone()));
+                            return Decision::Commit(Some(certificate.clone()));
                         }
                     }
                     Editor::Remove => {
                         ui.label("Restore platform certificate trust for this server?");
                         if ui.button("Confirm CA removal").clicked() {
-                            return Some(None);
+                            return Decision::Commit(None);
                         }
                     }
                 }
-                if !matches!(self.certificate, Editor::Closed)
-                    && ui.button("Cancel certificate edit").clicked()
-                {
-                    self.certificate = Editor::Closed;
-                    self.error = None;
+                if ui.button("Cancel certificate edit").clicked() {
+                    return Decision::Close;
                 }
-                None
-            })
-            .inner;
-        if let Some(certificate) = commit {
+                if let Some(error) = self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                }
+                Decision::Keep
+            });
+        if modal.should_close() || matches!(modal.inner, Decision::Close) {
+            self.certificate = None;
+            self.error = None;
+            return false;
+        }
+        if let Decision::Commit(certificate) = modal.inner {
             match self
                 .store
                 .update(|config| config.set_controller_certificate(&address, certificate))
             {
                 Ok(()) => {
-                    self.certificate = Editor::Closed;
+                    self.certificate = None;
                     self.error = None;
                     self.reload_projects();
                     return true;

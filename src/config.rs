@@ -13,6 +13,7 @@ use std::{
 };
 mod controller_certificate;
 pub use controller_certificate::ControllerCertificate;
+pub(crate) use controller_certificate::MAX_CONTROLLER_CERTIFICATE_PEM_BYTES;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigError {

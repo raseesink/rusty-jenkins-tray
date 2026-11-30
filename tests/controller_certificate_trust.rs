@@ -1,5 +1,5 @@
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
-use rusty_jenkins_tray::config::{ConfigError, ConfigStore, ControllerCertificate};
+use rusty_jenkins_tray::config::{ConfigError, ConfigStore, Configuration, ControllerCertificate};
 use sha2::{Digest, Sha256};
 use std::fs;
 
@@ -15,6 +15,8 @@ fn certificate(is_ca: IsCa) -> rcgen::Certificate {
 
 #[test]
 fn reviews_one_bounded_ca_and_fingerprints_its_der() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
     let ca = certificate(IsCa::Ca(BasicConstraints::Unconstrained));
     let pem = ca.pem();
     let reviewed = ControllerCertificate::from_pem(&pem.replace('\n', "\r\n")).unwrap();
@@ -26,6 +28,18 @@ fn reviews_one_bounded_ca_and_fingerprints_its_der() {
     assert_eq!(reviewed.fingerprint(), fingerprint);
     assert_eq!(reviewed, ControllerCertificate::from_pem(&pem).unwrap());
 
+    let with_extensions = |usages, extensions| {
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.key_usages = usages;
+        params.custom_extensions = extensions;
+        params
+            .self_signed(&KeyPair::generate().unwrap())
+            .unwrap()
+            .pem()
+    };
+    let mut extra_der = ca.der().as_ref().to_vec();
+    extra_der.push(0);
     for invalid in [
         String::new(),
         " ".repeat(32 * 1024 + 1) + &pem,
@@ -35,6 +49,25 @@ fn reviews_one_bounded_ca_and_fingerprints_its_der() {
         pem.replace(&pem.lines().nth(1).unwrap().to_owned(), "!invalid!"),
         "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----".into(),
         certificate(IsCa::NoCa).pem(),
+        format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----",
+            STANDARD.encode(extra_der)
+        ),
+        with_extensions(vec![rcgen::KeyUsagePurpose::DigitalSignature], vec![]),
+        with_extensions(
+            vec![],
+            vec![rcgen::CustomExtension::from_oid_content(
+                &[2, 5, 29, 15],
+                vec![0],
+            )],
+        ),
+        with_extensions(
+            vec![],
+            vec![rcgen::CustomExtension::from_oid_content(
+                &[2, 5, 29, 19],
+                vec![0x30, 0],
+            )],
+        ),
     ] {
         assert_eq!(
             ControllerCertificate::from_pem(&invalid),
@@ -79,6 +112,10 @@ fn persists_by_normalized_address_and_drops_trust_on_move_or_removal() {
     let mut store = ConfigStore::open(&path).unwrap();
     assert_eq!(store.config().controller_certificate(address), Some(&ca));
     assert_eq!(store.config().controller_certificate(other), None);
+    let mut imported = Configuration::default();
+    imported.merge_import(store.config(), false).unwrap();
+    assert_eq!(imported.controller_certificate(address), None);
+    assert!(imported.servers().contains_key(address));
     store
         .update(|c| c.edit_server(address, other, "Moved"))
         .unwrap();
@@ -299,4 +336,26 @@ fn desktop_workers_use_committed_trust_for_one_context_only() {
             "/team/queue/cancelItem",
         ]
     );
+}
+
+#[test]
+fn configured_ca_does_not_bypass_hostname_verification() {
+    use rusty_jenkins_tray::{
+        credentials::CredentialVault,
+        desktop::projects::{DiscoverySource, JenkinsDiscovery, ProjectsError},
+        jenkins::{DiscoveryError, ReadError},
+    };
+
+    let server = tls::Server::start_with_names(vec![tls::ok(r#"{"jobs":[]}"#)], &["wrong.test"]);
+    let address = format!("https://{}/team/", server.address);
+    let certificate = ControllerCertificate::from_pem(&server.root_pem).unwrap();
+    let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
+    let mut discovery = JenkinsDiscovery::new(vault);
+    assert_eq!(
+        discovery.discover_with_certificate(&address, Some(&certificate), &|| false),
+        Err(ProjectsError::Discovery(DiscoveryError::Read(
+            ReadError::Transport
+        )))
+    );
+    assert!(server.finish().is_empty());
 }

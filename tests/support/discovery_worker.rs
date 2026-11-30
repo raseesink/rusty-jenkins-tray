@@ -59,6 +59,7 @@ fn worker_exit_closes_admission_before_source_destruction_even_on_panic() {
             .send(Request {
                 id: 0,
                 controller: "https://fixture.invalid/".into(),
+                certificate: None,
             })
             .unwrap();
         drop(commands);
@@ -107,6 +108,7 @@ fn queued_cancellation_stop_consumer_closure_and_coalescing_are_explicit() {
             .send(Request {
                 id: 1,
                 controller: "old".into(),
+                certificate: None,
             })
             .unwrap();
         if mode != 0 {
@@ -114,6 +116,7 @@ fn queued_cancellation_stop_consumer_closure_and_coalescing_are_explicit() {
                 .send(Request {
                     id: 2,
                     controller: "latest".into(),
+                    certificate: None,
                 })
                 .unwrap();
         }

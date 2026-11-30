@@ -33,6 +33,7 @@ pub fn ok(body: impl Into<Vec<u8>>) -> Reply {
 pub struct Server {
     pub address: SocketAddr,
     root: reqwest::Certificate,
+    #[allow(dead_code)] // Used by the Jenkins settings fixture.
     pub root_pem: String,
     task: thread::JoinHandle<Vec<String>>,
 }
