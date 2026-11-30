@@ -3,7 +3,10 @@ use rusty_jenkins_tray::{
     desktop::authentication::{CredentialBackend, CredentialCommand, CredentialWorker},
     polling::WorkerError,
 };
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 #[test]
 fn worker_reads_presence_saves_replaces_forgets_and_drains_before_exit() {
     let store = keyring_core::mock::Store::new().unwrap();
@@ -106,7 +109,19 @@ fn panic_and_invalid_endpoint_fail_without_claiming_success() {
     worker
         .request("https://ci.example/", CredentialCommand::Inspect)
         .unwrap();
-    assert!(updates.recv_timeout(Duration::from_secs(3)).is_err());
+    assert!(matches!(
+        updates.recv_timeout(Duration::from_secs(3)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    // The update sender can disconnect before the command receiver is dropped.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !worker.is_finished() {
+        assert!(
+            Instant::now() < deadline,
+            "panicked worker did not terminate"
+        );
+        std::thread::yield_now();
+    }
     assert_eq!(
         worker.request("https://ci.example/", CredentialCommand::Forget),
         Err(WorkerError::Closed)

@@ -5,4 +5,4 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Document how to inspect the preview, review startup isolation and fixture boundaries, and run the full suite, native smoke and strict coverage. Record available platform evidence separately.
+- [x] 2.1 Document how to inspect the preview, review startup isolation and fixture boundaries, and run the full suite, native smoke and strict coverage. Record available platform evidence separately.

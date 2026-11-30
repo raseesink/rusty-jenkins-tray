@@ -140,20 +140,28 @@ impl Monitoring for WorkerMonitor {
 struct NativeTray {
     icon: TrayIcon,
 }
-fn tray_menu(settings_available: bool) -> [(&'static str, &'static str, bool); 6] {
+fn tray_menu(settings_available: bool, preview: bool) -> [(&'static str, &'static str, bool); 6] {
+    let (open, quit) = if preview {
+        ("Open Tray Preview", "Quit Tray Preview")
+    } else {
+        ("Open Jenkins", "Quit")
+    };
     [
-        ("open", "Open Jenkins", true),
+        ("open", open, true),
         ("settings", "Settings", settings_available),
         ("about", "About", true),
         ("hide", "Hide window", true),
         ("refresh", "Refresh", true),
-        ("quit", "Quit", true),
+        ("quit", quit, true),
     ]
 }
 impl NativeTray {
-    fn create(settings_available: bool) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+    fn create(
+        settings_available: bool,
+        preview: bool,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let menu = Menu::new();
-        for (id, label, enabled) in tray_menu(settings_available) {
+        for (id, label, enabled) in tray_menu(settings_available, preview) {
             // Fresh, unique items on a new menu cannot violate menu ownership.
             menu.append(&MenuItem::with_id(id, label, enabled, None))
                 .expect("new menu owns each unique item once");
@@ -633,7 +641,7 @@ fn run_with_directory(
             launch(
                 native_options,
                 Box::new(move |_| {
-                    NativeTray::create(settings.is_some()).map(|tray| {
+                    NativeTray::create(settings.is_some(), options.preview_tray).map(|tray| {
                         let mut desktop =
                             Desktop::new(configuration, Box::new(monitor), Box::new(tray));
                         desktop.visible = !options.background;

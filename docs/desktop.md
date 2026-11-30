@@ -109,6 +109,21 @@ Quit requests worker stop and keeps the event loop running until the current ope
 
 ## Native smoke and coverage
 
+To inspect the real tray animation with fixture jobs on either desktop, run:
+
+```sh
+cargo run --locked -- --preview-tray --background
+```
+
+On macOS, look for the icon in the menu bar. On Windows, look in the
+notification area and its overflow menu. The build-health symbol should stay
+steady as the highlight sweeps around the running ring. Use **Open Tray
+Preview** to reveal the fixture window and **Quit Tray Preview** to end the
+session. Omit `--background` to open the window at startup. A built executable,
+including the executable inside a macOS app bundle, accepts the same arguments.
+Preview runs entirely on in-memory fixture jobs, independent of your Jenkins
+settings and connections.
+
 ```sh
 cargo run --locked -- --smoke
 ```

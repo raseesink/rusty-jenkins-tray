@@ -411,6 +411,12 @@ Windows x64 passed strict 100% coverage and extracted-package smoke, including
 all sixteen native icon updates while hidden. See the
 [tray icon review](reviews/polish-tray-status-icons.md).
 
-The next platform milestone is to verify the redesign in the macOS menu bar
-and run the macOS coverage gates. The interactive Windows toast probe, independently
+**Native tray preview completed on Windows (2026-11-30).** Preview mode
+shows a fixture build through the production animation clock and tray adapter.
+The extracted Windows package passed native smoke, the hidden preview passed
+its launch check, and the full Windows gate reported 100% production
+coverage. See the [native tray preview review](reviews/preview-native-tray.md).
+
+The next platform milestone is to run the preview in the macOS menu bar and
+verify macOS coverage. The interactive Windows toast probe, independently
 pinned publisher-signed packages and production feed trust also remain open.

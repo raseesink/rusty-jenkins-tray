@@ -667,6 +667,14 @@ fn explicit_smoke_output_and_runtime_identity_requirements_are_validated() {
     );
 }
 #[test]
+fn tray_preview_menu_identifies_its_open_and_quit_actions() {
+    let menu = tray_menu(false, true);
+    assert_eq!(menu[0], ("open", "Open Tray Preview", true));
+    assert_eq!(menu[1], ("settings", "Settings", false));
+    assert_eq!(menu[5], ("quit", "Quit Tray Preview", true));
+}
+
+#[test]
 fn tray_preview_accepts_only_compatible_launch_options() {
     for suffix in [vec![], vec!["--background", "--require-bundle"]] {
         let args = std::iter::once("--preview-tray")
@@ -733,6 +741,7 @@ fn tray_preview_does_not_claim_the_normal_session_or_create_captures() {
         prepare_with_identity(&options, None, None),
         Err(DesktopError::Bundle)
     ));
+    assert_eq!(run(options), Err(DesktopError::Bundle));
 }
 
 #[test]
@@ -1113,7 +1122,7 @@ fn runtime_journal_drains_accepted_records_before_the_terminal_write() {
 fn tray_menu_has_recognizable_pages_and_settings_requires_storage() {
     for available in [false, true] {
         assert_eq!(
-            tray_menu(available),
+            tray_menu(available, false),
             [
                 ("open", "Open Jenkins", true),
                 ("settings", "Settings", available),
