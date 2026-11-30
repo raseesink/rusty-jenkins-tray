@@ -307,7 +307,8 @@ impl eframe::App for NativeApp {
             if self.desktop.closed && self.desktop.error.is_none() {
                 flags |= 8;
             }
-            if let Some((status, frame)) = self.desktop.last_frame
+            if phase == 2
+                && let Some((status, frame)) = self.desktop.last_frame
                 && status.building
             {
                 flags |= 1 << (8 + frame);
@@ -319,6 +320,9 @@ impl eframe::App for NativeApp {
         self.desktop.show(ui);
     }
 }
+const SMOKE_FRAME_BITS: u32 = (1 << tray::FRAME_COUNT) - 1;
+const SMOKE_FRAMES: u32 = SMOKE_FRAME_BITS << 8;
+
 // Smoke transitions are causal; slow rendering must not skip required fixture work.
 fn smoke_phase(phase: u64, flags: u32, elapsed_ms: u64) -> u64 {
     if elapsed_ms >= 20_000 && phase < 4 {
@@ -326,17 +330,17 @@ fn smoke_phase(phase: u64, flags: u32, elapsed_ms: u64) -> u64 {
     }
     let ready = match phase {
         0 => flags & 1 == 1,
-        1 => flags & 0xff11 == 0xff11,
-        2 => flags & 2 == 2,
+        1 => flags & 0x11 == 0x11,
+        2 => flags & (SMOKE_FRAMES | 2) == SMOKE_FRAMES | 2,
         3 => flags & 36 == 36,
         _ => false,
     };
     if ready { phase + 1 } else { phase }
 }
 fn smoke_elapsed(flags: u32) -> u64 {
-    let missing = !(flags >> 8) & 0xff;
+    let missing = !(flags >> 8) & SMOKE_FRAME_BITS;
     let frame = if missing == 0 {
-        7
+        tray::FRAME_COUNT - 1
     } else {
         missing.trailing_zeros() as u64
     };
@@ -427,7 +431,7 @@ fn capture(ctx: &egui::Context, path: PathBuf, flag: u32, flags: Arc<AtomicU32>)
     });
 }
 fn smoke_result(enabled: bool, background: bool, flags: u32) -> Result<(), DesktopError> {
-    let required = if background { 0xff7f } else { 0xff3f };
+    let required = SMOKE_FRAMES | if background { 0x7f } else { 0x3f };
     if enabled && flags & required != required {
         eprintln!(
             "Native smoke evidence incomplete: observed={flags:04x} required={required:04x} missing={:04x}",

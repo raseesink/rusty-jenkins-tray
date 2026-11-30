@@ -1,6 +1,27 @@
 use super::*;
 use std::sync::Arc;
 
+#[test]
+fn hidden_tray_advances_all_sixteen_frames_without_resending_the_tooltip() {
+    let (mut desktop, monitor, tray) = setup(config());
+    let ctx = egui::Context::default();
+    desktop.action(Action::Hide, &ctx);
+    assert!(!desktop.visible);
+    monitor.borrow_mut().updates.push(update(0));
+    for phase in 0..16 {
+        let ms = phase * 125;
+        desktop.tick(&ctx, ms);
+        desktop.tick(&ctx, ms + 124);
+    }
+    assert_eq!(tray.borrow().frames.len(), 16);
+    assert_eq!(tray.borrow().tooltips.len(), 1);
+    desktop.tick(&ctx, 2000);
+    assert_eq!(tray.borrow().frames.last().unwrap().1, 2000);
+    desktop.tick(&ctx, 3000);
+    assert_eq!(tray.borrow().frames.last().unwrap().1, 3000);
+    assert!(!desktop.visible);
+}
+
 fn icons(d: &mut Desktop, ctx: &egui::Context, ms: u64) -> Vec<Option<Arc<egui::IconData>>> {
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| d.tick(ui.ctx(), ms));
     output.textures_delta.clear();

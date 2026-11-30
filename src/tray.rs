@@ -129,54 +129,133 @@ fn append_path(text: &mut String, path: &str, limit: usize) {
     }
 }
 
-/// Render unpremultiplied, row-major RGBA pixels. Elapsed time is milliseconds
-/// since the caller's animation epoch; idle output is independent of time.
-pub fn icon_rgba(status: BuildStatus, elapsed_ms: u64) -> Vec<u8> {
-    let (color, glyph) = match status.result {
-        BuildResult::Successful => ([34, 197, 94, 255], [0, 1, 1, 18, 20, 8, 0]),
-        BuildResult::Unstable => ([234, 179, 8, 255], [4, 4, 4, 4, 4, 0, 4]),
-        BuildResult::Failed => ([239, 68, 68, 255], [17, 17, 10, 4, 10, 17, 17]),
-        _ => ([107, 114, 128, 255], [14, 17, 1, 2, 4, 0, 4]),
+pub const FRAME_COUNT: u64 = 16;
+
+pub(crate) fn frame_index(status: BuildStatus, elapsed_ms: u64) -> u64 {
+    if status.building {
+        (elapsed_ms / FRAME_INTERVAL_MS) % FRAME_COUNT
+    } else {
+        0
+    }
+}
+
+type Point = (f32, f32);
+type Color = [u8; 3];
+
+const INK: Color = [28, 37, 51];
+const WHITE: Color = [255, 255, 255];
+
+fn near_stroke((x, y): Point, points: &[Point]) -> bool {
+    points.windows(2).any(|pair| {
+        let (ax, ay) = pair[0];
+        let dx = pair[1].0 - ax;
+        let dy = pair[1].1 - ay;
+        let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        distance_squared(x - ax - t * dx, y - ay - t * dy) <= 1.4 * 1.4
+    })
+}
+
+fn distance_squared(x: f32, y: f32) -> f32 {
+    x * x + y * y
+}
+
+fn health_color(result: BuildResult, point: Point) -> Color {
+    let (face, stroke, points, dot): (Color, Color, &[Point], Option<Point>) = match result {
+        BuildResult::Successful => (
+            [22, 131, 76],
+            WHITE,
+            &[(-4.4, 0.0), (-1.5, 3.2), (4.5, -3.4)],
+            None,
+        ),
+        BuildResult::Unstable => (
+            [234, 179, 8],
+            INK,
+            &[(0.0, -4.5), (0.0, 0.5)],
+            Some((0.0, 4.6)),
+        ),
+        BuildResult::Failed => ([199, 52, 68], WHITE, &[(-3.6, -3.6), (3.6, 3.6)], None),
+        _ => (
+            [107, 114, 128],
+            WHITE,
+            &[
+                (-2.8, -3.2),
+                (-1.7, -4.5),
+                (1.8, -4.5),
+                (3.0, -3.2),
+                (3.0, -1.8),
+                (0.0, 0.5),
+            ],
+            Some((0.0, 4.6)),
+        ),
     };
-    let orbit = [
-        (15, 2),
-        (24, 6),
-        (28, 15),
-        (24, 24),
-        (15, 28),
-        (6, 24),
-        (2, 15),
-        (6, 6),
-    ];
-    let (dot_x, dot_y) = orbit[((elapsed_ms / FRAME_INTERVAL_MS) % 8) as usize];
+    let on_glyph = near_stroke(point, points)
+        || (result == BuildResult::Failed && near_stroke(point, &[(3.6, -3.6), (-3.6, 3.6)]))
+        || dot.is_some_and(|(x, y)| distance_squared(point.0 - x, point.1 - y) <= 1.45 * 1.45);
+    if on_glyph { stroke } else { face }
+}
+
+fn ring_face(x: f32, y: f32, phase: f32) -> Color {
+    // A broad cosine highlight reaches its baseline gradually at both ends.
+    let highlight = (y.atan2(x) - phase).cos().max(0.0).powi(2);
+    let lift = (highlight * 111.0).round() as u8;
+    [
+        127 + lift,
+        154 + (u16::from(lift) * 3 / 4) as u8,
+        179 + lift / 2,
+    ]
+}
+
+fn icon_sample(status: BuildStatus, x: f32, y: f32, ring: Color) -> Option<Color> {
+    let distance = distance_squared(x, y);
+    let badge_distance = distance_squared(x - 10.5, y - 10.5);
+    if status.stuck && badge_distance <= 4.0 * 4.0 {
+        Some(if badge_distance <= 2.8 * 2.8 {
+            [245, 158, 11]
+        } else {
+            INK
+        })
+    } else if distance <= 10.8 * 10.8 {
+        Some(if distance <= 9.8 * 9.8 {
+            health_color(status.result, (x, y))
+        } else {
+            INK
+        })
+    } else if status.building && (11.6 * 11.6..=15.3 * 15.3).contains(&distance) {
+        Some(if (12.4 * 12.4..=14.0 * 14.0).contains(&distance) {
+            ring
+        } else {
+            INK
+        })
+    } else {
+        None
+    }
+}
+
+/// Render unpremultiplied, row-major RGBA pixels. Idle output is independent of time.
+pub fn icon_rgba(status: BuildStatus, elapsed_ms: u64) -> Vec<u8> {
+    const OFFSETS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
+    let phase = frame_index(status, elapsed_ms) as f32 * std::f32::consts::TAU / FRAME_COUNT as f32;
     let mut pixels = vec![0; ICON_SIZE * ICON_SIZE * 4];
-    for y in 0..ICON_SIZE {
-        for x in 0..ICON_SIZE {
-            let dx = x as i32 - 15;
-            let dy = y as i32 - 15;
-            let on_health_disk = dx * dx + dy * dy <= 121;
-            let mut pixel = [0, 0, 0, 0];
-            if on_health_disk {
-                pixel = color;
+    for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = (index % ICON_SIZE) as f32 - 16.0;
+        let y = (index / ICON_SIZE) as f32 - 16.0;
+        let ring = ring_face(x + 0.5, y + 0.5, phase);
+        let mut sum = [0_u16; 3];
+        let mut covered = 0;
+        for dy in OFFSETS {
+            for dx in OFFSETS {
+                if let Some(color) = icon_sample(status, x + dx, y + dy, ring) {
+                    for (sum, channel) in sum.iter_mut().zip(color) {
+                        *sum += u16::from(channel);
+                    }
+                    covered += 1;
+                }
             }
-            if (10..20).contains(&x)
-                && (8..22).contains(&y)
-                && glyph[(y - 8) / 2] & (1 << (4 - (x - 10) / 2)) != 0
-            {
-                pixel = [255, 255, 255, 255];
-            }
-            let orbit_dx = x as i32 - dot_x;
-            let orbit_dy = y as i32 - dot_y;
-            if status.building && !on_health_disk && orbit_dx * orbit_dx + orbit_dy * orbit_dy <= 4
-            {
-                pixel = [255, 255, 255, 255];
-            }
-            if status.stuck && (24..30).contains(&x) && (24..30).contains(&y) {
-                pixel = [245, 158, 11, 255];
-            }
-            let offset = (y * ICON_SIZE + x) * 4;
-            pixels[offset..offset + 4].copy_from_slice(&pixel);
         }
+        for (channel, sum) in pixel.iter_mut().zip(sum) {
+            *channel = (sum / covered.max(1)) as u8;
+        }
+        pixel[3] = (covered * 255 / 16) as u8;
     }
     pixels
 }

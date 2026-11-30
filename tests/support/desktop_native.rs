@@ -109,7 +109,7 @@ fn command_line_and_native_event_decoding() {
     }
     assert_eq!(smoke_result(true, false, 0), Err(DesktopError::Window));
     assert_eq!(smoke_result(false, false, 0), Ok(()));
-    assert_eq!(smoke_result(true, false, 0xff3f), Ok(()));
+    assert_eq!(smoke_result(true, false, 0xffff3f), Ok(()));
     assert_eq!(
         screenshot_result(Err(image::ImageError::IoError(std::io::Error::other(
             "secret path"
@@ -235,12 +235,12 @@ struct TestTray;
 fn smoke_progress_requires_evidence_even_after_delayed_callbacks() {
     assert_eq!(smoke_phase(0, 0, 8_000), 0);
     assert_eq!(smoke_phase(0, 1, 8_000), 1);
-    for missing in [0x10, 0x100, 0x8000] {
-        assert_eq!(smoke_phase(1, 0xff11 & !missing, 12_000), 1);
+    assert_eq!(smoke_phase(1, 1, 12_000), 1);
+    assert_eq!(smoke_phase(1, 0x11, 12_000), 2);
+    for missing in [2, 0x100, 0x800000] {
+        assert_eq!(smoke_phase(2, 0xffff13 & !missing, 13_000), 2);
     }
-    assert_eq!(smoke_phase(1, 0xff11, 12_000), 2);
-    assert_eq!(smoke_phase(2, 0xff11, 13_000), 2);
-    assert_eq!(smoke_phase(2, 0xff13, 13_000), 3);
+    assert_eq!(smoke_phase(2, 0xffff13, 13_000), 3);
     for missing in [4, 32] {
         assert_eq!(smoke_phase(3, 0xff37 & !missing, 15_000), 3);
     }
@@ -249,17 +249,17 @@ fn smoke_progress_requires_evidence_even_after_delayed_callbacks() {
     assert_eq!(smoke_phase(5, 0, 1), 5);
     assert_eq!(smoke_phase(0, 0, 20_000), 4);
     assert_eq!(smoke_phase(4, 0, 20_001), 4);
-    for count in 0..=8 {
+    for count in 0..=16 {
         let seen = ((1_u32 << count) - 1) << 8;
         assert_eq!(
             smoke_elapsed(seen),
-            count.min(7) as u64 * crate::tray::FRAME_INTERVAL_MS
+            count.min(15) as u64 * crate::tray::FRAME_INTERVAL_MS
         );
     }
     assert_eq!(smoke_elapsed(0x8100), 125);
     for background in [false, true] {
-        let required = if background { 0xff7f } else { 0xff3f };
-        for bit in 0..16 {
+        let required = if background { 0xffff7f } else { 0xffff3f };
+        for bit in 0..24 {
             if required & (1 << bit) != 0 {
                 assert_eq!(
                     smoke_result(true, background, required & !(1 << bit)),
@@ -530,8 +530,8 @@ fn smoke_logic_drives_each_lifecycle_phase_and_finishes_cleanly() {
             // obtains them only from successful saved screenshot callbacks.
             let evidence = match phase {
                 1 => 1,
-                2 => 0xff11,
-                3 => 2,
+                2 => 0x11,
+                3 => 0xffff02,
                 4 => 36,
                 _ => unreachable!(),
             };
@@ -812,8 +812,11 @@ fn ownership_failures_are_explicit_and_smoke_ignores_real_instance_ownership() {
             .join("settings.json.startup-journal")
             .exists()
     );
-    assert_eq!(smoke_result(true, true, 0xff3f), Err(DesktopError::Window));
-    assert_eq!(smoke_result(true, true, 0xff7f), Ok(()));
+    assert_eq!(
+        smoke_result(true, true, 0xffff3f),
+        Err(DesktopError::Window)
+    );
+    assert_eq!(smoke_result(true, true, 0xffff7f), Ok(()));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 ## 1. Icon rendering and desktop integration
 
-- [ ] 1.1 Write failing raster tests for smooth edges, steady health, distinct building frames, loop boundaries and the persistent running cue.
-- [ ] 1.2 Draw the health badge, active ring and stuck marker and pass the raster tests.
-- [ ] 1.3 Write failing desktop and native fixture tests for the full animation cycle while hidden, then connect scheduling and frame evidence.
+- [x] 1.1 Write failing raster tests for smooth edges, steady health, distinct building frames, loop boundaries and the persistent running cue.
+- [x] 1.2 Draw the health badge, active ring and stuck marker and pass the raster tests.
+- [x] 1.3 Write failing desktop and native fixture tests for the full animation cycle while hidden, then connect scheduling and frame evidence.
 
 ## 2. Review and verification
 

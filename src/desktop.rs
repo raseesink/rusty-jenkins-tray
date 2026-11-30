@@ -543,11 +543,7 @@ impl Desktop {
             status
         }));
         let status = self.effective_status(status);
-        let frame = if status.building {
-            (elapsed_ms / tray::FRAME_INTERVAL_MS) % 8
-        } else {
-            0
-        };
+        let frame = tray::frame_index(status, elapsed_ms);
         let tooltip = jobs.tooltip(status);
         let update = TrayUpdate {
             frame: (self.last_frame != Some((status, frame))).then_some((status, elapsed_ms)),
