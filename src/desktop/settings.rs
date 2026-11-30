@@ -187,10 +187,10 @@ impl ControllerSettings {
     pub(super) fn open_project_picker(&mut self, controller: &str) -> bool {
         self.focus_project_search =
             self.original.as_deref() == Some(controller) || self.select(controller);
-        if self.focus_project_search {
-            self.category = Category::ServersAndProjects;
-        }
         self.focus_project_search
+    }
+    pub(super) fn select_servers_and_projects(&mut self) {
+        self.category = Category::ServersAndProjects;
     }
     pub fn cancel(&mut self) {
         if let Some(controller) = self.original.clone() {

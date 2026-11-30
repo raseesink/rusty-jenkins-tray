@@ -1236,6 +1236,7 @@ impl Desktop {
         if let Some((controller, settings)) = project_picker_request.zip(self.settings.as_mut())
             && settings.open_project_picker(&controller)
         {
+            settings.select_servers_and_projects();
             self.navigate_page(Action::Settings, &ctx);
             return;
         }
