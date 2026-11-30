@@ -1,7 +1,7 @@
 ## 1. Tray build status
 
-- [ ] 1.1 Reproduce the missing controller identity with a failing UI test for the same job path and display name on two configured controllers.
-- [ ] 1.2 Render the canonical address for each configured row and run the tray status regressions.
+- [x] 1.1 Reproduce the missing controller identity with a failing UI test for the same job path and display name on two configured controllers.
+- [x] 1.2 Render the canonical address for each configured row and run the tray status regressions.
 
 ## 2. Verification
 

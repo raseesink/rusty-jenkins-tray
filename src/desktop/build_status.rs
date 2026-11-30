@@ -40,6 +40,7 @@ impl Desktop {
                                     .color(status_color(result, self.dark)),
                             );
                             for (key, view, status) in jobs {
+                                let controller = self.configuration.servers().get(&key.controller);
                                 ui.horizontal_wrapped(|ui| {
                                     let path: String = view
                                         .path
@@ -48,16 +49,14 @@ impl Desktop {
                                         .map(tray::clean_display_char)
                                         .collect();
                                     ui.strong(path);
-                                    let controller = self
-                                        .configuration
-                                        .servers()
-                                        .get(&key.controller)
+                                    let name: String = controller
                                         .map_or("Unknown controller", |server| {
                                             server.display_name.as_str()
-                                        });
-                                    let controller: String =
-                                        controller.chars().map(tray::clean_display_char).collect();
-                                    ui.weak(controller);
+                                        })
+                                        .chars()
+                                        .map(tray::clean_display_char)
+                                        .collect();
+                                    ui.weak(name);
                                     if status.building {
                                         ui.label("Building");
                                     }
@@ -68,6 +67,14 @@ impl Desktop {
                                         ui.label("Stale");
                                     }
                                 });
+                                if controller.is_some() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&key.controller).small().weak(),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
                                 if matches!(result, BuildResult::Failed | BuildResult::Unstable)
                                     && let Some(history) = details::last_failure_culprits(view)
                                 {

@@ -1,6 +1,71 @@
 use super::*;
 
 #[test]
+fn tray_build_status_distinguishes_identically_named_controllers() {
+    const ROOT: &str = "https://ci.example/";
+    const CONTEXT: &str = "https://ci.example/jenkins/";
+    let mut configuration = config();
+    assert_eq!(
+        configuration
+            .add_server("https://CI.EXAMPLE/jenkins", "Production CI")
+            .unwrap(),
+        CONTEXT
+    );
+    let mut observation = update(0);
+    let mut active = observation.report.jobs.values().next().unwrap().clone();
+    active.snapshot.as_mut().unwrap().color = "red_anime".into();
+    let idle = observation.report.jobs.values_mut().next().unwrap();
+    idle.snapshot.as_mut().unwrap().color = "red".into();
+    configuration
+        .set_selected(
+            CONTEXT,
+            &[DiscoveredJob {
+                path: active.path.clone(),
+                job: JobEntry {
+                    name: "API".into(),
+                    url: format!("{CONTEXT}job/api/"),
+                    class: None,
+                    color: None,
+                },
+            }],
+            true,
+        )
+        .unwrap();
+    observation.report.jobs.insert(
+        JobKey {
+            controller: CONTEXT.into(),
+            relative_url: "job/api/".into(),
+        },
+        active,
+    );
+    let (mut desktop, monitor, _) = setup(configuration.clone());
+    let ctx = egui::Context::default();
+    monitor.borrow_mut().updates.push(observation);
+    desktop.tick(&ctx, 0);
+    desktop.action(Action::DisplayBuildStatus, &ctx);
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    h.run();
+
+    assert_eq!(h.query_all_by_label("Production CI").count(), 2);
+    let rows: Vec<_> = h
+        .query_all_by_label("Platform / API")
+        .map(|node| node.rect())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    let root = h.get_by_label(ROOT).rect();
+    let context = h.get_by_label(CONTEXT).rect();
+    let building = h.get_by_label("Building").rect();
+    assert!(rows[0].bottom() <= root.top());
+    assert!(root.bottom() <= rows[1].top());
+    assert!(rows[1].y_range().intersects(building.y_range()));
+    assert!(building.bottom() <= context.top());
+    assert_eq!(h.state().configuration, configuration);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
 fn tray_build_status_groups_all_jobs_and_restores_the_hidden_monitor() {
     let (mut desktop, monitor, tray) = setup(config());
     let ctx = egui::Context::default();
