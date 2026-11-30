@@ -106,10 +106,10 @@ pub fn history_culprits(view: &JobView) -> impl Iterator<Item = HistoryCulprits>
 }
 
 pub(super) fn last_failure_culprits(view: &JobView) -> Option<HistoryCulprits> {
-    culprits_for_history_build(
-        "Last failure",
-        view.snapshot.as_ref()?.last_failed_build.as_ref()?,
-    )
+    view.snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.last_failed_build.as_ref())
+        .and_then(|build| culprits_for_history_build("Last failure", build))
 }
 
 fn culprits_for_history_build(label: &str, build: &BuildSummary) -> Option<HistoryCulprits> {

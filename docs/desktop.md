@@ -73,7 +73,14 @@ batch with monitored jobs. The time is in UTC. Read errors still count as
 attempts and remain visible on the affected jobs. Cancelled, obsolete and empty
 batches leave the previous time in place, and the label starts empty each session.
 
-Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows and focuses it. The menu also offers Settings, About, Hide window, Refresh and Quit. Settings and About open the existing session at that page without refreshing. Settings is disabled in hosts without a settings store. Page navigation clears unsent confirmations and sensitive drafts while accepted work continues. Active or uncertain import commits take precedence and remain visible in Settings.
+Closing hides the window to its native tray. Left-click or the Open Jenkins menu item shows and focuses it. The menu also offers Display build status, Settings, About, Hide window, Refresh and Quit. Settings is disabled in hosts without a settings store. Page navigation clears unsent confirmations and sensitive drafts while accepted work continues. Active or uncertain import commits take precedence and remain visible in Settings.
+
+**Display build status** opens a read-only view of observed jobs grouped by
+their effective tray health. Rows show the controller and project path and mark
+building, stuck or stale jobs. Failed and unstable jobs show any Jenkins-reported
+culprits for their last failed build. **Back** returns to the previous page and
+preserves the monitor search and filters. Build status, Settings and About open
+in the existing session without refreshing Jenkins.
 
 On macOS and Windows, a smooth-edged badge shows build health. During a build,
 a highlight sweeps around the surrounding ring in a two-second loop, including
@@ -118,8 +125,9 @@ cargo run --locked -- --preview-tray --background
 On macOS, look for the icon in the menu bar. On Windows, look in the
 notification area and its overflow menu. The build-health symbol should stay
 steady as the highlight sweeps around the running ring. Use **Open Tray
-Preview** to reveal the fixture window and **Quit Tray Preview** to end the
-session. Omit `--background` to open the window at startup. A built executable,
+Preview** to reveal the fixture monitor, **Display build status** to see its
+grouped jobs, or **Quit Tray Preview** to end the session. Omit `--background`
+to open the window at startup. A built executable,
 including the executable inside a macOS app bundle, accepts the same arguments.
 Preview runs entirely on in-memory fixture jobs, independent of your Jenkins
 settings and connections.
