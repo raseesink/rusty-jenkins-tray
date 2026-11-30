@@ -88,6 +88,7 @@ impl Desktop {
                                         },
                                     );
                                 }
+                                ui.add_space(6.0);
                             }
                         }
                     });

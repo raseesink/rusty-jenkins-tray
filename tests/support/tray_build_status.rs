@@ -3,13 +3,17 @@ use super::*;
 #[test]
 fn tray_build_status_distinguishes_identically_named_controllers() {
     const ROOT: &str = "https://ci.example/";
-    const CONTEXT: &str = "https://ci.example/jenkins/";
+    let path = format!("jenkins%20{}/", "context".repeat(26));
+    let endpoint = format!("https://ci.example/{path}");
     let mut configuration = config();
     assert_eq!(
         configuration
-            .add_server("https://CI.EXAMPLE/jenkins", "Production CI")
+            .add_server(
+                &format!("https://CI.EXAMPLE/{}", path.trim_end_matches('/')),
+                "Production CI",
+            )
             .unwrap(),
-        CONTEXT
+        endpoint
     );
     let mut observation = update(0);
     let mut active = observation.report.jobs.values().next().unwrap().clone();
@@ -18,12 +22,12 @@ fn tray_build_status_distinguishes_identically_named_controllers() {
     idle.snapshot.as_mut().unwrap().color = "red".into();
     configuration
         .set_selected(
-            CONTEXT,
+            &endpoint,
             &[DiscoveredJob {
                 path: active.path.clone(),
                 job: JobEntry {
                     name: "API".into(),
-                    url: format!("{CONTEXT}job/api/"),
+                    url: format!("{endpoint}job/api/"),
                     class: None,
                     color: None,
                 },
@@ -33,7 +37,7 @@ fn tray_build_status_distinguishes_identically_named_controllers() {
         .unwrap();
     observation.report.jobs.insert(
         JobKey {
-            controller: CONTEXT.into(),
+            controller: endpoint.clone(),
             relative_url: "job/api/".into(),
         },
         active,
@@ -55,12 +59,15 @@ fn tray_build_status_distinguishes_identically_named_controllers() {
         .collect();
     assert_eq!(rows.len(), 2);
     let root = h.get_by_label(ROOT).rect();
-    let context = h.get_by_label(CONTEXT).rect();
+    let context = h.get_by_label(&endpoint).rect();
     let building = h.get_by_label("Building").rect();
     assert!(rows[0].bottom() <= root.top());
     assert!(root.bottom() <= rows[1].top());
     assert!(rows[1].y_range().intersects(building.y_range()));
     assert!(building.bottom() <= context.top());
+    assert!(context.right() < h.ctx.content_rect().right());
+    assert!(context.height() > root.height() * 2.0);
+    assert!(rows[1].top() - root.bottom() > root.top() - rows[0].bottom());
     assert_eq!(h.state().configuration, configuration);
     assert_eq!(monitor.borrow().refreshes, 0);
 }
