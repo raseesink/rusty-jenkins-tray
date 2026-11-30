@@ -996,6 +996,7 @@ impl Desktop {
                             count += jobs.len();
                             ui.add_space(10.0);
                             let expanded = ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().button_padding.y = 0.0;
                                 let expanded = if !filtered {
                                     controller_disclosure(ui, &mut self.collapsed_controllers, controller, &settings.display_name)
                                 } else {

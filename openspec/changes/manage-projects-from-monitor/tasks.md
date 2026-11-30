@@ -5,4 +5,4 @@
 
 ## 2. Review and verification
 
-- [ ] 2.1 Review the normal navigation and minimum-size header, fix findings with a regression test, and run desktop regressions and strict coverage.
+- [x] 2.1 Review the normal navigation and minimum-size header, fix findings with a regression test, and run desktop regressions and strict coverage.

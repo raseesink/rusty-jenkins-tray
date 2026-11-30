@@ -80,6 +80,10 @@ title focused, press the Menu key or Shift+F10, use the arrows to choose an
 action, and press Enter. Escape closes the menu and returns focus to the title.
 The same confirmations apply to build actions from either surface.
 
+Use **Manage projects** beside a controller heading to open its project picker
+with search focused. This works with collapsed groups and with groups shown by
+job filters. Controllers without monitored jobs offer **Choose projects**.
+
 Hover over the tray icon for aggregate health and up to two jobs that need
 attention. The tooltip gives their monitored paths and a count of additional
 jobs. It follows the same acknowledgement policy as the tray icon.

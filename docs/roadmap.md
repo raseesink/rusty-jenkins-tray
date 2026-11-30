@@ -399,6 +399,12 @@ details show the exact address used by Open project, with a keyboard-operable
 copy action and wrapping for long encoded paths. See the
 [project address review](reviews/show-monitor-project-address.md).
 
+**Monitor project management completed (2026-11-30).** Populated controller
+headings open their project picker directly in both layouts, including collapsed
+groups and filtered results. Search receives keyboard focus, and returning to
+the monitor preserves disclosure and monitoring selections. See the
+[monitor project management review](reviews/manage-projects-from-monitor.md).
+
 The next milestone is an exact-revision run on a signed-in Windows x64 MSVC
 desktop, including the owned startup error dialog, extracted-package smoke
 and the interactive toast probe. The update check also needs independently
