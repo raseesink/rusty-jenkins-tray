@@ -33,7 +33,7 @@ The window SHALL group jobs by server, provide case-insensitive search and light
 - **THEN** monitor, Settings and About use the bundled typography, readable sizes and reachable controls in light and dark themes
 
 ### Requirement: Operate native tray while hidden
-The application SHALL create its tray icon on the desktop event thread, reuse the existing health renderer/tooltip and advance building animation every 125 milliseconds. Closing the window SHALL hide it while monitoring continues. The tray SHALL offer open, Settings, About, hide, refresh and quit; open SHALL show/focus the window. Settings and About SHALL reveal/focus the existing session at the requested page without creating services or requesting refresh. Settings SHALL be disabled when no settings store is available; stale unavailable Settings events SHALL only reveal the current page. A tray failure SHALL be visible and SHALL NOT strand a hidden window.
+The application SHALL create its tray icon on the desktop event thread, reuse the shared health renderer and tooltip, and advance the building sweep in both the macOS menu bar and Windows notification area. Closing the window SHALL hide it while monitoring continues. The tray SHALL offer open, Settings, About, hide, refresh and quit. Open SHALL show and focus the window. Settings and About SHALL reveal and focus the existing session at the requested page without creating services or requesting refresh. Settings SHALL be disabled when no settings store is available. Stale unavailable Settings events SHALL only reveal the current page. A tray failure SHALL be visible and SHALL NOT strand a hidden window.
 
 #### Scenario: Close to tray and reopen
 - **WHEN** the window is closed and later opened from its tray menu
@@ -42,6 +42,10 @@ The application SHALL create its tray icon on the desktop event thread, reuse th
 #### Scenario: Open a page from the tray
 - **WHEN** the user chooses Settings or About while the window is hidden
 - **THEN** the same window is shown and focused on the requested page, with monitoring state and accepted work retained
+
+#### Scenario: Building while hidden
+- **WHEN** an accepted report indicates a running build while the main window is hidden
+- **THEN** the native tray switches to the activity icon and continues requesting its animation frames
 
 ### Requirement: Shut down and verify native integration
 Quit SHALL request cooperative worker stop, keep the event thread responsive while a current read finishes, then close the window and release native tray resources. The project SHALL provide automated UI/lifecycle tests and a native smoke mode that creates a real window/tray, updates status, hides/reopens and exits without accessing user credentials or settings. Smoke mode SHALL accept an explicit output directory and an optional expected macOS bundle-identity requirement, fail when that requirement is unmet, and create its capture directory before launch. Ordinary startup SHALL remain available without requiring a bundle. Production-source coverage SHALL include the executable and native adapter.
