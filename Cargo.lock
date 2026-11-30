@@ -3753,6 +3753,7 @@ dependencies = [
  "windows",
  "windows-native-keyring-store",
  "winreg",
+ "x509-parser",
  "zeroize",
  "zip",
 ]

@@ -284,7 +284,7 @@ pub(crate) fn directory_url(raw: &str) -> Result<Url, ReadError> {
     Ok(url)
 }
 
-fn transport_error(_: reqwest::Error) -> ReadError {
+pub(crate) fn transport_error(_: reqwest::Error) -> ReadError {
     ReadError::Transport
 }
 fn body_error(_: std::io::Error) -> ReadError {

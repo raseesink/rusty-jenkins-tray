@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::Receiver,
 };
+mod certificate;
 pub mod import_ui;
 mod notification_preferences;
 mod picker;
@@ -39,6 +40,9 @@ impl std::fmt::Display for SettingsError {
             Self::Configuration(ConfigError::InvalidRefreshInterval) => {
                 "Enter a whole number of seconds from 1 to 1000000."
             }
+            Self::Configuration(ConfigError::InvalidCertificate) => {
+                "Enter one valid public CA certificate in PEM format (up to 32 KiB)."
+            }
             Self::Configuration(_) => {
                 "Unable to save settings. Check the settings file and try again."
             }
@@ -67,6 +71,7 @@ pub struct ControllerSettings {
     pub name: String,
     pub url: String,
     removing: bool,
+    certificate: certificate::Editor,
     pub error: Option<SettingsError>,
     pub presentation_error: Option<ConfigError>,
     pub notification_error: Option<ConfigError>,
@@ -97,6 +102,7 @@ impl ControllerSettings {
                 name: String::new(),
                 url: String::new(),
                 removing: false,
+                certificate: Default::default(),
                 error: None,
                 notification_error: None,
                 wav_path: String::new(),
@@ -133,6 +139,7 @@ impl ControllerSettings {
         self.name.clear();
         self.url.clear();
         self.removing = false;
+        self.certificate = Default::default();
         self.error = None;
     }
     pub fn select(&mut self, controller: &str) -> bool {
@@ -147,6 +154,7 @@ impl ControllerSettings {
         self.original = Some(controller.into());
         self.authentication.bind(Some(controller));
         self.removing = false;
+        self.certificate = Default::default();
         self.error = None;
         self.reload_projects();
         true
@@ -293,6 +301,7 @@ impl ControllerSettings {
                         self.request_remove();
                     }
                 });
+                changed |= self.certificate_panel(right, available);
             }
             if let Some(error) = self.error {
                 right.colored_label(right.visuals().error_fg_color, error.to_string());

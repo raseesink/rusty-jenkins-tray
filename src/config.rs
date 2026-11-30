@@ -11,6 +11,8 @@ use std::{
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
 };
+mod controller_certificate;
+pub use controller_certificate::ControllerCertificate;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigError {
@@ -23,6 +25,7 @@ pub enum ConfigError {
     Storage,
     InvalidRefreshInterval,
     InvalidSoundPath,
+    InvalidCertificate,
     Busy,
 }
 
@@ -32,6 +35,7 @@ pub struct ServerSettings {
     /// Normalized relative job directory -> hierarchical name components.
     pub selected: BTreeMap<String, Vec<String>>,
     acknowledged: BTreeSet<String>,
+    certificate: Option<ControllerCertificate>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -157,7 +161,12 @@ impl Configuration {
         }) {
             return Err(ConfigError::InvalidSelection);
         }
-        self.servers.extend(source.servers.clone());
+        self.servers
+            .extend(source.servers.iter().map(|(key, server)| {
+                let mut server = server.clone();
+                server.certificate = None;
+                (key.clone(), server)
+            }));
         if preferences {
             self.show_project_display_names = source.show_project_display_names;
             self.status_window_icon = source.status_window_icon;
@@ -230,6 +239,28 @@ impl Configuration {
         &self.servers
     }
 
+    /// Look up trust by the exact normalized address used as the server key.
+    pub fn controller_certificate(&self, address: &str) -> Option<&ControllerCertificate> {
+        self.servers.get(address)?.certificate.as_ref()
+    }
+
+    pub fn set_controller_certificate(
+        &mut self,
+        address: &str,
+        certificate: Option<ControllerCertificate>,
+    ) -> Result<(), ConfigError> {
+        let address = controller(address)?;
+        let server = self
+            .servers
+            .get_mut(address.as_str())
+            .ok_or(ConfigError::UnknownServer)?;
+        if certificate.is_some() && address.scheme() != "https" {
+            return Err(ConfigError::InvalidCertificate);
+        }
+        server.certificate = certificate;
+        Ok(())
+    }
+
     pub fn add_server(&mut self, url: &str, display_name: &str) -> Result<String, ConfigError> {
         let key = controller(url)?.to_string();
         if self.servers.contains_key(&key) {
@@ -241,6 +272,7 @@ impl Configuration {
                 display_name: display_name.into(),
                 selected: BTreeMap::new(),
                 acknowledged: BTreeSet::new(),
+                certificate: None,
             },
         );
         Ok(key)
@@ -261,6 +293,9 @@ impl Configuration {
             .ok_or(ConfigError::UnknownServer)?;
         if old != new && self.servers.contains_key(&new) {
             return Err(ConfigError::DuplicateServer);
+        }
+        if old != new {
+            settings.certificate = None;
         }
         settings.display_name = display_name.into();
         self.servers.remove(&old);
@@ -462,6 +497,8 @@ struct ServerDocument {
     url: String,
     display_name: String,
     selected: Vec<SelectionDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ca_certificate_pem: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -491,6 +528,10 @@ fn encode(config: &Configuration) -> Vec<u8> {
             .map(|(url, settings)| ServerDocument {
                 url: url.clone(),
                 display_name: settings.display_name.clone(),
+                ca_certificate_pem: settings
+                    .certificate
+                    .as_ref()
+                    .map(ControllerCertificate::pem),
                 selected: settings
                     .selected
                     .iter()
@@ -575,6 +616,10 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     config.set_refresh_interval_seconds(interval)?;
     for server in servers {
         let key = config.add_server(&server.url, &server.display_name)?;
+        if let Some(pem) = server.ca_certificate_pem {
+            config
+                .set_controller_certificate(&key, Some(ControllerCertificate::from_pem(&pem)?))?;
+        }
         let mut jobs = Vec::new();
         let mut acknowledged = Vec::new();
         for selection in server.selected {

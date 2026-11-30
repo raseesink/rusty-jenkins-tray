@@ -677,7 +677,11 @@ impl Desktop {
         if let Some(alerts) = &mut self.alerts {
             alerts.invalidate();
         }
-        self.configuration = settings.configuration().clone();
+        let previous = std::mem::replace(&mut self.configuration, settings.configuration().clone());
+        let trust_unchanged = |address: &str| {
+            previous.controller_certificate(address)
+                == self.configuration.controller_certificate(address)
+        };
         self.collapsed_controllers
             .retain(|controller| self.configuration.servers().contains_key(controller));
         self.dark = self.configuration.dark_theme();
@@ -686,20 +690,22 @@ impl Desktop {
         self.updates
             .set_automatic(self.configuration.automatic_update_checks());
         if self.queue_confirmation.as_ref().is_some_and(|target| {
-            !self
-                .configuration
-                .servers()
-                .get(&target.key().controller)
-                .is_some_and(|server| server.selected.contains_key(&target.key().relative_url))
+            !trust_unchanged(&target.key().controller)
+                || !self
+                    .configuration
+                    .servers()
+                    .get(&target.key().controller)
+                    .is_some_and(|server| server.selected.contains_key(&target.key().relative_url))
         }) {
             self.queue_confirmation = None;
         }
         if self.abort_confirmation.as_ref().is_some_and(|target| {
-            !self
-                .configuration
-                .servers()
-                .get(&target.key().controller)
-                .is_some_and(|s| s.selected.contains_key(&target.key().relative_url))
+            !trust_unchanged(&target.key().controller)
+                || !self
+                    .configuration
+                    .servers()
+                    .get(&target.key().controller)
+                    .is_some_and(|s| s.selected.contains_key(&target.key().relative_url))
         }) {
             self.abort_confirmation = None;
         }
@@ -716,10 +722,12 @@ impl Desktop {
         }
         if let Some(report) = &mut self.report {
             report.jobs.retain(|key, _| {
-                self.configuration
-                    .servers()
-                    .get(&key.controller)
-                    .is_some_and(|server| server.selected.contains_key(&key.relative_url))
+                trust_unchanged(&key.controller)
+                    && self
+                        .configuration
+                        .servers()
+                        .get(&key.controller)
+                        .is_some_and(|server| server.selected.contains_key(&key.relative_url))
             });
             self.compact_job = self
                 .compact_job

@@ -1,5 +1,6 @@
 //! Serialized discovery. Generations cancel obsolete work between bounded reads.
 use crate::{
+    config::ControllerCertificate,
     credentials::{ClientError, CredentialVault},
     jenkins::{DiscoveredJob, DiscoveryError},
     polling::WorkerError,
@@ -42,6 +43,14 @@ pub trait DiscoverySource: Send {
         controller: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<DiscoveredJob>, ProjectsError>;
+    fn discover_with_certificate(
+        &mut self,
+        controller: &str,
+        _certificate: Option<&ControllerCertificate>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+        self.discover(controller, cancelled)
+    }
 }
 pub struct JenkinsDiscovery {
     vault: CredentialVault,
@@ -57,8 +66,16 @@ impl DiscoverySource for JenkinsDiscovery {
         controller: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+        self.discover_with_certificate(controller, None, cancelled)
+    }
+    fn discover_with_certificate(
+        &mut self,
+        controller: &str,
+        certificate: Option<&ControllerCertificate>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
         self.vault
-            .client(controller, Duration::from_secs(10))
+            .client_with_certificate(controller, Duration::from_secs(10), certificate)
             .map_err(ProjectsError::Client)?
             .discover_until(10_000, cancelled)
             .map_err(ProjectsError::Discovery)
@@ -73,6 +90,7 @@ pub struct DiscoveryUpdate {
 struct Request {
     id: u64,
     controller: String,
+    certificate: Option<ControllerCertificate>,
 }
 #[derive(Default)]
 struct Control {
@@ -101,6 +119,13 @@ impl DiscoveryWorker {
         )
     }
     pub fn request(&self, controller: &str) -> Result<u64, WorkerError> {
+        self.request_with_certificate(controller, None)
+    }
+    pub(super) fn request_with_certificate(
+        &self,
+        controller: &str,
+        certificate: Option<ControllerCertificate>,
+    ) -> Result<u64, WorkerError> {
         if self.control.stop.load(Ordering::Acquire) {
             return Err(WorkerError::Closed);
         }
@@ -109,6 +134,7 @@ impl DiscoveryWorker {
             .send(Request {
                 id,
                 controller: controller.into(),
+                certificate,
             })
             .map_err(|_| WorkerError::Closed)?;
         Ok(id)
@@ -121,6 +147,7 @@ impl DiscoveryWorker {
         let _ = self.commands.send(Request {
             id: 0,
             controller: String::new(),
+            certificate: None,
         });
     }
     pub fn is_finished(&self) -> bool {
@@ -169,7 +196,11 @@ fn work(
         if cancelled() {
             continue;
         }
-        let result = source.discover(&request.controller, &cancelled);
+        let result = source.discover_with_certificate(
+            &request.controller,
+            request.certificate.as_ref(),
+            &cancelled,
+        );
         if cancelled() {
             continue;
         }

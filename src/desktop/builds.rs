@@ -1,6 +1,6 @@
 //! One in-flight explicit build action; never queue or replay submissions.
 use crate::{
-    config::Configuration,
+    config::{Configuration, ControllerCertificate},
     credentials::{ClientError, CredentialVault},
     jenkins::TriggerError,
     polling::JobKey,
@@ -42,6 +42,18 @@ pub trait BuildSource: Send + Sync {
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError>;
     fn abort(&self, key: &JobKey, number: u64) -> Result<(), BuildError>;
     fn cancel_queue(&self, key: &JobKey, id: u64) -> Result<(), BuildError>;
+    fn execute(
+        &self,
+        key: &JobKey,
+        operation: BuildOperation,
+        _certificate: Option<&ControllerCertificate>,
+    ) -> Result<(), BuildError> {
+        match operation {
+            BuildOperation::Run => self.trigger(key),
+            BuildOperation::Abort(number) => self.abort(key, number),
+            BuildOperation::CancelQueue(id) => self.cancel_queue(key, id),
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BuildOperation {
@@ -154,36 +166,50 @@ impl JenkinsBuildSource {
 }
 impl BuildSource for JenkinsBuildSource {
     fn cancel_queue(&self, key: &JobKey, id: u64) -> Result<(), BuildError> {
-        super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
-        self.vault
-            .client(&key.controller, Duration::from_secs(10))
-            .map_err(BuildError::Client)?
-            .cancel_queue_item(id)
-            .map_err(BuildError::Trigger)
+        self.execute(key, BuildOperation::CancelQueue(id), None)
     }
     fn abort(&self, key: &JobKey, number: u64) -> Result<(), BuildError> {
-        let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
-        self.vault
-            .client(&key.controller, Duration::from_secs(10))
-            .map_err(BuildError::Client)?
-            .abort_build(&url, number)
-            .map_err(BuildError::Trigger)
+        self.execute(key, BuildOperation::Abort(number), None)
     }
     fn trigger(&self, key: &JobKey) -> Result<(), BuildError> {
+        self.execute(key, BuildOperation::Run, None)
+    }
+    fn execute(
+        &self,
+        key: &JobKey,
+        operation: BuildOperation,
+        certificate: Option<&ControllerCertificate>,
+    ) -> Result<(), BuildError> {
         let url = super::navigation::project_url(key).ok_or(BuildError::InvalidJob)?;
+        let options = self.options(key, operation)?;
+        let client = self
+            .vault
+            .client_with_certificate(&key.controller, Duration::from_secs(10), certificate)
+            .map_err(BuildError::Client)?;
+        match operation {
+            BuildOperation::Run => client.trigger_build_with_options(&url, options.as_ref()),
+            BuildOperation::Abort(number) => client.abort_build(&url, number),
+            BuildOperation::CancelQueue(id) => client.cancel_queue_item(id),
+        }
+        .map_err(BuildError::Trigger)
+    }
+}
+impl JenkinsBuildSource {
+    fn options(
+        &self,
+        key: &JobKey,
+        operation: BuildOperation,
+    ) -> Result<Option<crate::credentials::BuildOptions>, BuildError> {
+        if operation != BuildOperation::Run {
+            return Ok(None);
+        }
         // The vault canonicalizes this pair. Navigation has already validated
         // the target; retain both components instead of hashing an absolute URL.
         let identity = serde_json::to_string(&(&key.controller, &key.relative_url))
             .expect("job identity string pair is JSON serializable");
-        let options = self
-            .vault
-            .load_build_options(&identity)
-            .map_err(|error| BuildError::Client(ClientError::Credentials(error)))?;
         self.vault
-            .client(&key.controller, Duration::from_secs(10))
-            .map_err(BuildError::Client)?
-            .trigger_build_with_options(&url, options.as_ref())
-            .map_err(BuildError::Trigger)
+            .load_build_options(&identity)
+            .map_err(|error| BuildError::Client(ClientError::Credentials(error)))
     }
 }
 type Pending = (JobKey, BuildOperation, JoinHandle<Result<(), BuildError>>);
@@ -265,14 +291,13 @@ impl BuildActions {
         }
         let source = self.source.clone();
         let target = key.clone();
+        let certificate = configuration
+            .controller_certificate(&key.controller)
+            .cloned();
         self.pending = Some((
             key,
             operation,
-            thread::spawn(move || match operation {
-                BuildOperation::Run => source.trigger(&target),
-                BuildOperation::Abort(number) => source.abort(&target, number),
-                BuildOperation::CancelQueue(id) => source.cancel_queue(&target, id),
-            }),
+            thread::spawn(move || source.execute(&target, operation, certificate.as_ref())),
         ));
         self.last = None;
         self.last_operation = None;

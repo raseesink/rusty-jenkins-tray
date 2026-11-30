@@ -6,6 +6,79 @@ use rusty_jenkins_tray::{
 use std::path::Path;
 
 #[test]
+fn ca_certificate_widgets_review_save_replace_and_remove_explicitly() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let address = "https://ci.example/team/";
+    let mut editor = ControllerSettings::open(&path).unwrap();
+    let mut harness = Harness::builder().with_size([900.0, 780.0]).build_ui_state(
+        |ui, state: &mut ControllerSettings| {
+            state.show(ui);
+        },
+        {
+            editor.name = "CI".into();
+            editor.url = address.into();
+            editor.save().unwrap();
+            editor
+        },
+    );
+    let activate = |harness: &mut Harness<'_, ControllerSettings>, label: &str| {
+        harness.get_by_label(label).click_accesskit();
+        harness.run();
+    };
+    let make_ca = || {
+        let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params
+            .self_signed(&rcgen::KeyPair::generate().unwrap())
+            .unwrap()
+            .pem()
+    };
+    let first = make_ca();
+    let second = make_ca();
+    for (button, pem) in [
+        ("Add CA certificate", &first),
+        ("Replace CA certificate", &second),
+    ] {
+        let before = ConfigStore::open(&path).unwrap().config().clone();
+        activate(&mut harness, button);
+        harness.get_by_label("Public CA certificate (PEM)").focus();
+        harness.run();
+        harness.event(eframe::egui::Event::Paste(pem.clone()));
+        harness.run();
+        activate(&mut harness, "Review certificate");
+        let expected = rusty_jenkins_tray::config::ControllerCertificate::from_pem(pem).unwrap();
+        assert!(
+            harness.query_by_label("Save CA certificate").is_some(),
+            "{:?}",
+            harness.state().error
+        );
+        assert!(
+            harness.query_by_label(&expected.fingerprint()).is_some()
+                || harness.query_by_value(&expected.fingerprint()).is_some()
+        );
+        assert_eq!(ConfigStore::open(&path).unwrap().config(), &before);
+        activate(&mut harness, "Save CA certificate");
+        assert_eq!(
+            ConfigStore::open(&path)
+                .unwrap()
+                .config()
+                .controller_certificate(address),
+            Some(&expected)
+        );
+    }
+    activate(&mut harness, "Remove CA certificate");
+    activate(&mut harness, "Confirm CA removal");
+    assert_eq!(
+        ConfigStore::open(&path)
+            .unwrap()
+            .config()
+            .controller_certificate(address),
+        None
+    );
+}
+
+#[test]
 fn default_path_and_explicit_override_are_independent() {
     assert_eq!(
         configuration_path(None, Some(Path::new("os-config"))).unwrap(),

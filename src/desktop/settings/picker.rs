@@ -47,7 +47,11 @@ impl ControllerSettings {
     pub fn reload_projects(&mut self) {
         self.reset_projects();
         if let (Some(controller), Some((worker, _))) = (&self.original, &self.discovery) {
-            match worker.request(controller) {
+            let certificate = self
+                .configuration()
+                .controller_certificate(controller)
+                .cloned();
+            match worker.request_with_certificate(controller, certificate) {
                 Ok(id) => {
                     self.expected_discovery = Some((id, controller.clone()));
                     self.loading = true;

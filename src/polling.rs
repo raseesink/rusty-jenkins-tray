@@ -3,7 +3,7 @@
 
 use crate::{
     BuildResult, BuildStatus, aggregate,
-    config::Configuration,
+    config::{Configuration, ControllerCertificate},
     credentials::{ClientError, CredentialVault},
     jenkins::{JenkinsClient, JobSnapshot, ReadError},
 };
@@ -27,6 +27,14 @@ pub enum PollError {
 pub trait SnapshotSource: Send {
     fn begin_refresh(&mut self);
     fn snapshot(&mut self, controller: &str, job: &str) -> Result<JobSnapshot, PollError>;
+    fn snapshot_with_certificate(
+        &mut self,
+        controller: &str,
+        job: &str,
+        _certificate: Option<&ControllerCertificate>,
+    ) -> Result<JobSnapshot, PollError> {
+        self.snapshot(controller, job)
+    }
 }
 
 pub struct JenkinsSource {
@@ -48,10 +56,18 @@ impl SnapshotSource for JenkinsSource {
         self.clients.clear();
     }
     fn snapshot(&mut self, controller: &str, job: &str) -> Result<JobSnapshot, PollError> {
-        let client = self
-            .clients
-            .entry(controller.into())
-            .or_insert_with(|| self.vault.client(controller, self.timeout));
+        self.snapshot_with_certificate(controller, job, None)
+    }
+    fn snapshot_with_certificate(
+        &mut self,
+        controller: &str,
+        job: &str,
+        certificate: Option<&ControllerCertificate>,
+    ) -> Result<JobSnapshot, PollError> {
+        let client = self.clients.entry(controller.into()).or_insert_with(|| {
+            self.vault
+                .client_with_certificate(controller, self.timeout, certificate)
+        });
         client
             .as_ref()
             .map_err(|error| PollError::Client(*error))?
@@ -125,6 +141,7 @@ pub struct PollReport {
 #[derive(Default)]
 pub struct Poller {
     jobs: BTreeMap<JobKey, JobView>,
+    certificates: BTreeMap<String, ControllerCertificate>,
 }
 impl Poller {
     pub fn refresh(
@@ -136,13 +153,19 @@ impl Poller {
     ) -> PollReport {
         let started_at = now();
         let mut baseline = BTreeMap::new();
+        let mut certificates = BTreeMap::new();
         for (controller, settings) in config.servers() {
+            let certificate = config.controller_certificate(controller);
+            if let Some(certificate) = certificate {
+                certificates.insert(controller.clone(), certificate.clone());
+            }
+            let same_trust = self.certificates.get(controller) == certificate;
             for (relative_url, path) in &settings.selected {
                 let key = JobKey {
                     controller: controller.clone(),
                     relative_url: relative_url.clone(),
                 };
-                let old = self.jobs.get(&key);
+                let old = self.jobs.get(&key).filter(|_| same_trust);
                 let view = JobView {
                     path: path.clone(),
                     snapshot: old.and_then(|view| view.snapshot.clone()),
@@ -158,9 +181,10 @@ impl Poller {
             if control.interrupted() {
                 break;
             }
-            let result = source.snapshot(
+            let result = source.snapshot_with_certificate(
                 &key.controller,
                 &format!("{}{}", key.controller, key.relative_url),
+                certificates.get(&key.controller),
             );
             if control.interrupted() {
                 break;
@@ -176,6 +200,7 @@ impl Poller {
         }
         let cancelled = control.interrupted();
         self.jobs = if cancelled { baseline } else { staged };
+        self.certificates = certificates;
         let tray = aggregate(self.jobs.values().map(JobView::status));
         PollReport {
             started_at,

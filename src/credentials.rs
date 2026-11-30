@@ -1,7 +1,10 @@
 //! Explicit OS credential storage. Credential mutations belong to their command
 //! worker; never substitute anonymous access for a storage error.
 
-use crate::jenkins::{JenkinsClient, ReadError, directory_url};
+use crate::{
+    config::ControllerCertificate,
+    jenkins::{JenkinsClient, ReadError, TransportOptions, directory_url, transport_error},
+};
 use keyring_core::{CredentialStore, Entry, Error};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -134,9 +137,26 @@ impl CredentialVault {
         controller: &str,
         timeout: Duration,
     ) -> Result<JenkinsClient, ClientError> {
+        self.client_with_certificate(controller, timeout, None)
+    }
+
+    pub(crate) fn client_with_certificate(
+        &self,
+        controller: &str,
+        timeout: Duration,
+        certificate: Option<&ControllerCertificate>,
+    ) -> Result<JenkinsClient, ClientError> {
         let credentials = self.load(controller).map_err(ClientError::Credentials)?;
         let pair = credentials.map(|value| (value.username().to_owned(), value.token().to_owned()));
-        JenkinsClient::new(controller, pair, timeout).map_err(ClientError::Client)
+        let mut transport = TransportOptions::default();
+        if let Some(certificate) = certificate {
+            let root = reqwest::Certificate::from_der(certificate.der())
+                .map_err(transport_error)
+                .map_err(ClientError::Client)?;
+            transport.roots.push(root);
+        }
+        JenkinsClient::with_transport(controller, pair, timeout, transport)
+            .map_err(ClientError::Client)
     }
 
     fn entry(&self, controller: &str) -> Result<Entry, CredentialError> {
