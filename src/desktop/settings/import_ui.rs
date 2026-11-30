@@ -332,38 +332,30 @@ impl ControllerSettings {
     pub fn inspect_import(&mut self) -> bool {
         self.import.inspect(self.configuration().clone())
     }
-    pub(super) fn import_panel(&mut self, ui: &mut egui::Ui) -> bool {
-        if self.import.opened || self.import.committing() {
-            let confirm = self.import.show(ui);
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        !self.import.busy() && !self.import.committing(),
-                        egui::Button::new("Inspect file"),
-                    )
-                    .clicked()
-                {
-                    self.inspect_import();
-                }
-                if ui
-                    .add_enabled(
-                        !self.import.committing(),
-                        egui::Button::new("Cancel import"),
-                    )
-                    .clicked()
-                {
-                    self.import.cancel();
-                }
-            });
-            if confirm {
-                self.start_import();
+    pub(super) fn show_import(&mut self, ui: &mut egui::Ui) {
+        let confirm = self.import.show(ui);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    !self.import.busy() && !self.import.committing(),
+                    egui::Button::new("Inspect file"),
+                )
+                .clicked()
+            {
+                self.inspect_import();
             }
-            true
-        } else {
-            if ui.button("Import original settings…").clicked() {
-                self.import.opened = true;
+            if ui
+                .add_enabled(
+                    !self.import.committing(),
+                    egui::Button::new("Cancel import"),
+                )
+                .clicked()
+            {
+                self.import.cancel();
             }
-            false
+        });
+        if confirm {
+            self.start_import();
         }
     }
 }

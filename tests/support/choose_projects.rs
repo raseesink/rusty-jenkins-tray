@@ -57,6 +57,7 @@ fn choose_projects_routes_to_the_saved_controller_and_focuses_search() {
     let mut harness = Harness::builder()
         .with_size([640.0, 420.0])
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    visit_category(&mut harness, "Notifications");
     let choose = harness.get_by_label("Choose projects for Beta");
     assert!(!choose.accesskit_node().is_disabled());
     choose.focus();
@@ -67,7 +68,7 @@ fn choose_projects_routes_to_the_saved_controller_and_focuses_search() {
     assert_eq!(harness.state().settings.as_ref().unwrap().url, BETA);
     let search = harness.get_by_label("Search projects");
     assert!(search.is_focused());
-    assert!(search.rect().bottom() <= 420.0);
+    assert!(harness.ctx.content_rect().contains_rect(search.rect()));
     search.type_text("beta");
     harness.run();
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
@@ -170,6 +171,7 @@ fn manage_projects_routes_from_collapsed_and_filtered_groups() {
         }
         let configuration = harness.state().configuration.clone();
         let saved = std::fs::read(&path).unwrap();
+        visit_category(&mut harness, "General");
         let manage = harness
             .get_all_by_label("Manage projects for Production CI")
             .find(|node| node.accesskit_node().data().description() == Some(endpoint))
@@ -181,7 +183,9 @@ fn manage_projects_routes_from_collapsed_and_filtered_groups() {
         harness.run();
         assert!(harness.state().settings_open);
         assert_eq!(harness.state().settings.as_ref().unwrap().url, endpoint);
-        assert!(harness.get_by_label("Search projects").is_focused());
+        let search = harness.get_by_label("Search projects");
+        assert!(search.is_focused());
+        assert!(harness.ctx.content_rect().contains_rect(search.rect()));
         harness.get_by_label("Back to monitor").click();
         harness.run();
         assert!(harness.query_by_label("Platform / API").is_none());
@@ -189,6 +193,16 @@ fn manage_projects_routes_from_collapsed_and_filtered_groups() {
         assert_eq!(std::fs::read(&path).unwrap(), saved);
     }
     assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+fn visit_category(harness: &mut Harness<Desktop>, category: &str) {
+    harness.get_by_label("Settings").click_accesskit();
+    harness.run();
+    harness.get_by_label(category).click_accesskit();
+    harness.run();
+    assert!(harness.query_by_label("Save server").is_none());
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
 }
 
 #[test]

@@ -277,8 +277,14 @@ fn tray_navigation_keeps_a_public_import_commit_visible_until_it_publishes() {
     let source = root.path().join("legacy.json");
     let original = br#"{"servers":[{"url":"https://imported.example/"}]}"#;
     std::fs::write(&source, original).unwrap();
-    let (mut desktop, monitor, _) = removal_desktop(&path);
-    let settings = desktop.settings.as_mut().unwrap();
+    let (desktop, monitor, _) = removal_desktop(&path);
+    let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    h.state_mut()
+        .action(Action::Settings, &egui::Context::default());
+    h.run();
+    h.get_by_label("General").click_accesskit();
+    h.run();
+    let settings = h.state_mut().settings.as_mut().unwrap();
     settings.import.path = source.to_string_lossy().into_owned();
     assert!(settings.inspect_import());
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
@@ -288,7 +294,7 @@ fn tray_navigation_keeps_a_public_import_commit_visible_until_it_publishes() {
         std::thread::yield_now();
     }
     assert!(settings.start_import());
-    let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    h.run();
     // The accepted worker may finish, but its result has not been published;
     // page routing must continue to expose the captured commit state.
     for destination in [Action::About, Action::Settings, Action::DisplayBuildStatus] {
@@ -298,6 +304,12 @@ fn tray_navigation_keeps_a_public_import_commit_visible_until_it_publishes() {
         assert!(h.state().settings.as_ref().unwrap().import.committing());
         assert!(h.query_by_label("Session diagnostics").is_none());
         assert!(h.query_by_label("Build status").is_none());
+        assert!(h.query_by_label("General").is_none());
+        assert!(
+            h.get_by_label("Back to monitor")
+                .accesskit_node()
+                .is_disabled()
+        );
     }
     assert_eq!(monitor.borrow().refreshes, 0);
     while h.state().settings.as_ref().unwrap().import.busy() {
@@ -315,4 +327,102 @@ fn tray_navigation_keeps_a_public_import_commit_visible_until_it_publishes() {
     );
     assert_eq!(monitor.borrow().refreshes, 1);
     assert_eq!(std::fs::read(&source).unwrap(), original);
+    h.get_by_label("Cancel import").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Save refresh interval").is_some());
+}
+
+#[test]
+fn settings_categories_are_keyboard_operable_and_remembered_for_native_settings() {
+    for dark in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let (mut desktop, monitor, tray) = removal_desktop(&path);
+        desktop.dark = dark;
+        let bytes = std::fs::read(&path).unwrap();
+        let ctx = egui::Context::default();
+        desktop.action(Action::Settings, &ctx);
+        let mut h = Harness::builder()
+            .with_size([640.0, 420.0])
+            .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+        assert!(h.query_by_label("Save server").is_some());
+        assert!(h.query_by_label("Record build activity").is_none());
+        assert!(h.query_by_label("Save refresh interval").is_none());
+        assert_eq!(
+            h.get_by_label("Servers and projects")
+                .accesskit_node()
+                .data()
+                .toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+
+        for (category, visible, hidden) in [
+            (
+                "Notifications",
+                "Record build activity",
+                "Save refresh interval",
+            ),
+            ("General", "Save refresh interval", "Record build activity"),
+        ] {
+            let button = h.get_by_label(category);
+            assert!(h.ctx.content_rect().contains_rect(button.rect()));
+            button.focus();
+            h.run();
+            h.key_press(egui::Key::Enter);
+            h.run();
+            assert_eq!(
+                h.get_by_label(category).accesskit_node().data().toggled(),
+                Some(egui::accesskit::Toggled::True)
+            );
+            assert!(h.query_by_label(visible).is_some());
+            assert!(h.query_by_label(hidden).is_none());
+            assert!(h.query_by_label("Save server").is_none());
+            assert!(h.query_by_label("Import original settings…").is_some());
+        }
+
+        let rect = h.get_by_label("General").rect();
+        h.get_by_label("Automatically check for updates")
+            .scroll_to_me();
+        h.run();
+        assert_eq!(h.get_by_label("General").rect(), rect);
+        h.get_by_label("Back to monitor").click();
+        h.run();
+        assert!(h.query_by_label("Search jobs").is_some());
+        h.state_mut().action(Action::Hide, &ctx);
+        tray.borrow_mut().actions.push(Action::Settings);
+        h.state_mut().tick(&ctx, 0);
+        h.run();
+        assert!(h.state().visible);
+        assert!(h.query_by_label("Save refresh interval").is_some());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(monitor.borrow().refreshes, 0);
+    }
+}
+
+#[test]
+fn leaving_server_settings_dismisses_credentials_and_removal_but_keeps_connection_drafts() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let (mut desktop, monitor, _) = removal_desktop(&path);
+    let bytes = std::fs::read(&path).unwrap();
+    desktop.settings_open = true;
+    let settings = desktop.settings.as_mut().unwrap();
+    assert!(settings.select("https://ci.example/"));
+    settings.name = "Unsent display name".into();
+    settings.authentication.username.push_str("Unsent account");
+    settings.authentication.token.push_str("Unsent token");
+    settings.request_remove();
+    let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    assert!(h.query_by_label("Confirm removal").is_some());
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
+    h.get_by_label("Servers and projects").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Confirm removal").is_none());
+    let settings = h.state().settings.as_ref().unwrap();
+    assert_eq!(settings.name, "Unsent display name");
+    assert!(settings.authentication.username.is_empty());
+    assert!(settings.authentication.token.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(monitor.borrow().refreshes, 0);
 }

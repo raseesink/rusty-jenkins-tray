@@ -58,6 +58,8 @@ fn enabled_friendly_leaf_preserves_hierarchy_raw_path_and_search() {
         for enabled in [false, true] {
             h.get_by_label("Settings").click();
             h.run();
+            h.get_by_label("General").click_accesskit();
+            h.run();
             h.get_by_label("Use Jenkins project display names")
                 .scroll_to_me();
             h.run();

@@ -38,6 +38,8 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
             .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
         h.get_by_label("Settings").click();
         h.run();
+        h.get_by_label("Notifications").click_accesskit();
+        h.run();
         h.get_by_label("Custom build sounds").click_accesskit();
         h.run();
         h.get_by_label("Custom WAV file").focus();
@@ -57,6 +59,8 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         h.run();
         h.key_press(egui::Key::Enter);
         h.run();
+        assert!(h.query_by_label("Notifications").is_none());
+        assert!(h.query_by_label("General").is_none());
         h.get_by_label("Inspect file").focus();
         h.run();
         h.key_press(egui::Key::Enter);
@@ -157,6 +161,13 @@ fn keyboard_import_preview_and_confirmation_work_at_minimum_size_in_both_themes(
         h.run();
         h.get_by_label("Cancel import").click();
         h.run();
+        assert_eq!(
+            h.get_by_label("Notifications")
+                .accesskit_node()
+                .data()
+                .toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
         if h.query_by_label("Custom WAV file").is_none() {
             h.get_by_label("Custom build sounds").click_accesskit();
             h.run();

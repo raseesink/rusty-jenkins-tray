@@ -659,6 +659,8 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
     assert_eq!(h.state().activity.len(), activity);
     h.get_by_label("Settings").click_accesskit();
     h.run();
+    h.get_by_label("General").click_accesskit();
+    h.run();
     h.state_mut().settings.as_mut().unwrap().name = "Retained draft".into();
     h.get_by_label("Automatically check for updates")
         .click_accesskit();
@@ -682,6 +684,8 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
     assert!(h.state().configuration.status_window_icon());
     assert_eq!(monitor.borrow().refreshes, 0);
     assert_eq!(h.state().activity.len(), activity);
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
     h.get_by_label("Treat unstable builds as failed for notifications")
         .click_accesskit();
     h.run();
@@ -697,6 +701,8 @@ fn automatic_update_preference_applies_before_startup_and_preserves_alerts_and_m
     delivered_after
         .recv_timeout(Duration::from_secs(2))
         .unwrap();
+    h.get_by_label("General").click_accesskit();
+    h.run();
     let saved_bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
@@ -758,6 +764,8 @@ fn about_navigation_discards_same_frame_automatic_preference_save() {
     let mut h = Harness::builder()
         .with_size([1000.0, 1800.0])
         .build_ui_state(|ui, s: &mut Desktop| s.show(ui), desktop);
+    h.get_by_label("General").click_accesskit();
+    h.run();
     h.get_by_label("About").click_accesskit();
     h.get_by_label("Automatically check for updates")
         .click_accesskit();
@@ -981,6 +989,8 @@ fn readable_typography_keeps_settings_and_font_notice_reachable_at_minimum_size(
         h.get_by_label("Settings").focus();
         h.run();
         h.key_press(egui::Key::Enter);
+        h.run();
+        h.get_by_label("General").click_accesskit();
         h.run();
         h.get_by_label("Automatically check for updates")
             .scroll_to_me();
@@ -1988,6 +1998,8 @@ fn failed_preference_save_keeps_the_desktop_policy_committed() {
     let mut harness = Harness::builder()
         .with_size([960.0, 1200.0])
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Notifications").click_accesskit();
+    harness.run();
     harness.get_by_label("Record build activity").scroll_to_me();
     harness.run();
     harness.get_by_label("Record build activity").click();
@@ -2042,6 +2054,8 @@ fn preference_widgets_apply_at_minimum_window_size_without_network_refresh() {
     let mut harness = Harness::builder()
         .with_size([640.0, 420.0])
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    harness.get_by_label("Notifications").click_accesskit();
+    harness.run();
     harness.get_by_label("Record build activity").scroll_to_me();
     harness.run();
     assert!(harness.get_by_label("Record build activity").rect().max.y <= 420.0);
@@ -2922,6 +2936,8 @@ fn permission_controls_are_explicit_and_delivery_only_saves_do_not_refresh() {
         .with_size(egui::vec2(1000., 1700.))
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
     assert!(state.lock().unwrap().permissions.is_empty());
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
     h.get_by_label("Show desktop alerts").click();
     h.run();
     assert_eq!(monitor.borrow().refreshes, 0);
@@ -3509,6 +3525,8 @@ fn refresh_interval_publishes_only_saved_value_and_preserves_session_policy() {
     h.run();
     let old = h.state().configuration.clone();
     h.get_by_label("Settings").click();
+    h.run();
+    h.get_by_label("General").click_accesskit();
     h.run();
     h.state_mut().settings.as_mut().unwrap().refresh_interval = "0".into();
     h.run();
@@ -5060,7 +5078,7 @@ fn login_change_survives_hide_and_quit_without_refreshing_jenkins() {
 }
 
 #[test]
-fn settings_login_panel_discards_undispatched_replacement_on_exit_or_hide() {
+fn settings_login_panel_discards_undispatched_replacement_on_category_change_exit_or_hide() {
     use rusty_jenkins_tray::desktop::{login_controls::Panel, settings::ControllerSettings};
     use rusty_jenkins_tray::login::{Backend, Command, FileStore, Platform, Service, Target};
     let directory = tempfile::tempdir().unwrap();
@@ -5096,6 +5114,16 @@ fn settings_login_panel_discards_undispatched_replacement_on_exit_or_hide() {
         Some(ControllerSettings::open(&directory.path().join("settings.json")).unwrap());
     desktop.settings_open = true;
     let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    h.get_by_label("General").click_accesskit();
+    h.run();
+    h.get_by_label("Replace login launch").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Confirm login replacement").is_some());
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
+    h.get_by_label("General").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Confirm login replacement").is_none());
     for hide in [true, false] {
         h.state_mut().settings_open = true;
         h.get_by_label("Replace login launch").scroll_to_me();
@@ -5628,6 +5656,8 @@ fn wav_preview_is_explicit_session_only_and_permission_independent() {
     let mut h = Harness::builder()
         .with_size(egui::vec2(1000., 1700.))
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
     h.get_by_label("WAV file path").focus();
     h.run();
     h.input_mut()
@@ -5675,6 +5705,8 @@ fn custom_wav_settings_save_and_clear_with_banners_off() {
     let mut h = Harness::builder()
         .with_size(egui::vec2(1000., 1700.))
         .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
     h.get_by_label("Play notification sound").click_accesskit();
     h.run();
     assert!(h.state().configuration.delivery().sound);

@@ -865,24 +865,7 @@ impl Desktop {
                     }
                     self.show_monitoring_state(ui);
                     if let Some(settings) = &mut self.settings {
-                        egui::ScrollArea::vertical()
-                            .id_salt("settings_page")
-                            .show(ui, |ui| {
-                                changed = settings.show(ui);
-                                if !settings.import.opened && !settings.import.committing() {
-                                    alert_controls::show(
-                                        self.alerts.as_mut(),
-                                        ui,
-                                        self.configuration.delivery().sound,
-                                        &mut settings.wav_path,
-                                    );
-                                    if let Some(login) = &mut self.login {
-                                        login.show(ui);
-                                    } else {
-                                        ui.label("Login launch management unavailable.");
-                                    }
-                                }
-                            });
+                        changed = settings.show_with(ui, self.alerts.as_mut(), self.login.as_mut());
                     }
                 });
             if changed {

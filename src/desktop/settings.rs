@@ -15,6 +15,22 @@ mod presentation_preferences;
 mod refresh_preferences;
 mod update_preferences;
 
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+enum Category {
+    #[default]
+    ServersAndProjects,
+    Notifications,
+    General,
+}
+
+impl Category {
+    const ALL: [(Self, &'static str); 3] = [
+        (Self::ServersAndProjects, "Servers and projects"),
+        (Self::Notifications, "Notifications"),
+        (Self::General, "General"),
+    ];
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsError {
     Location,
@@ -67,6 +83,7 @@ pub struct ControllerSettings {
     pub import: import_ui::ImportUi,
     pub authentication: super::authentication::Authentication,
     store: ConfigStore,
+    category: Category,
     original: Option<String>,
     pub name: String,
     pub url: String,
@@ -99,6 +116,7 @@ impl ControllerSettings {
                 update_error: None,
                 authentication: Default::default(),
                 store,
+                category: Category::default(),
                 original: None,
                 name: String::new(),
                 url: String::new(),
@@ -169,6 +187,9 @@ impl ControllerSettings {
     pub(super) fn open_project_picker(&mut self, controller: &str) -> bool {
         self.focus_project_search =
             self.original.as_deref() == Some(controller) || self.select(controller);
+        if self.focus_project_search {
+            self.category = Category::ServersAndProjects;
+        }
         self.focus_project_search
     }
     pub fn cancel(&mut self) {
@@ -221,9 +242,87 @@ impl ControllerSettings {
     }
     /// Returns true only when this frame durably changes settings.
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
-        if self.import_panel(ui) {
+        self.show_with(ui, None, None)
+    }
+
+    pub(super) fn show_with(
+        &mut self,
+        ui: &mut egui::Ui,
+        alerts: Option<&mut crate::alerts::AlertService>,
+        mut login: Option<&mut super::login_controls::Panel>,
+    ) -> bool {
+        if !self.import.opened && !self.import.committing() {
+            let mut selected = self.category;
+            let import = ui
+                .horizontal_wrapped(|ui| {
+                    for (category, label) in Category::ALL {
+                        if ui
+                            .add(egui::Button::selectable(self.category == category, label))
+                            .clicked()
+                        {
+                            selected = category;
+                        }
+                    }
+                    ui.button("Import original settings…").clicked()
+                })
+                .inner;
+            if import || selected != self.category {
+                match self.category {
+                    Category::ServersAndProjects => {
+                        self.cancel_remove();
+                        self.authentication.clear_draft();
+                    }
+                    Category::General => {
+                        if let Some(login) = &mut login {
+                            login.dismiss();
+                        }
+                    }
+                    Category::Notifications => {}
+                }
+                if import {
+                    self.import.opened = true;
+                } else {
+                    self.category = selected;
+                }
+            }
+        }
+
+        if self.import.opened || self.import.committing() {
+            egui::ScrollArea::vertical()
+                .id_salt("settings_import")
+                .show(ui, |ui| self.show_import(ui));
             return false;
         }
+        egui::ScrollArea::vertical()
+            .id_salt(("settings_category", self.category))
+            .show(ui, |ui| match self.category {
+                Category::ServersAndProjects => self.servers_and_projects(ui),
+                Category::Notifications => {
+                    let changed = self.notification_preferences(ui);
+                    super::alert_controls::show(
+                        alerts,
+                        ui,
+                        self.configuration().delivery().sound,
+                        &mut self.wav_path,
+                    );
+                    changed
+                }
+                Category::General => {
+                    let changed = self.presentation_preferences(ui)
+                        | self.refresh_preferences(ui)
+                        | self.update_preferences(ui);
+                    if let Some(login) = login {
+                        login.show(ui);
+                    } else {
+                        ui.label("Login launch management unavailable.");
+                    }
+                    changed
+                }
+            })
+            .inner
+    }
+
+    fn servers_and_projects(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         ui.heading("Servers");
         ui.label("Choose a server to edit its connection and display name.");
@@ -321,10 +420,6 @@ impl ControllerSettings {
         });
         self.authentication.show(ui);
         changed |= self.project_panel(ui);
-        changed |= self.presentation_preferences(ui);
-        changed |= self.refresh_preferences(ui);
-        changed |= self.update_preferences(ui);
-        changed |= self.notification_preferences(ui);
         changed
     }
 }

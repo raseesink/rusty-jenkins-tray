@@ -96,6 +96,8 @@ fn delivery_widgets_persist_sound_choice_and_roll_back_storage_failure() {
             },
             settings,
         );
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
     assert!(
         !h.get_by_label("Play notification sound")
             .accesskit_node()

@@ -77,6 +77,8 @@ fn widgets_validate_noop_and_retry_saving_without_losing_controller_drafts() {
         editor,
     );
     let bytes = fs::read(&path).unwrap();
+    h.get_by_label("General").click_accesskit();
+    h.run();
     h.get_by_label("Save refresh interval").click();
     h.run();
     assert_eq!(fs::read(&path).unwrap(), bytes);

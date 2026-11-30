@@ -90,6 +90,8 @@ fn checkbox_is_reachable_by_keyboard_at_minimum_size_and_failed_save_keeps_commi
         },
         settings,
     );
+    h.get_by_label("General").click_accesskit();
+    h.run();
     assert!(
         h.query_by_label("Use Jenkins project display names")
             .is_some(),

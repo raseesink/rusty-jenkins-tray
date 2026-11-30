@@ -27,6 +27,8 @@ fn keyboard_classification_choice_is_saved_and_failed_changes_roll_back() {
             },
             editor,
         );
+    h.get_by_label("Notifications").click_accesskit();
+    h.run();
     let choice = "Treat unstable builds as failed for notifications";
     h.get_by_label(choice).focus();
     h.run();
@@ -153,6 +155,8 @@ fn real_widgets_persist_filters_preserve_disabled_choices_and_roll_back_failed_s
             },
             editor,
         );
+    harness.get_by_label("Notifications").click_accesskit();
+    harness.run();
     harness.get_by_label("Build started").click();
     harness.run();
     assert!(

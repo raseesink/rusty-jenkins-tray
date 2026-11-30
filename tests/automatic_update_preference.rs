@@ -64,6 +64,8 @@ fn checkbox_saves_by_keyboard_and_rolls_back_visibly_when_storage_fails() {
             },
             settings,
         );
+    h.get_by_label("General").click_accesskit();
+    h.run();
     h.get_by_label("Automatically check for updates").focus();
     h.run();
     h.key_press(eframe::egui::Key::Space);
