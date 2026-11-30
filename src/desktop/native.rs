@@ -338,6 +338,14 @@ impl eframe::App for NativeApp {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        if !self.desktop.visible {
+            // Glow orders the root window onscreen after the first paint.
+            // Viewport commands apply after that step.
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            return;
+        }
         self.desktop.show(ui);
     }
 }

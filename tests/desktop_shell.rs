@@ -478,21 +478,23 @@ fn executable_background_native_window_and_tray_smoke() {
     }
 }
 
+struct OwnedChild(std::process::Child);
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[test]
 #[ignore = "requires a native desktop; uses only owned empty settings and reaps both fixture processes"]
 fn duplicate_foreground_native_process_is_consumed_by_the_existing_hidden_owner() {
     use rusty_jenkins_tray::desktop::instance::InstanceGuard;
     use std::{
-        process::{Child, Command, Stdio},
+        process::{Command, Stdio},
         time::Instant,
     };
-    struct OwnedChild(Child);
-    impl Drop for OwnedChild {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("settings.json");
     std::fs::write(&path, br#"{"version":1,"servers":[]}"#).unwrap();
@@ -2234,7 +2236,7 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     );
     let executable = restored_app.join("Contents/MacOS/rusty-jenkins-tray");
     let captures = directory.path().join("captures");
-    let mut child = Command::new(executable)
+    let mut child = Command::new(&executable)
         .args(["--smoke", "--require-bundle", "--smoke-output"])
         .arg(&captures)
         .current_dir(directory.path())
@@ -2258,6 +2260,49 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     let dark = fs::read(captures.join("desktop-smoke-dark.png")).unwrap();
     assert!(!light.is_empty());
     assert_ne!(light, dark);
+    let preview_dir = directory.path().join("preview");
+    fs::create_dir(&preview_dir).unwrap();
+    let mut preview = OwnedChild(
+        Command::new(&executable)
+            .args(["--preview-tray", "--background", "--require-bundle"])
+            .current_dir(&preview_dir)
+            .spawn()
+            .unwrap(),
+    );
+    // Allow the preview to run past the native smoke watchdog (20 seconds).
+    let deadline = Instant::now() + Duration::from_secs(21);
+    loop {
+        assert_eq!(
+            preview.0.try_wait().unwrap(),
+            None,
+            "bundled tray preview exited without an explicit quit"
+        );
+        assert!(
+            fs::read_dir(&preview_dir).unwrap().next().is_none(),
+            "bundled tray preview wrote files in its working directory"
+        );
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let visibility = Command::new("/usr/bin/swift")
+        .arg("-module-cache-path")
+        .arg(directory.path().join("swift-cache"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/macos_preview_window.swift"
+        ))
+        .arg(preview.0.id().to_string())
+        .output()
+        .unwrap();
+    assert!(
+        visibility.status.success(),
+        "{}",
+        String::from_utf8_lossy(&visibility.stderr)
+    );
+    assert!(preview.0.try_wait().unwrap().is_none());
+    drop(preview);
     assert_eq!(snapshot(&destination), before);
     assert_eq!(snapshot(&restored_app), before);
     let policy =

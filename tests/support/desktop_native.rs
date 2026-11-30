@@ -782,6 +782,13 @@ fn tray_preview_runs_elapsed_animation_until_tray_quit() {
         harness.step();
     }
     assert!(!harness.state().desktop.visible);
+    #[cfg(target_os = "macos")]
+    assert!(
+        harness.output().viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Visible(false)))
+    );
     let frame = |app: &NativeApp| app.desktop.last_frame.unwrap().1;
     // A phase shift of half a cycle remains observable even on slower hosts.
     let before = frame(harness.state());
@@ -792,6 +799,13 @@ fn tray_preview_runs_elapsed_animation_until_tray_quit() {
     actions.borrow_mut().push(Action::Open);
     harness.step();
     assert!(harness.state().desktop.visible);
+    #[cfg(target_os = "macos")]
+    assert!(
+        harness.output().viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Visible(true)))
+    );
     assert!(!harness.state().desktop.quitting);
     assert_eq!(harness.state().smoke_flags.load(Ordering::Relaxed), 0);
     actions.borrow_mut().push(Action::Quit);

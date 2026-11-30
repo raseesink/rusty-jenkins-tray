@@ -124,6 +124,22 @@ including the executable inside a macOS app bundle, accepts the same arguments.
 Preview runs entirely on in-memory fixture jobs, independent of your Jenkins
 settings and connections.
 
+To check the ad-hoc signed macOS app with its runtime identity required,
+launch its executable from a disposable directory:
+
+```sh
+cargo build --locked --bin rusty-jenkins-tray --bin bundle-app
+preview_dir=$(mktemp -d)
+target/debug/bundle-app target/debug/rusty-jenkins-tray "$preview_dir/Rusty Jenkins Tray.app"
+(cd "$preview_dir" && "./Rusty Jenkins Tray.app/Contents/MacOS/rusty-jenkins-tray" \
+  --preview-tray --background --require-bundle)
+```
+
+Check that the preview window starts hidden and the menu-bar highlight keeps
+sweeping. Right-click the icon and select **Open Tray Preview**. Use **Hide
+window** and confirm the animation continues, then select **Quit Tray Preview**
+and confirm the status item disappears and the process exits successfully.
+
 ```sh
 cargo run --locked -- --smoke
 ```
