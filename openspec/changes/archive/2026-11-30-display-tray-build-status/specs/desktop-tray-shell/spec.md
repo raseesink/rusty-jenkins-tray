@@ -6,7 +6,7 @@ The native tray menu SHALL offer **Display build status** on macOS and Windows, 
 
 The view SHALL show all observed monitored jobs grouped by effective tray health in descending severity, including successful jobs even when they form the only group. Rows SHALL identify the monitored path and configured controller and use stable job identity order within a group. Rows SHALL identify building, stuck and stale observations where applicable. If no observations exist, the view SHALL say so.
 
-Failed and unstable rows SHALL show available Jenkins-reported culprits explicitly associated with the last failed build number. Names SHALL follow the existing plain-text rendering bounds and deduplication policy. The view SHALL use the session's existing observations and SHALL NOT initiate requests, modify settings or job state, or touch live services from fixture preview.
+Failed and unstable rows SHALL show available Jenkins-reported culprits explicitly associated with the last failed build number. Culprit names SHALL follow the existing plain-text rendering bounds and deduplication policy. Displayed paths, controller names and culprit names SHALL replace control characters, Unicode line separators and directional controls with spaces. The view SHALL use the session's existing observations and SHALL NOT initiate requests, modify settings or job state, or touch live services from fixture preview.
 
 #### Scenario: Open status from a hidden monitor
 
