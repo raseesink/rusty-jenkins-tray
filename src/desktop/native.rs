@@ -41,6 +41,7 @@ pub fn platform_renderer() -> eframe::Renderer {
 pub struct LaunchOptions {
     pub configuration: Option<PathBuf>,
     pub smoke: bool,
+    pub preview_tray: bool,
     pub background: bool,
     pub require_bundle: bool,
     pub smoke_output: PathBuf,
@@ -50,6 +51,7 @@ impl Default for LaunchOptions {
         Self {
             configuration: None,
             smoke: false,
+            preview_tray: false,
             background: false,
             require_bundle: false,
             smoke_output: PathBuf::from("target"),
@@ -64,6 +66,7 @@ impl LaunchOptions {
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--smoke") => options.smoke = true,
+                Some("--preview-tray") => options.preview_tray = true,
                 Some("--background") => options.background = true,
                 Some("--require-bundle") => options.require_bundle = true,
                 Some("--smoke-output") => {
@@ -79,7 +82,14 @@ impl LaunchOptions {
         if output_supplied && !options.smoke {
             return Err(DesktopError::Arguments);
         }
+        if options.preview_tray && (options.smoke || options.configuration.is_some()) {
+            return Err(DesktopError::Arguments);
+        }
         Ok(options)
+    }
+
+    fn uses_fixture(&self) -> bool {
+        self.smoke || self.preview_tray
     }
 }
 
@@ -512,6 +522,8 @@ fn prepare_with_identity(
     }
     if options.smoke {
         std::fs::create_dir_all(&options.smoke_output).map_err(|_| DesktopError::Window)?;
+    }
+    if options.uses_fixture() {
         let configuration = fixture_configuration();
         let monitor = WorkerMonitor::spawn(configuration.clone(), Box::new(Fixture));
         Ok((configuration, monitor, None, None, None))
@@ -538,8 +550,13 @@ fn prepare_with_identity(
 }
 
 pub fn run(options: LaunchOptions) -> Result<(), DesktopError> {
+    let title = if options.preview_tray {
+        "Rusty Jenkins Tray Preview"
+    } else {
+        "Rusty Jenkins Tray"
+    };
     run_with(options, &mut |options, creator| {
-        eframe::run_native("Rusty Jenkins Tray", options, creator)
+        eframe::run_native(title, options, creator)
     })
 }
 fn run_with(
@@ -556,7 +573,7 @@ fn run_with_directory(
     if options.require_bundle {
         verify_bundle(crate::bundle::application_identifier().as_deref())?;
     }
-    let instance = if options.smoke {
+    let instance = if options.uses_fixture() {
         None
     } else {
         let path = configuration_path(options.configuration.as_deref(), directory.as_deref())
@@ -585,7 +602,7 @@ fn run_with_directory(
         if let Some(journal) = &mut journal {
             nonfatal(journal.record(Lifecycle::Ready));
         }
-        let login = if options.smoke {
+        let login = if options.uses_fixture() {
             None
         } else {
             Some(super::login_controls::Panel::new(
@@ -597,7 +614,7 @@ fn run_with_directory(
         };
         let flags = Arc::new(AtomicU32::new(0));
         // Configuration parsing is local; transport initialization stays on its worker.
-        let updates = if options.smoke {
+        let updates = if options.uses_fixture() {
             crate::release::service::UpdateService::default()
         } else {
             crate::release::service::UpdateService::packaged()

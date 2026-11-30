@@ -667,6 +667,134 @@ fn explicit_smoke_output_and_runtime_identity_requirements_are_validated() {
     );
 }
 #[test]
+fn tray_preview_accepts_only_compatible_launch_options() {
+    for suffix in [vec![], vec!["--background", "--require-bundle"]] {
+        let args = std::iter::once("--preview-tray")
+            .chain(suffix)
+            .map(OsString::from)
+            .collect();
+        let options = LaunchOptions::parse(args).unwrap();
+        assert!(!options.smoke);
+        assert_eq!(options.background, options.require_bundle);
+    }
+    for suffix in [
+        vec!["--smoke"],
+        vec!["--smoke-output", "captures"],
+        vec!["--config", "settings.json"],
+    ] {
+        for preview_first in [false, true] {
+            let mut args: Vec<_> = suffix.iter().map(OsString::from).collect();
+            args.insert(
+                if preview_first { 0 } else { args.len() },
+                "--preview-tray".into(),
+            );
+            assert_eq!(LaunchOptions::parse(args), Err(DesktopError::Arguments));
+        }
+    }
+}
+
+#[test]
+fn tray_preview_does_not_claim_the_normal_session_or_create_captures() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = configuration_path(None, Some(directory.path())).unwrap();
+    let held = super::super::instance::InstanceGuard::acquire(&path)
+        .unwrap()
+        .unwrap();
+    std::fs::write(&path, b"unreadable regular settings").unwrap();
+    let mut options =
+        LaunchOptions::parse(vec!["--preview-tray".into(), "--background".into()]).unwrap();
+    options.smoke_output = directory.path().join("captures");
+    let (configuration, mut worker, settings, builds, alerts) =
+        prepare_with_identity(&options, None, None).unwrap();
+    assert!(settings.is_none() && builds.is_none() && alerts.is_none());
+    assert_eq!(configuration, fixture_configuration());
+    worker.stop();
+    worker.join().unwrap();
+    let mut launched = false;
+    assert_eq!(
+        run_with_directory(
+            options.clone(),
+            Some(directory.path().into()),
+            &mut |native, _| {
+                assert_eq!(native.viewport.visible, Some(false));
+                launched = true;
+                Ok(())
+            }
+        ),
+        Ok(())
+    );
+    assert!(launched);
+    assert!(!held.take_open_request().unwrap());
+    assert!(!options.smoke_output.exists());
+    assert_eq!(std::fs::read(path).unwrap(), b"unreadable regular settings");
+
+    options.require_bundle = true;
+    assert!(matches!(
+        prepare_with_identity(&options, None, None),
+        Err(DesktopError::Bundle)
+    ));
+}
+
+#[test]
+fn tray_preview_runs_elapsed_animation_until_tray_quit() {
+    struct PreviewTray(std::rc::Rc<std::cell::RefCell<Vec<Action>>>);
+    impl Tray for PreviewTray {
+        fn actions(&mut self) -> Vec<Action> {
+            std::mem::take(&mut *self.0.borrow_mut())
+        }
+        fn update(&mut self, _: TrayUpdate<'_>) -> Result<(), DesktopError> {
+            Ok(())
+        }
+    }
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = actions.clone();
+    let options =
+        LaunchOptions::parse(vec!["--preview-tray".into(), "--background".into()]).unwrap();
+    let (configuration, monitor, _, _, _) = prepare_with_identity(&options, None, None).unwrap();
+    let mut desktop = Desktop::new(
+        configuration,
+        Box::new(monitor),
+        Box::new(PreviewTray(events)),
+    );
+    desktop.visible = !options.background;
+    let mut harness = egui_kittest::Harness::new_eframe(move |_| NativeApp {
+        desktop,
+        activation: None,
+        epoch: Instant::now(),
+        smoke: options.smoke,
+        background: options.background,
+        smoke_output: options.smoke_output,
+        phase: 0,
+        smoke_flags: Arc::new(AtomicU32::new(0)),
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !harness.state().desktop.status().building {
+        assert!(Instant::now() < deadline);
+        harness.step();
+    }
+    assert!(!harness.state().desktop.visible);
+    let frame = |app: &NativeApp| app.desktop.last_frame.unwrap().1;
+    // A phase shift of half a cycle remains observable even on slower hosts.
+    let before = frame(harness.state());
+    harness.state_mut().epoch -= Duration::from_millis(1_000);
+    harness.step();
+    assert_ne!(frame(harness.state()), before);
+    harness.state_mut().epoch -= Duration::from_secs(21);
+    actions.borrow_mut().push(Action::Open);
+    harness.step();
+    assert!(harness.state().desktop.visible);
+    assert!(!harness.state().desktop.quitting);
+    assert_eq!(harness.state().smoke_flags.load(Ordering::Relaxed), 0);
+    actions.borrow_mut().push(Action::Quit);
+    harness.step();
+    while !harness.state().desktop.closed {
+        assert!(Instant::now() < deadline);
+        harness.step();
+    }
+    assert_eq!(harness.state().desktop.error, None);
+}
+
+#[test]
 fn required_identity_is_checked_before_fixture_preparation() {
     let directory = tempfile::tempdir().unwrap();
     let options = LaunchOptions {
