@@ -116,6 +116,82 @@ fn choose_projects_is_unavailable_without_a_settings_store() {
 }
 
 #[test]
+fn manage_projects_routes_from_collapsed_and_filtered_groups() {
+    let primary = "https://ci.example/";
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = ConfigStore::open(&path).unwrap();
+    let beta = Projects.discover(BETA, &|| false).unwrap();
+    store
+        .update(|configuration| {
+            *configuration = config();
+            configuration.add_server(BETA, "Production CI")?;
+            configuration.set_selected(BETA, &beta, true)?;
+            Ok(())
+        })
+        .unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    desktop.settings = Some(ControllerSettings::open(&path).unwrap());
+    let mut observation = update(0);
+    let mut beta_view = observation.report.jobs.values().next().unwrap().clone();
+    beta_view.path = vec!["Beta job".into()];
+    observation.report.jobs.insert(
+        JobKey {
+            controller: BETA.into(),
+            relative_url: "job/demo/".into(),
+        },
+        beta_view,
+    );
+    monitor.borrow_mut().updates.push(observation);
+    desktop.tick(&egui::Context::default(), 0);
+    let mut harness = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+
+    harness
+        .get_all_by_label("Production CI")
+        .find(|node| node.accesskit_node().data().description() == Some(primary))
+        .unwrap()
+        .click_accesskit();
+    harness.run();
+    assert!(harness.query_by_label("Platform / API").is_none());
+
+    for endpoint in [primary, BETA] {
+        if endpoint == BETA {
+            harness.state_mut().search = "beta job".into();
+            harness.get_by_label("Compact view").click_accesskit();
+            harness.run();
+            assert_eq!(
+                harness
+                    .get_all_by_label("Manage projects for Production CI")
+                    .count(),
+                1
+            );
+        }
+        let configuration = harness.state().configuration.clone();
+        let saved = std::fs::read(&path).unwrap();
+        let manage = harness
+            .get_all_by_label("Manage projects for Production CI")
+            .find(|node| node.accesskit_node().data().description() == Some(endpoint))
+            .expect("the visible controller heading offers its own project picker");
+        assert!(harness.ctx.content_rect().contains_rect(manage.rect()));
+        manage.focus();
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        assert!(harness.state().settings_open);
+        assert_eq!(harness.state().settings.as_ref().unwrap().url, endpoint);
+        assert!(harness.get_by_label("Search projects").is_focused());
+        harness.get_by_label("Back to monitor").click();
+        harness.run();
+        assert!(harness.query_by_label("Platform / API").is_none());
+        assert_eq!(harness.state().configuration, configuration);
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+    }
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
 fn reopening_the_same_project_picker_preserves_connection_drafts() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");

@@ -995,12 +995,21 @@ impl Desktop {
                             }
                             count += jobs.len();
                             ui.add_space(10.0);
-                            let expanded = if !filtered {
-                                controller_disclosure(ui, &mut self.collapsed_controllers, controller, &settings.display_name)
-                            } else {
-                                ui.heading(&settings.display_name);
-                                true
-                            };
+                            let expanded = ui.horizontal_wrapped(|ui| {
+                                let expanded = if !filtered {
+                                    controller_disclosure(ui, &mut self.collapsed_controllers, controller, &settings.display_name)
+                                } else {
+                                    ui.heading(&settings.display_name);
+                                    true
+                                };
+                                let available = !self.quitting && self.settings.as_ref().is_some_and(
+                                    |editor| editor.can_open_project_picker(controller),
+                                );
+                                if project_picker_button(ui, available, "Manage projects", &settings.display_name, controller) {
+                                    project_picker_request = Some(controller.clone());
+                                }
+                                expanded
+                            }).inner;
                             ui.add(egui::Label::new(RichText::new(controller).small().weak()).wrap());
                             if !expanded {
                                 continue;
@@ -1157,12 +1166,7 @@ impl Desktop {
                                     let available = !self.quitting && self.settings.as_ref().is_some_and(
                                         |settings| settings.can_open_project_picker(controller),
                                     );
-                                    let button = ui.add_enabled(available, egui::Button::new("Choose projects"));
-                                    ui.ctx().accesskit_node_builder(button.id, |node| {
-                                        node.set_label(format!("Choose projects for {}", settings.display_name));
-                                        node.set_description(controller);
-                                    });
-                                    if button.clicked() {
+                                    if project_picker_button(ui, available, "Choose projects", &settings.display_name, controller) {
                                         project_picker_request = Some(controller.clone());
                                     }
                                 });
@@ -1264,6 +1268,26 @@ impl Desktop {
         self.show_queue_confirmation(&ctx);
     }
 }
+
+fn project_picker_button(
+    ui: &mut egui::Ui,
+    available: bool,
+    label: &str,
+    name: &str,
+    controller: &str,
+) -> bool {
+    let response = ui
+        .push_id(("monitor-project-picker", controller), |ui| {
+            ui.add_enabled(available, egui::Button::new(label))
+        })
+        .inner;
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(format!("{label} for {name}"));
+        node.set_description(controller);
+    });
+    response.clicked()
+}
+
 fn controller_disclosure(
     ui: &mut egui::Ui,
     collapsed: &mut BTreeSet<String>,

@@ -1,7 +1,7 @@
 ## 1. Monitor shortcut
 
-- [ ] 1.1 Write failing widget tests for a collapsed populated group, a filtered compact group, controller identity, and focused picker search.
-- [ ] 1.2 Render the action and reuse the existing guarded picker request path.
+- [x] 1.1 Write failing widget tests for a collapsed populated group, a filtered compact group, controller identity, and focused picker search.
+- [x] 1.2 Render the action and reuse the existing guarded picker request path.
 
 ## 2. Review and verification
 
