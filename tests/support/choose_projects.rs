@@ -85,6 +85,12 @@ fn choose_projects_routes_to_the_saved_controller_and_focuses_search() {
     assert!(harness.query_by_label("Beta job").is_some());
     assert!(harness.query_by_label("Alpha job").is_none());
     assert_eq!(
+        harness.state().settings.as_ref().unwrap().projects()[0]
+            .job
+            .url,
+        format!("{BETA}job/demo/")
+    );
+    assert_eq!(
         harness.state().settings.as_ref().unwrap().project_search,
         "beta"
     );
@@ -106,5 +112,31 @@ fn choose_projects_is_unavailable_without_a_settings_store() {
     choose.click_accesskit();
     harness.run();
     assert!(!harness.state().settings_open);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn reopening_the_same_project_picker_preserves_connection_drafts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut editor = ControllerSettings::open(&path).unwrap();
+    editor.name = "Beta".into();
+    editor.url = BETA.into();
+    editor.save().unwrap();
+    let (mut desktop, monitor, _) = setup(editor.configuration().clone());
+    editor.name = "Draft name".into();
+    editor.url = "https://uncommitted.example/".into();
+    editor.project_search = "existing search".into();
+    desktop.settings = Some(editor);
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+
+    harness.get_by_label("Choose projects for Beta").click();
+    harness.run();
+    assert!(harness.state().settings_open);
+    let settings = harness.state().settings.as_ref().unwrap();
+    assert_eq!(settings.name, "Draft name");
+    assert_eq!(settings.url, "https://uncommitted.example/");
+    assert_eq!(settings.project_search, "existing search");
+    assert!(settings.configuration().servers().contains_key(BETA));
     assert_eq!(monitor.borrow().refreshes, 0);
 }

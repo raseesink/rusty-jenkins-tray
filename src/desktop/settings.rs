@@ -167,7 +167,8 @@ impl ControllerSettings {
             && self.configuration().servers().contains_key(controller)
     }
     pub(super) fn open_project_picker(&mut self, controller: &str) -> bool {
-        self.focus_project_search = self.select(controller);
+        self.focus_project_search =
+            self.original.as_deref() == Some(controller) || self.select(controller);
         self.focus_project_search
     }
     pub fn cancel(&mut self) {
