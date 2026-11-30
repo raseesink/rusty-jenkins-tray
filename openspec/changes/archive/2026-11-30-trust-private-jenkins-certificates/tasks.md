@@ -6,4 +6,4 @@
 ## 2. Apply and verify in the desktop
 
 - [x] 2.1 Write failing loopback TLS tests for polling, discovery and actions using committed controller trust, including scoped rejection. Carry captured trust through those workers and preserve revision and action semantics.
-- [ ] 2.2 Run native and live gates with strict production coverage, inspect the settings UI in both themes, and record platform limits. Review and fix findings, sync and archive the change.
+- [x] 2.2 Run native and live gates with strict production coverage, inspect the settings UI in both themes, and record platform limits. Review and fix findings, sync and archive the change.

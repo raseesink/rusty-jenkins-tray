@@ -20,6 +20,10 @@ context with the same issuer and a peer with the wrong hostname both fail.
 Removing trust invalidates prior polling observations for that controller.
 An action accepted before removal finishes using its captured certificate.
 
-The three Windows disposable Jenkins profiles passed with Jenkins LTS 2.580.2
-and JDK 25. This workspace can render the shared UI on Windows. macOS-native
-desktop and TLS execution of this revision require a macOS host.
+Windows verification at `78174ab` passed strict Clippy, all 677 ordinary tests,
+four native desktop smokes, one native audio smoke, four Credential Manager
+smokes, and the extracted static-CRT Windows x64 ZIP smoke. LLVM measured
+11,500 of 11,500 lines, 1,228 of 1,228 functions and 17,491 of 17,491 regions.
+The three disposable Jenkins profiles passed with Jenkins LTS 2.580.2 and
+JDK 25. macOS-native desktop and TLS execution of this revision require a
+macOS host.
