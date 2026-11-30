@@ -284,6 +284,7 @@ impl ControllerSettings {
                 } else {
                     self.category = selected;
                 }
+                ui.ctx().request_repaint();
             }
         }
 

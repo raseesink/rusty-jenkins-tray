@@ -426,3 +426,23 @@ fn leaving_server_settings_dismisses_credentials_and_removal_but_keeps_connectio
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(monitor.borrow().refreshes, 0);
 }
+
+#[test]
+fn returning_to_monitor_discards_same_frame_settings_actions() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    let (mut desktop, monitor, _) = removal_desktop(&path);
+    let bytes = std::fs::read(&path).unwrap();
+    desktop.settings_open = true;
+    let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
+    h.get_by_label("General").click_accesskit();
+    h.run();
+    click_together(
+        &mut h,
+        &["Back to monitor", "Automatically check for updates"],
+    );
+    h.run();
+    assert!(h.query_by_label("Search jobs").is_some());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}

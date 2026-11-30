@@ -841,15 +841,23 @@ impl Desktop {
             egui::CentralPanel::default()
                 .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
                 .show(ui, |ui| {
-                    if ui
-                        .add_enabled(
-                            self.settings
-                                .as_ref()
-                                .is_none_or(|s| !s.import.committing()),
-                            egui::Button::new("Back to monitor"),
-                        )
-                        .clicked()
-                    {
+                    let back = ui
+                        .horizontal_wrapped(|ui| {
+                            let back = ui
+                                .add_enabled(
+                                    self.settings
+                                        .as_ref()
+                                        .is_none_or(|s| !s.import.committing()),
+                                    egui::Button::new("Back to monitor"),
+                                )
+                                .clicked();
+                            if !back {
+                                self.about_button(ui);
+                            }
+                            back
+                        })
+                        .inner;
+                    if back {
                         self.settings_open = false;
                         if let Some(login) = &mut self.login {
                             login.dismiss();
@@ -858,8 +866,8 @@ impl Desktop {
                             settings.import.cancel();
                             settings.authentication.clear_draft();
                         }
+                        return;
                     }
-                    self.about_button(ui);
                     if self.about_open {
                         return;
                     }
