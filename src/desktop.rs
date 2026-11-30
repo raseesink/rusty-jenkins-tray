@@ -883,6 +883,7 @@ impl Desktop {
             return;
         }
         let mut actions = Vec::new();
+        let mut project_picker_request = None;
         let mut update_requested = false;
         let mut job_requests = job_actions::Requests::new();
         let mut compact_job = self.compact_job.take();
@@ -1153,7 +1154,17 @@ impl Desktop {
                                     ui.label(typography::heading(ui, &settings.display_name, 20.0));
                                     ui.label(RichText::new(controller).small().weak());
                                     ui.label("Saved server · no projects selected");
-                                    ui.label("Choose projects in Settings to start monitoring.");
+                                    let available = !self.quitting && self.settings.as_ref().is_some_and(
+                                        |settings| settings.can_open_project_picker(controller),
+                                    );
+                                    let button = ui.add_enabled(available, egui::Button::new("Choose projects"));
+                                    ui.ctx().accesskit_node_builder(button.id, |node| {
+                                        node.set_label(format!("Choose projects for {}", settings.display_name));
+                                        node.set_description(controller);
+                                    });
+                                    if button.clicked() {
+                                        project_picker_request = Some(controller.clone());
+                                    }
                                 });
                             ui.add_space(10.0);
                         }
@@ -1216,6 +1227,12 @@ impl Desktop {
             || self.quitting
         {
             self.job_menu = job_actions::Menu::default();
+            return;
+        }
+        if let Some((controller, settings)) = project_picker_request.zip(self.settings.as_mut())
+            && settings.open_project_picker(&controller)
+        {
+            self.navigate_page(Action::Settings, &ctx);
             return;
         }
         if update_requested {

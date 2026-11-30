@@ -1,0 +1,110 @@
+use super::*;
+use rusty_jenkins_tray::{
+    config::ConfigStore,
+    desktop::{
+        projects::{DiscoverySource, DiscoveryWorker, ProjectsError},
+        settings::ControllerSettings,
+    },
+};
+
+const ALPHA: &str = "https://ci.example/alpha/";
+const BETA: &str = "https://ci.example/beta/";
+
+struct Projects;
+
+impl DiscoverySource for Projects {
+    fn discover(
+        &mut self,
+        controller: &str,
+        _: &dyn Fn() -> bool,
+    ) -> Result<Vec<DiscoveredJob>, ProjectsError> {
+        let name = if controller == ALPHA {
+            "Alpha job"
+        } else {
+            "Beta job"
+        };
+        Ok(vec![DiscoveredJob {
+            path: vec![name.into()],
+            job: JobEntry {
+                name: name.into(),
+                url: format!("{controller}job/demo/"),
+                class: None,
+                color: None,
+            },
+        }])
+    }
+}
+
+#[test]
+fn choose_projects_routes_to_the_saved_controller_and_focuses_search() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut store = ConfigStore::open(&path).unwrap();
+    store
+        .update(|config| {
+            config.add_server(ALPHA, "Alpha")?;
+            config.add_server(BETA, "Beta")?;
+            Ok(())
+        })
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let (mut desktop, monitor, _) = setup(store.config().clone());
+    let mut settings = ControllerSettings::open(&path).unwrap();
+    settings.select(ALPHA);
+    settings.attach_discovery(DiscoveryWorker::spawn(Box::new(Projects)));
+    desktop.settings = Some(settings);
+
+    let mut harness = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    let choose = harness.get_by_label("Choose projects for Beta");
+    assert!(!choose.accesskit_node().is_disabled());
+    choose.focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(harness.state().settings_open);
+    assert_eq!(harness.state().settings.as_ref().unwrap().url, BETA);
+    let search = harness.get_by_label("Search projects");
+    assert!(search.is_focused());
+    assert!(search.rect().bottom() <= 420.0);
+    search.type_text("beta");
+    harness.run();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while harness.state().settings.as_ref().unwrap().loading {
+        assert!(std::time::Instant::now() < deadline);
+        harness
+            .state_mut()
+            .settings
+            .as_mut()
+            .unwrap()
+            .poll_projects();
+        std::thread::yield_now();
+    }
+    harness.run();
+    assert!(harness.query_by_label("Beta job").is_some());
+    assert!(harness.query_by_label("Alpha job").is_none());
+    assert_eq!(
+        harness.state().settings.as_ref().unwrap().project_search,
+        "beta"
+    );
+    harness.get_by_label("Back to monitor").click();
+    harness.run();
+    assert!(!harness.state().settings_open);
+    assert_eq!(monitor.borrow().refreshes, 0);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
+#[test]
+fn choose_projects_is_unavailable_without_a_settings_store() {
+    let mut configuration = Configuration::default();
+    configuration.add_server(BETA, "Beta").unwrap();
+    let (desktop, monitor, _) = setup(configuration);
+    let mut harness = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
+    let choose = harness.get_by_label("Choose projects for Beta");
+    assert!(choose.accesskit_node().is_disabled());
+    choose.click_accesskit();
+    harness.run();
+    assert!(!harness.state().settings_open);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}

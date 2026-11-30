@@ -114,7 +114,7 @@ fn saved_unmonitored_servers_are_visible_before_reports_and_under_search() {
     );
     assert!(
         harness
-            .query_by_label("Choose projects in Settings to start monitoring.")
+            .query_by_label("Choose projects for Saved waiting server")
             .is_some()
     );
     assert!(harness.query_by_label("Production CI").is_none());

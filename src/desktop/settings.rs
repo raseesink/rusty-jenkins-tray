@@ -87,6 +87,7 @@ pub struct ControllerSettings {
     pub loading: bool,
     pub discovery_error: Option<ProjectsError>,
     pub project_search: String,
+    focus_project_search: bool,
 }
 impl ControllerSettings {
     pub fn open(path: &Path) -> Result<Self, SettingsError> {
@@ -115,6 +116,7 @@ impl ControllerSettings {
                 loading: false,
                 discovery_error: None,
                 project_search: String::new(),
+                focus_project_search: false,
             })
             .map_err(SettingsError::Configuration)
     }
@@ -158,6 +160,15 @@ impl ControllerSettings {
         self.error = None;
         self.reload_projects();
         true
+    }
+    pub(super) fn can_open_project_picker(&self, controller: &str) -> bool {
+        !self.authentication.busy()
+            && !self.import.committing()
+            && self.configuration().servers().contains_key(controller)
+    }
+    pub(super) fn open_project_picker(&mut self, controller: &str) -> bool {
+        self.focus_project_search = self.select(controller);
+        self.focus_project_search
     }
     pub fn cancel(&mut self) {
         if let Some(controller) = self.original.clone() {

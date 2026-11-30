@@ -43,6 +43,7 @@ impl ControllerSettings {
         self.jobs.clear();
         self.discovery_error = None;
         self.project_search.clear();
+        self.focus_project_search = false;
     }
     pub fn reload_projects(&mut self) {
         self.reset_projects();
@@ -174,8 +175,13 @@ impl ControllerSettings {
         }
         ui.horizontal(|ui| {
             let label = ui.label("Search projects");
-            ui.text_edit_singleline(&mut self.project_search)
+            let search = ui
+                .text_edit_singleline(&mut self.project_search)
                 .labelled_by(label.id);
+            if std::mem::take(&mut self.focus_project_search) {
+                search.request_focus();
+                search.scroll_to_me(Some(egui::Align::Center));
+            }
         });
         let settings = &self.configuration().servers()[&controller];
         let mut jobs: BTreeMap<_, _> = self
