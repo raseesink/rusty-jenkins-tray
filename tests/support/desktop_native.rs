@@ -56,6 +56,7 @@ fn command_line_and_native_event_decoding() {
     }
     for (id, expected) in [
         ("open", Some(Action::Open)),
+        ("build-status", Some(Action::DisplayBuildStatus)),
         ("settings", Some(Action::Settings)),
         ("about", Some(Action::About)),
         ("hide", Some(Action::Hide)),
@@ -667,11 +668,22 @@ fn explicit_smoke_output_and_runtime_identity_requirements_are_validated() {
     );
 }
 #[test]
+fn native_tray_offers_display_build_status_in_normal_and_preview_sessions() {
+    for preview in [false, true] {
+        assert!(tray_menu(!preview, preview).contains(&(
+            "build-status",
+            "Display build status",
+            true,
+        )));
+    }
+}
+
+#[test]
 fn tray_preview_menu_identifies_its_open_and_quit_actions() {
     let menu = tray_menu(false, true);
     assert_eq!(menu[0], ("open", "Open Tray Preview", true));
-    assert_eq!(menu[1], ("settings", "Settings", false));
-    assert_eq!(menu[5], ("quit", "Quit Tray Preview", true));
+    assert_eq!(menu[2], ("settings", "Settings", false));
+    assert_eq!(menu[6], ("quit", "Quit Tray Preview", true));
 }
 
 #[test]
@@ -1139,6 +1151,7 @@ fn tray_menu_has_recognizable_pages_and_settings_requires_storage() {
             tray_menu(available, false),
             [
                 ("open", "Open Jenkins", true),
+                ("build-status", "Display build status", true),
                 ("settings", "Settings", available),
                 ("about", "About", true),
                 ("hide", "Hide window", true),

@@ -140,7 +140,7 @@ impl Monitoring for WorkerMonitor {
 struct NativeTray {
     icon: TrayIcon,
 }
-fn tray_menu(settings_available: bool, preview: bool) -> [(&'static str, &'static str, bool); 6] {
+fn tray_menu(settings_available: bool, preview: bool) -> [(&'static str, &'static str, bool); 7] {
     let (open, quit) = if preview {
         ("Open Tray Preview", "Quit Tray Preview")
     } else {
@@ -148,6 +148,7 @@ fn tray_menu(settings_available: bool, preview: bool) -> [(&'static str, &'stati
     };
     [
         ("open", open, true),
+        ("build-status", "Display build status", true),
         ("settings", "Settings", settings_available),
         ("about", "About", true),
         ("hide", "Hide window", true),
@@ -178,6 +179,7 @@ impl NativeTray {
 fn menu_action(event: MenuEvent) -> Option<Action> {
     match event.id.as_ref() {
         "open" => Some(Action::Open),
+        "build-status" => Some(Action::DisplayBuildStatus),
         "settings" => Some(Action::Settings),
         "about" => Some(Action::About),
         "hide" => Some(Action::Hide),

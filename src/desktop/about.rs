@@ -34,6 +34,7 @@ impl Desktop {
         if destination == Action::Settings && self.settings.is_none() {
             return;
         }
+        self.build_status_open = false;
         if self
             .settings
             .as_ref()
@@ -44,12 +45,16 @@ impl Desktop {
             return;
         }
         self.dismiss_transient();
-        if destination == Action::Settings {
-            self.settings_open = true;
-            self.about_open = false;
-        } else {
-            self.copy_requested = false;
-            self.about_open = true;
+        match destination {
+            Action::Settings => {
+                self.settings_open = true;
+                self.about_open = false;
+            }
+            Action::About => {
+                self.copy_requested = false;
+                self.about_open = true;
+            }
+            _ => self.build_status_open = true,
         }
     }
 

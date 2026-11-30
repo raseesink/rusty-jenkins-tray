@@ -59,6 +59,9 @@ mod keyboard_access;
 #[path = "support/tray_navigation.rs"]
 mod tray_navigation;
 
+#[path = "support/tray_build_status.rs"]
+mod tray_build_status;
+
 #[path = "support/update_download_desktop.rs"]
 mod update_download_desktop;
 

@@ -1,7 +1,7 @@
 ## 1. Tray navigation and build status
 
-- [ ] 1.1 Add failing menu and UI regressions for the status action, state preservation and grouped job/build metadata.
-- [ ] 1.2 Wire the native command and render the summary from accepted monitoring state. Verify the menu and UI regressions pass.
+- [x] 1.1 Add failing menu and UI regressions for the status action, state preservation and grouped job/build metadata.
+- [x] 1.2 Wire the native command and render the summary from accepted monitoring state. Verify the menu and UI regressions pass.
 
 ## 2. Verification
 

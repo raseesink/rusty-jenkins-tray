@@ -5,7 +5,7 @@ use crate::{BuildResult, BuildStatus, polling::JobView};
 pub const ICON_SIZE: usize = 32;
 pub const FRAME_INTERVAL_MS: u64 = 125;
 
-fn result_label(result: BuildResult) -> &'static str {
+pub(crate) fn result_label(result: BuildResult) -> &'static str {
     match result {
         BuildResult::Unknown => "Unknown",
         BuildResult::Disabled => "Disabled",

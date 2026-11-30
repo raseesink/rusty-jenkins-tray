@@ -104,6 +104,13 @@ pub fn history_culprits(view: &JobView) -> impl Iterator<Item = HistoryCulprits>
         .filter_map(|(label, build)| culprits_for_history_build(label, build?))
 }
 
+pub(super) fn last_failure_culprits(view: &JobView) -> Option<HistoryCulprits> {
+    culprits_for_history_build(
+        "Last failure",
+        view.snapshot.as_ref()?.last_failed_build.as_ref()?,
+    )
+}
+
 fn culprits_for_history_build(label: &str, build: &BuildSummary) -> Option<HistoryCulprits> {
     let mut names = culprit_names(build).peekable();
     names.peek()?;

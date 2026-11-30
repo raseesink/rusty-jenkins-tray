@@ -278,10 +278,10 @@ impl NotificationState {
                     .is_some_and(|ack| eligible(view) == Some(*ack)))
     }
     pub fn tray(&self) -> BuildStatus {
-        aggregate(self.tray_jobs().map(|(_, status)| status))
+        aggregate(self.tray_jobs().map(|(_, _, status)| status))
     }
 
-    pub(crate) fn tray_jobs(&self) -> impl Iterator<Item = (&JobView, BuildStatus)> {
+    pub(crate) fn tray_jobs(&self) -> impl Iterator<Item = (&JobKey, &JobView, BuildStatus)> {
         self.views.iter().map(|(key, view)| {
             let raw = view.status();
             let status = if self.cancelled {
@@ -300,7 +300,7 @@ impl NotificationState {
             } else {
                 raw
             };
-            (view, status)
+            (key, view, status)
         })
     }
 }

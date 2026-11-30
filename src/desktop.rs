@@ -22,6 +22,7 @@ mod about;
 mod alert_controls;
 pub mod authentication;
 pub mod build_options;
+mod build_status;
 pub mod builds;
 pub mod details;
 pub mod instance;
@@ -75,6 +76,7 @@ impl std::error::Error for DesktopError {}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
     Open,
+    DisplayBuildStatus,
     Settings,
     About,
     Hide,
@@ -152,6 +154,7 @@ pub struct Desktop {
     journal: Journal,
     runtime_journal: RuntimeRecorder,
     about_open: bool,
+    build_status_open: bool,
     copy_requested: bool,
 }
 impl Desktop {
@@ -164,6 +167,7 @@ impl Desktop {
             journal: Journal::default(),
             runtime_journal: RuntimeRecorder::default(),
             about_open: false,
+            build_status_open: false,
             copy_requested: false,
             abort_confirmation: None,
             queue_confirmation: None,
@@ -238,11 +242,14 @@ impl Desktop {
                 ctx.send_viewport_cmd(ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd(ViewportCommand::Focus);
             }
-            Action::Settings | Action::About => self.navigate_page(action, ctx),
+            Action::Settings | Action::About | Action::DisplayBuildStatus => {
+                self.navigate_page(action, ctx)
+            }
             Action::Hide => {
                 if self.tray_available {
                     self.dismiss_transient();
                     self.about_open = false;
+                    self.build_status_open = false;
                     self.visible = false;
                     ctx.send_viewport_cmd(ViewportCommand::Visible(false));
                 }
@@ -263,6 +270,7 @@ impl Desktop {
                 self.downloads.stop();
                 self.updates.stop();
                 self.about_open = false;
+                self.build_status_open = false;
                 self.journal.record(Event::QuitRequested);
                 self.abort_confirmation = None;
                 self.queue_confirmation = None;
@@ -536,7 +544,7 @@ impl Desktop {
         let mut jobs = tray::JobSummary::default();
         let include_jobs =
             !self.worker_failed && self.report.as_ref().is_some_and(|report| !report.cancelled);
-        let status = aggregate(self.policy.tray_jobs().map(|(view, status)| {
+        let status = aggregate(self.policy.tray_jobs().map(|(_, view, status)| {
             if include_jobs {
                 jobs.observe(view, status);
             }
@@ -810,6 +818,10 @@ impl Desktop {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         presentation::apply(ui, self.dark);
+        if self.build_status_open {
+            self.show_build_status(ui);
+            return;
+        }
         let shortcuts = if self.keyboard_allowed(&ctx) && !self.job_menu.is_open() {
             keyboard::collect(&ctx)
         } else {

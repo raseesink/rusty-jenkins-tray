@@ -291,12 +291,13 @@ fn tray_navigation_keeps_a_public_import_commit_visible_until_it_publishes() {
     let mut h = Harness::new_ui_state(|ui, d: &mut Desktop| d.show(ui), desktop);
     // The accepted worker may finish, but its result has not been published;
     // page routing must continue to expose the captured commit state.
-    for destination in [Action::About, Action::Settings] {
+    for destination in [Action::About, Action::Settings, Action::DisplayBuildStatus] {
         h.state_mut().action(destination, &egui::Context::default());
         h.run();
         assert!(h.state().visible && h.state().settings_open);
         assert!(h.state().settings.as_ref().unwrap().import.committing());
         assert!(h.query_by_label("Session diagnostics").is_none());
+        assert!(h.query_by_label("Build status").is_none());
     }
     assert_eq!(monitor.borrow().refreshes, 0);
     while h.state().settings.as_ref().unwrap().import.busy() {
