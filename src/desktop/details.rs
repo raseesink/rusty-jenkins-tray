@@ -2,6 +2,7 @@
 use crate::{
     jenkins::{BuildCause, BuildSummary},
     polling::JobView,
+    tray::clean_display_char,
 };
 use std::collections::BTreeSet;
 
@@ -87,7 +88,7 @@ fn culprit_names(build: &BuildSummary) -> impl Iterator<Item = String> + '_ {
         .iter()
         .flatten()
         .filter_map(|person| person.full_name.as_deref())
-        .map(|name| name.trim_matches(|ch: char| ch.is_whitespace() || ch.is_control()))
+        .map(|name| name.trim_matches(|ch| clean_display_char(ch).is_whitespace()))
         .filter(|name| !name.is_empty())
         .map(|name| bounded(name, 256))
 }
@@ -239,9 +240,7 @@ pub fn format_duration(milliseconds: Option<u64>) -> String {
     )
 }
 fn bounded(value: &str, limit: usize) -> String {
-    let mut chars = value
-        .chars()
-        .map(|ch| if ch.is_control() { ' ' } else { ch });
+    let mut chars = value.chars().map(clean_display_char);
     let mut result: String = chars.by_ref().take(limit).collect();
     if chars.next().is_some() {
         result.pop();

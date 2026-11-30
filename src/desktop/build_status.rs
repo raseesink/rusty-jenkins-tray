@@ -41,7 +41,13 @@ impl Desktop {
                             );
                             for (key, view, status) in jobs {
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.strong(view.path.join(" / "));
+                                    let path: String = view
+                                        .path
+                                        .join(" / ")
+                                        .chars()
+                                        .map(tray::clean_display_char)
+                                        .collect();
+                                    ui.strong(path);
                                     let controller = self
                                         .configuration
                                         .servers()
@@ -49,6 +55,8 @@ impl Desktop {
                                         .map_or("Unknown controller", |server| {
                                             server.display_name.as_str()
                                         });
+                                    let controller: String =
+                                        controller.chars().map(tray::clean_display_char).collect();
                                     ui.weak(controller);
                                     if status.building {
                                         ui.label("Building");
@@ -63,10 +71,15 @@ impl Desktop {
                                 if matches!(result, BuildResult::Failed | BuildResult::Unstable)
                                     && let Some(history) = details::last_failure_culprits(view)
                                 {
-                                    ui.label(history.title);
-                                    for line in history.lines {
-                                        ui.label(line);
-                                    }
+                                    ui.indent(
+                                        ("last-failure", &key.controller, &key.relative_url),
+                                        |ui| {
+                                            ui.label(history.title);
+                                            for line in history.lines {
+                                                ui.label(line);
+                                            }
+                                        },
+                                    );
                                 }
                             }
                         }

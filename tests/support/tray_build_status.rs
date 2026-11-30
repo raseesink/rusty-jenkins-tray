@@ -16,14 +16,14 @@ fn tray_build_status_groups_all_jobs_and_restores_the_hidden_monitor() {
             "queueItem": {"stuck": true},
             "lastFailedBuild": {"number": 40, "culprits": [
                 {"fullName": " Ada <CI> "}, null, {"fullName": "Ada <CI>"},
-                {"fullName": " "}, {"fullName": "Grace"}
+            {"fullName": " "}, {"fullName": "Grace"}, {"fullName": "Pa\u{202e}t"}
             ]}
         }))
         .unwrap(),
     );
     observation.report.jobs.insert(key.clone(), failed.clone());
     let mut healthy = failed.clone();
-    healthy.path = vec!["Web".into()];
+    healthy.path = vec!["We\u{2028}b".into()];
     healthy.snapshot = Some(
         serde_json::from_value(serde_json::json!({
             "name":"Web", "color":"blue"
@@ -51,18 +51,17 @@ fn tray_build_status_groups_all_jobs_and_restores_the_hidden_monitor() {
     );
     monitor.borrow_mut().updates.push(observation);
     desktop.tick(&ctx, 0);
-    desktop.action(Action::Hide, &ctx);
-    tray.borrow_mut().actions.push(Action::DisplayBuildStatus);
+    desktop.search = "API".into();
     let mut h = Harness::new_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
-    h.state_mut().search = "API".into();
-    h.run();
     h.get_by_label("Problems only").click();
     h.run();
+    h.state_mut().action(Action::Hide, &ctx);
+    tray.borrow_mut().actions.push(Action::DisplayBuildStatus);
     h.state_mut().tick(&ctx, 0);
     h.run();
     assert!(h.state().visible);
     let top = |label| h.get_by_label(label).rect().top();
-    for pair in ["Failed", "Platform / API", "Worker", "Successful", "Web"].windows(2) {
+    for pair in ["Failed", "Platform / API", "Worker", "Successful", "We b"].windows(2) {
         assert!(top(pair[0]) < top(pair[1]), "{pair:?}");
     }
     assert_eq!(h.query_all_by_label("Production CI").count(), 3);
@@ -78,6 +77,7 @@ fn tray_build_status_groups_all_jobs_and_restores_the_hidden_monitor() {
         1
     );
     assert!(h.query_by_label("Jenkins culprit · Grace").is_some());
+    assert!(h.query_by_label("Jenkins culprit · Pa t").is_some());
 
     assert!(h.state_mut().acknowledge_project(&key, true).unwrap());
     h.run();
@@ -94,6 +94,10 @@ fn tray_build_status_groups_all_jobs_and_restores_the_hidden_monitor() {
     assert_eq!(h.state().search, "API");
     assert!(h.query_by_label("Search jobs").is_some());
     assert!(h.query_by_label("Worker").is_none());
+    h.state_mut().search.clear();
+    h.run();
+    assert!(h.query_by_label("Worker").is_some());
+    assert!(h.query_by_label("We\u{2028}b").is_none());
     assert_eq!(monitor.borrow().refreshes, 0);
 }
 
@@ -120,5 +124,53 @@ fn empty_tray_build_status_returns_to_about_and_hiding_dismisses_it() {
     h.state_mut().action(Action::DisplayBuildStatus, &ctx);
     h.run();
     assert!(h.query_by_label("Build status").is_none());
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn interrupted_monitoring_suppresses_obsolete_activity_in_status_view() {
+    let (desktop, monitor, _) = setup(config());
+    let mut h = Harness::new_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    let ctx = egui::Context::default();
+    let mut observation = update(0);
+    observation
+        .report
+        .jobs
+        .values_mut()
+        .next()
+        .unwrap()
+        .snapshot
+        .as_mut()
+        .unwrap()
+        .color = "blue_anime".into();
+    let mut cancelled = observation.clone();
+    cancelled.report.cancelled = true;
+
+    monitor.borrow_mut().updates.push(observation.clone());
+    h.state_mut().tick(&ctx, 0);
+    h.state_mut().action(Action::DisplayBuildStatus, &ctx);
+    h.run();
+    assert!(h.query_by_label("Successful").is_some());
+    assert!(h.query_by_label("Building").is_some());
+    assert!(h.query_by_label("Stale").is_none());
+
+    monitor.borrow_mut().updates.push(cancelled);
+    h.state_mut().tick(&ctx, 0);
+    h.run();
+    assert!(h.query_by_label("Indeterminate").is_some());
+    assert!(h.query_by_label("Stale").is_some());
+    assert!(h.query_by_label("Building").is_none());
+
+    monitor.borrow_mut().updates.push(observation);
+    h.state_mut().tick(&ctx, 0);
+    h.run();
+    assert!(h.query_by_label("Successful").is_some());
+    assert!(h.query_by_label("Building").is_some());
+    monitor.borrow_mut().fail = true;
+    h.state_mut().tick(&ctx, 0);
+    h.run();
+    assert!(h.query_by_label("Indeterminate").is_some());
+    assert!(h.query_by_label("Stale").is_some());
+    assert!(h.query_by_label("Building").is_none());
     assert_eq!(monitor.borrow().refreshes, 0);
 }

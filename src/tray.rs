@@ -105,15 +105,7 @@ impl<'a> JobSummary<'a> {
 }
 
 fn append_path(text: &mut String, path: &str, limit: usize) {
-    let clean = path.chars().map(|ch| {
-        if ch.is_control()
-            || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        {
-            ' '
-        } else {
-            ch
-        }
-    });
+    let clean = path.chars().map(clean_display_char);
     let truncated = clean.clone().map(char::len_utf16).sum::<usize>() > limit;
     let mut left = limit - usize::from(truncated);
     for ch in clean {
@@ -126,6 +118,17 @@ fn append_path(text: &mut String, path: &str, limit: usize) {
     }
     if truncated {
         text.push('…');
+    }
+}
+
+/// Keep names on one line and prevent embedded directional formatting.
+pub(crate) fn clean_display_char(ch: char) -> char {
+    if ch.is_control()
+        || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    {
+        ' '
+    } else {
+        ch
     }
 }
 

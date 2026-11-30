@@ -5,5 +5,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Review status, navigation and preview isolation against the spec. Fix any findings with regression coverage.
+- [x] 2.1 Review status, navigation and preview isolation against the spec. Fix any findings with regression coverage.
 - [ ] 2.2 Validate the change, pass strict production coverage, and exercise native and Windows cross-platform checks available on the development host.

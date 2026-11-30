@@ -758,6 +758,7 @@ fn tray_preview_does_not_claim_the_normal_session_or_create_captures() {
 
 #[test]
 fn tray_preview_runs_elapsed_animation_until_tray_quit() {
+    use egui_kittest::kittest::Queryable;
     struct PreviewTray(std::rc::Rc<std::cell::RefCell<Vec<Action>>>);
     impl Tray for PreviewTray {
         fn actions(&mut self) -> Vec<Action> {
@@ -808,7 +809,12 @@ fn tray_preview_runs_elapsed_animation_until_tray_quit() {
     harness.step();
     assert_ne!(frame(harness.state()), before);
     harness.state_mut().epoch -= Duration::from_secs(21);
-    actions.borrow_mut().push(Action::Open);
+    actions.borrow_mut().push(
+        menu_action(MenuEvent {
+            id: "build-status".into(),
+        })
+        .unwrap(),
+    );
     harness.step();
     assert!(harness.state().desktop.visible);
     #[cfg(target_os = "macos")]
@@ -818,6 +824,11 @@ fn tray_preview_runs_elapsed_animation_until_tray_quit() {
             .iter()
             .any(|command| matches!(command, egui::ViewportCommand::Visible(true)))
     );
+    assert!(harness.query_by_label("Build status").is_some());
+    assert!(harness.query_by_label("Platform / API").is_some());
+    assert!(harness.query_by_label("Platform / Web").is_some());
+    assert!(harness.state().desktop.settings.is_none());
+    assert!(harness.state().desktop.alerts.is_none());
     assert!(!harness.state().desktop.quitting);
     assert_eq!(harness.state().smoke_flags.load(Ordering::Relaxed), 0);
     actions.borrow_mut().push(Action::Quit);
