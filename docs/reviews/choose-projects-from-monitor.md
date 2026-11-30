@@ -14,3 +14,9 @@ existing controller selection and discovery path.
 Widget tests exercise two controller contexts, keyboard activation and focus at
 640 × 420, unavailable Settings, reopening with an unsaved URL and name, and
 returning without changes to the saved settings or polling revision.
+
+Windows verification at `363de1d` passed strict Clippy, 680 ordinary tests,
+four native desktop smokes, one audio smoke, and four Credential Manager
+smokes. LLVM measured 11,531 of 11,531 lines, 1,232 of 1,232 functions,
+and 17,557 of 17,557 regions. The shared widgets were exercised on Windows.
+This revision still needs a native macOS run.

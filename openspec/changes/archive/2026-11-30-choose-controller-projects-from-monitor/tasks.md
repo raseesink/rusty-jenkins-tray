@@ -5,5 +5,5 @@
 
 ## 2. Verify and close
 
-- [ ] 2.1 Review navigation, focus, and persistence, address findings and run strict production coverage and native desktop smoke. Commit review fixes and evidence.
-- [ ] 2.2 Sync the requirements into the main project-selection spec, validate the result, archive the change and commit.
+- [x] 2.1 Review navigation, focus, and persistence, address findings and run strict production coverage and native desktop smoke. Commit review fixes and evidence.
+- [x] 2.2 Sync the requirements into the main project-selection spec, validate the result, archive the change and commit.
