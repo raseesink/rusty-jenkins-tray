@@ -2,6 +2,8 @@
 
 Rust reimplementation of [Jenkins Tray](https://github.com/zionyx/jenkins-tray), targeting macOS and Windows.
 
+This project was initially vibe-coded in one shot with Codex Sol 6.2 (medium reasoning) using the [original prompt](prompts/initial-prompt.md).
+
 A Rust desktop and native tray shell with [background polling](docs/polling.md), [Jenkins reads](docs/jenkins-client.md), [configuration](docs/configuration.md), [native credentials](docs/credentials.md) and [notification policy and opt-in native alerts](docs/notifications.md). See [desktop runtime instructions](docs/desktop.md) and [the roadmap](docs/roadmap.md) for remaining presentation, platform verification, actions and delivery work.
 
 A signed [macOS development app bundle and unsigned Windows x64 portable ZIP](docs/packaging.md) can be packaged with the Rust commands. Hosted Windows CI built the static-CRT release, verified its ZIP and smoke-tested the extracted executable. Hosted macOS CI also passed development bundling. See the [platform verification record](docs/reviews/windows-native-renderer.md).
