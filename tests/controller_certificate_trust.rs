@@ -359,3 +359,29 @@ fn configured_ca_does_not_bypass_hostname_verification() {
     );
     assert!(server.finish().is_empty());
 }
+
+#[test]
+fn invalid_address_and_plain_http_with_a_saved_ca_fail_closed() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("settings.json");
+    let pem = certificate(IsCa::Ca(BasicConstraints::Unconstrained)).pem();
+    let ca = ControllerCertificate::from_pem(&pem).unwrap();
+    assert_eq!(
+        Configuration::default().set_controller_certificate("invalid address", Some(ca)),
+        Err(ConfigError::InvalidUrl)
+    );
+    let document = serde_json::json!({
+        "version": 1,
+        "servers": [{
+            "url": "http://ci.example/",
+            "display_name": "HTTP",
+            "selected": [],
+            "ca_certificate_pem": pem,
+        }]
+    });
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(
+        ConfigStore::open(&path).err(),
+        Some(ConfigError::InvalidCertificate)
+    );
+}

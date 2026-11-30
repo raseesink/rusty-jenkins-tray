@@ -148,14 +148,21 @@ impl CredentialVault {
     ) -> Result<JenkinsClient, ClientError> {
         let credentials = self.load(controller).map_err(ClientError::Credentials)?;
         let pair = credentials.map(|value| (value.username().to_owned(), value.token().to_owned()));
-        let mut transport = TransportOptions::default();
-        if let Some(certificate) = certificate {
-            let root = reqwest::Certificate::from_der(certificate.der())
-                .map_err(transport_error)
-                .map_err(ClientError::Client)?;
-            transport.roots.push(root);
-        }
-        JenkinsClient::with_transport(controller, pair, timeout, transport)
+        let root = certificate
+            .map(|certificate| reqwest::Certificate::from_der(certificate.der()))
+            .transpose();
+        root.map_err(transport_error)
+            .and_then(|root| {
+                JenkinsClient::with_transport(
+                    controller,
+                    pair,
+                    timeout,
+                    TransportOptions {
+                        roots: root.into_iter().collect(),
+                        ..TransportOptions::default()
+                    },
+                )
+            })
             .map_err(ClientError::Client)
     }
 
