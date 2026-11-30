@@ -7,5 +7,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Review the settings interactions and run strict OpenSpec validation, formatting, strict Clippy and the full production coverage gate with macOS native checks.
-- [ ] 2.2 Inspect fixture Settings rendering and run the Windows cross-link check where available.
+- [x] 2.1 Review the settings interactions and run strict OpenSpec validation, formatting, strict Clippy and the full production coverage gate with macOS native checks.
+- [x] 2.2 Inspect fixture Settings rendering and run the Windows cross-link check where available.
