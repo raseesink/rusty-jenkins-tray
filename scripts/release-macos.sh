@@ -17,35 +17,49 @@ cd -- "$project_root"
 
 # --- Preconditions -----------------------------------------------------------
 command -v cargo > /dev/null || fail 'cargo is required on PATH'
-worktree=$(git status --porcelain --untracked-files=all) ||
-    fail 'could not verify a clean working tree'
-[[ -z $worktree ]] || fail 'working tree is not clean; commit or stash first'
+
+clean_head() {
+    local worktree head
+    worktree=$(git status --porcelain --untracked-files=all) ||
+        fail 'could not verify a clean working tree'
+    [[ -z $worktree ]] || fail 'working tree is not clean; commit or stash first'
+    head=$(git rev-parse --verify 'HEAD^{commit}') || fail 'could not resolve HEAD'
+    [[ -n $head ]] || fail 'could not resolve HEAD'
+    printf '%s\n' "$head"
+}
+
+head_commit=$(clean_head)
 
 version=$(cargo metadata --no-deps --format-version 1 --locked |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
 [[ -n $version ]] || fail 'could not read the Cargo package version'
 tag="v$version"
 
-head_commit=$(git rev-parse --verify 'HEAD^{commit}') || fail 'could not resolve HEAD'
-tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
-    fail "could not resolve local tag $tag"
-[[ $tag_commit == "$head_commit" ]] ||
-    fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
+check_source() {
+    local current_head tag_commit remote_ref remote
+    current_head=$(clean_head) || exit 1
+    [[ $current_head == "$head_commit" ]] || fail 'HEAD changed since release started'
+    tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
+        fail "could not resolve local tag $tag"
+    [[ $tag_commit == "$head_commit" ]] ||
+        fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
 
-command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
-gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
-
-remote_ref="refs/tags/$tag^{}"
-remote=$(git ls-remote --tags origin "$remote_ref") ||
-    fail "could not query origin tag $tag"
-if [[ -z $remote ]]; then
-    remote_ref="refs/tags/$tag"
+    remote_ref="refs/tags/$tag^{}"
     remote=$(git ls-remote --tags origin "$remote_ref") ||
         fail "could not query origin tag $tag"
-fi
-[[ -n $remote ]] || fail "tag $tag is not on origin; run: git push origin $tag"
-[[ $remote == "$head_commit"$'\t'"$remote_ref" ]] ||
-    fail "origin tag $tag does not match HEAD"
+    if [[ -z $remote ]]; then
+        remote_ref="refs/tags/$tag"
+        remote=$(git ls-remote --tags origin "$remote_ref") ||
+            fail "could not query origin tag $tag"
+    fi
+    [[ -n $remote ]] || fail "tag $tag is not on origin; run: git push origin $tag"
+    [[ $remote == "$head_commit"$'\t'"$remote_ref" ]] ||
+        fail "origin tag $tag does not match HEAD"
+}
+
+check_source
+command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
+gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
 
 arch=$(uname -m)
 case "$arch" in
@@ -116,12 +130,15 @@ echo "Built $zip_path"
 # --- Publish -----------------------------------------------------------------
 status=$(check_release before)
 if [[ $status == missing ]]; then
+    check_source
     gh release create "$tag" --draft --verify-tag --title "$tag" --notes ''
 fi
+check_source
 gh release upload "$tag" "$zip_path"
 
 status=$(check_release after)
 if [[ $status == ready ]]; then
+    check_source
     gh release edit "$tag" --draft=false
     echo "Published release $tag with both platform zips."
 else

@@ -27,22 +27,31 @@ def run_fixture(tool, args):
         log.write(json.dumps([tool, *args]) + "\n")
     state_file = directory / "state.json"
     state = json.loads(state_file.read_text())
+    source_file = directory / "source.json"
+
+    def advance_source(stage):
+        source = os.environ.get(f"FIXTURE_SOURCE_AFTER_{stage}")
+        if source is not None:
+            source_file.write_text(source)
 
     if tool == "uname":
         print({"-s": "Darwin", "-m": "arm64"}[args[0]])
     elif tool == "git":
-        if args[0] == "status" and os.environ.get("FIXTURE_STATUS_ERROR"):
+        source = dict(os.environ)
+        if source_file.exists():
+            source.update(json.loads(source_file.read_text()))
+        if args[0] == "status" and source.get("FIXTURE_STATUS_ERROR"):
             return 128
         if args[0] == "rev-parse":
-            output = "fake-commit"
+            output = source.get("FIXTURE_HEAD_COMMIT", "fake-commit")
             if args[-1].startswith("refs/tags/"):
-                output = os.environ.get("FIXTURE_LOCAL_TAG_COMMIT", "fake-commit")
+                output = source.get("FIXTURE_LOCAL_TAG_COMMIT", "fake-commit")
             if not output:
                 return 128
         elif args[0] == "ls-remote":
             ref = args[-1]
             peeled = ref.endswith("^{}")
-            mode = os.environ.get("FIXTURE_REMOTE_TAG", "annotated")
+            mode = source.get("FIXTURE_REMOTE_TAG", "annotated")
             if mode == "failed" or (mode == "failed-lightweight" and not peeled):
                 return 128
             if mode == "missing" or (mode in ("lightweight", "failed-lightweight") and peeled):
@@ -51,11 +60,11 @@ def run_fixture(tool, args):
                 "malformed": "fake-commit",
                 "wrong-ref": "fake-commit\trefs/tags/marker",
                 "mismatch": f"other-commit\t{ref}",
-            }.get(mode, f"fake-commit\t{ref}")
+            }.get(mode, f"{source.get('FIXTURE_REMOTE_TAG_COMMIT', 'fake-commit')}\t{ref}")
         else:
             output = {
-                "status": os.environ.get("FIXTURE_DIRTY", ""),
-                "describe": os.environ.get("FIXTURE_TAG", "v0.1.0"),
+                "status": source.get("FIXTURE_DIRTY", ""),
+                "describe": source.get("FIXTURE_TAG", "v0.1.0"),
             }[args[0]]
         if output:
             print(output)
@@ -65,6 +74,7 @@ def run_fixture(tool, args):
         elif args[0] == "build":
             if "FIXTURE_BUILD_STATE" in os.environ:
                 state_file.write_text(os.environ["FIXTURE_BUILD_STATE"])
+            advance_source("BUILD")
         elif "bundle-app" in args:
             shutil.copytree(os.environ["RELEASE_FIXTURE_APP"], args[-1])
         elif "package-windows" in args:
@@ -84,12 +94,14 @@ def run_fixture(tool, args):
         elif action == "create":
             assert state is None and "--draft" in args and "--verify-tag" in args
             state_file.write_text(json.dumps(draft()))
+            advance_source("CREATE")
         elif action == "upload":
             assert state["isDraft"] and "--clobber" not in args
             artifact = Path(args[3])
             assert artifact.is_file()
             state["assets"].extend(draft(artifact.name)["assets"])
             state_file.write_text(os.environ.get("FIXTURE_UPLOADED_STATE", json.dumps(state)))
+            advance_source("UPLOAD")
         elif action == "edit":
             assert state["isDraft"] and "--draft=false" in args
             state["isDraft"] = False
@@ -122,7 +134,7 @@ class ReleaseTest(unittest.TestCase):
         if not cls.pwsh:
             raise RuntimeError("Put pwsh on PATH or set PWSH to its absolute path")
 
-    def run_release(self, platform, state, **fixture):
+    def run_release(self, platform, state, *, expect_zip=False, **fixture):
         with tempfile.TemporaryDirectory(prefix="manual-release-test-") as temporary:
             directory = Path(temporary)
             scripts = directory / "scripts"
@@ -151,6 +163,8 @@ class ReleaseTest(unittest.TestCase):
                 argv = [self.pwsh, "-NoProfile", "-NonInteractive", "-File",
                         scripts / "release-windows.ps1"]
             result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
+            if expect_zip:
+                self.assertTrue((directory / "target/release-out/0.1.0" / PAIR[platform][0]).is_file())
             trace_file = directory / "trace"
             trace = [json.loads(line) for line in trace_file.read_text().splitlines()] if trace_file.exists() else []
             writes = [row[2] for row in trace if row[:2] == ["gh", "release"] and row[2] != "view"]
@@ -245,6 +259,52 @@ class ReleaseTest(unittest.TestCase):
                     self.assertIn(["cargo", "build"], [row[:2] for row in trace])
                     self.assertEqual(writes, [])
                     self.assertEqual(final, changed)
+
+    def test_source_changes_during_build_stop_before_release_writes(self):
+        for platform, (_, other) in PAIR.items():
+            scenarios = (
+                (None, {"FIXTURE_DIRTY": " M Cargo.toml"}, "working tree is not clean"),
+                (draft(other), {"FIXTURE_DIRTY": "?? added.rs"}, "working tree is not clean"),
+                (draft(other), {"FIXTURE_STATUS_ERROR": "1"}, "could not verify a clean working tree"),
+                (draft(other), {"FIXTURE_HEAD_COMMIT": ""}, "could not resolve HEAD"),
+                (draft(other), {"FIXTURE_LOCAL_TAG_COMMIT": ""}, "could not resolve local tag"),
+                (draft(other), {"FIXTURE_LOCAL_TAG_COMMIT": "other-commit"}, "HEAD must be at the commit tagged"),
+                (draft(other), {"FIXTURE_REMOTE_TAG": "missing"}, "is not on origin"),
+                (draft(other), {"FIXTURE_REMOTE_TAG": "mismatch"}, "origin tag v0.1.0 does not match HEAD"),
+                (draft(other), {"FIXTURE_REMOTE_TAG": "failed"}, "could not query origin tag"),
+                (draft(other), {
+                    "FIXTURE_HEAD_COMMIT": "new-commit",
+                    "FIXTURE_LOCAL_TAG_COMMIT": "new-commit",
+                    "FIXTURE_REMOTE_TAG_COMMIT": "new-commit",
+                }, "HEAD changed since release started"),
+            )
+            for starting, change, message in scenarios:
+                with self.subTest(platform=platform, change=change):
+                    result, _, writes, final = self.run_release(
+                        platform, starting, expect_zip=True, FIXTURE_SOURCE_AFTER_BUILD=json.dumps(change))
+                    self.assert_status(result, False, message)
+                    self.assertEqual(writes, [])
+                    self.assertEqual(final, starting)
+
+    def test_source_change_after_draft_creation_stops_upload(self):
+        for platform in PAIR:
+            with self.subTest(platform=platform):
+                result, _, writes, final = self.run_release(
+                    platform, None, expect_zip=True,
+                    FIXTURE_SOURCE_AFTER_CREATE=json.dumps({"FIXTURE_DIRTY": "?? added.rs"}))
+                self.assert_status(result, False, "working tree is not clean")
+                self.assertEqual(writes, ["create"])
+                self.assertEqual(final, draft())
+
+    def test_source_change_after_upload_leaves_both_assets_in_draft(self):
+        for platform, (own, other) in PAIR.items():
+            with self.subTest(platform=platform):
+                result, _, writes, final = self.run_release(
+                    platform, draft(other), expect_zip=True,
+                    FIXTURE_SOURCE_AFTER_UPLOAD=json.dumps({"FIXTURE_REMOTE_TAG": "failed-lightweight"}))
+                self.assert_status(result, False, "could not query origin tag")
+                self.assertEqual(writes, ["upload"])
+                self.assertEqual(final, draft(other, own))
 
     def test_bad_post_upload_observations_never_publish(self):
         for platform, (own, other) in PAIR.items():

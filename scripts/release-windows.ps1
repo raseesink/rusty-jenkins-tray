@@ -23,39 +23,51 @@ if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { Fail 'run this on Windows' 
 
 # --- Preconditions -----------------------------------------------------------
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail 'cargo is required on PATH' }
-$worktree = git status --porcelain --untracked-files=all
-if ($LASTEXITCODE -ne 0) { Fail 'could not verify a clean working tree' }
-if ($worktree) { Fail 'working tree is not clean; commit or stash first' }
+
+function Get-CleanHead {
+    $worktree = git status --porcelain --untracked-files=all
+    if ($LASTEXITCODE -ne 0) { Fail 'could not verify a clean working tree' }
+    if ($worktree) { Fail 'working tree is not clean; commit or stash first' }
+    $head = git rev-parse --verify 'HEAD^{commit}'
+    if ($LASTEXITCODE -ne 0 -or $head -isnot [string] -or -not $head) {
+        Fail 'could not resolve HEAD'
+    }
+    return $head
+}
+
+$headCommit = Get-CleanHead
 
 $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { Fail 'could not read the Cargo package version' }
 $version = $metadata.packages[0].version
 $tag = "v$version"
 
-$headCommit = git rev-parse --verify 'HEAD^{commit}'
-if ($LASTEXITCODE -ne 0) { Fail 'could not resolve HEAD' }
-$tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}" 2>$null
-if ($LASTEXITCODE -ne 0) { Fail "could not resolve local tag $tag" }
-if ($tagCommit -cne $headCommit) {
-    Fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
+function Confirm-ReleaseSource {
+    if ((Get-CleanHead) -cne $headCommit) { Fail 'HEAD changed since release started' }
+    $tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) { Fail "could not resolve local tag $tag" }
+    if ($tagCommit -cne $headCommit) {
+        Fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
+    }
+
+    $remoteRef = "refs/tags/$tag^{}"
+    $remote = git ls-remote --tags origin $remoteRef
+    if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
+    if (-not $remote) {
+        $remoteRef = "refs/tags/$tag"
+        $remote = git ls-remote --tags origin $remoteRef
+        if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
+    }
+    if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
+    if ($remote -isnot [string] -or $remote -cne "$headCommit`t$remoteRef") {
+        Fail "origin tag $tag does not match HEAD"
+    }
 }
 
+Confirm-ReleaseSource
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Fail 'the GitHub CLI (gh) is required' }
 gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { Fail 'gh is not authenticated; run: gh auth login' }
-
-$remoteRef = "refs/tags/$tag^{}"
-$remote = git ls-remote --tags origin $remoteRef
-if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
-if (-not $remote) {
-    $remoteRef = "refs/tags/$tag"
-    $remote = git ls-remote --tags origin $remoteRef
-    if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
-}
-if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
-if ($remote -isnot [string] -or $remote -cne "$headCommit`t$remoteRef") {
-    Fail "origin tag $tag does not match HEAD"
-}
 
 $asset = "RustyJenkinsTray-windows-x64-$version.zip"
 $macosAssets = @(
@@ -140,13 +152,16 @@ Write-Host "Built and verified $zipPath (smoke captures in $captures)"
 
 # --- Publish -----------------------------------------------------------------
 if ((Check-Release) -ceq 'missing') {
+    Confirm-ReleaseSource
     Invoke-Checked 'creating the draft release' {
         gh release create $tag --draft --verify-tag --title $tag --notes ''
     }
 }
+Confirm-ReleaseSource
 Invoke-Checked 'uploading the asset' { gh release upload $tag $zipPath }
 
 if ((Check-Release -AfterUpload) -ceq 'ready') {
+    Confirm-ReleaseSource
     Invoke-Checked 'publishing the release' { gh release edit $tag --draft=false }
     Write-Host "Published release $tag with both platform zips."
 } else {

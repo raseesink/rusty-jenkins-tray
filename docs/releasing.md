@@ -121,6 +121,13 @@ any release, when:
 Other tags on the release commit are allowed. Both scripts require successful
 Git checks for the clean tree and exact version ref on `origin` before building.
 
+Before creating a draft, uploading a ZIP or publishing, the script checks
+again that the worktree is clean and that HEAD and both exact version tags
+still point to the original commit. A failed check stops further writes and
+leaves any local ZIP, draft or uploaded asset in place for inspection. These
+are point-in-time checks. Keep the checkout and tag stable until both platform
+scripts finish.
+
 The Windows script also fails before uploading if the extracted package fails
 its byte/digest checks or the native smoke (see `docs/packaging.md`).
 
