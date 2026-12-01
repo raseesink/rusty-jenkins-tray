@@ -97,11 +97,14 @@ fn manual_check_reveals_pending_status_at_minimum_size_in_both_layouts() {
             let (mut updates, calls, send) = configured_updates();
             updates.set_automatic(false);
             desktop.updates = updates;
+            monitor.borrow_mut().updates.push(update(0));
             let mut harness = minimum_monitor(desktop);
             let ctx = harness.ctx.clone();
             harness.state_mut().tick(&ctx, 0);
             harness.run();
             assert_eq!(harness.state().updates.state(), State::Idle);
+            assert!(harness.query_by_label("Platform / API").is_some());
+            assert_eq!(harness.query_by_label("Open project").is_none(), compact);
             activate(&mut harness, MANUAL);
             assert_update_in_view(&harness, CHECKING);
 
@@ -129,6 +132,67 @@ fn manual_check_reveals_pending_status_at_minimum_size_in_both_layouts() {
             assert!(!harness.state().updates.automatic());
         }
     }
+}
+
+#[test]
+fn ordinary_about_keeps_its_view_after_opening_update_details() {
+    let (desktop, _, _) = setup(config());
+    let mut harness = minimum_monitor(desktop);
+    let title = "Rusty Jenkins Tray";
+    let message = "Update checks are not configured for this build.";
+    activate(&mut harness, "About");
+    let ordinary_title = harness.get_by_label(title).rect();
+    assert!(ordinary_title.top() >= harness.get_by_label("Back").rect().bottom());
+    activate(&mut harness, "Back");
+
+    activate(&mut harness, "Updates unconfigured");
+    assert_update_in_view(&harness, message);
+    activate(&mut harness, "Back");
+    activate(&mut harness, "About");
+    assert_eq!(harness.get_by_label(title).rect(), ordinary_title);
+}
+
+#[test]
+fn update_details_puts_check_retry_in_tab_order_before_other_about_actions() {
+    let (mut desktop, _, _) = setup(config());
+    let (mut updates, calls, send) = configured_updates();
+    assert!(updates.request());
+    send.send(Ok(None)).unwrap();
+    desktop.updates = updates;
+    let mut harness = minimum_monitor(desktop);
+    complete(&mut harness, release::service::unix_now());
+    harness.get_by_label(MANUAL).focus();
+    harness.run();
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("No newer compatible release")
+            .is_focused()
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Back").is_focused());
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label(MANUAL).is_focused());
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().updates.state(), State::Checking);
+    send.send(Ok(None)).unwrap();
+    complete(&mut harness, release::service::unix_now());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    harness
+        .get_by_label("Font license (Source Sans 3)")
+        .scroll_to_me();
+    harness.run();
+    activate(&mut harness, "Back");
+    activate(&mut harness, "No newer compatible release");
+    assert_update_in_view(&harness, "Last check: no newer compatible release found.");
 }
 
 #[test]
@@ -274,4 +338,30 @@ fn monitor_update_navigation_reveals_an_unpublished_import_commit() {
     assert!(harness.query_by_label("Application updates").is_none());
     assert_eq!(harness.state().updates.state(), State::Idle);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn project_picker_wins_over_same_frame_monitor_update_actions() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut desktop, monitor, _) = removal_desktop(&root.path().join("settings.json"));
+    let (mut updates, calls, send) = configured_updates();
+    assert!(updates.request());
+    send.send(Ok(None)).unwrap();
+    desktop.updates = updates;
+    let mut harness = minimum_monitor(desktop);
+    complete(&mut harness, release::service::unix_now());
+    click_together(
+        &mut harness,
+        &[
+            "Manage projects for Production CI",
+            MANUAL,
+            "No newer compatible release",
+        ],
+    );
+    harness.run();
+    assert!(harness.state().settings_open);
+    assert!(harness.query_by_label("Search projects").is_some());
+    assert_eq!(harness.state().updates.state(), State::Current);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(monitor.borrow().refreshes, 0);
 }

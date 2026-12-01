@@ -154,7 +154,7 @@ pub struct Desktop {
     journal: Journal,
     runtime_journal: RuntimeRecorder,
     about_open: bool,
-    reveal_updates: bool,
+    about_view: about::View,
     build_status_open: bool,
     copy_requested: bool,
 }
@@ -168,7 +168,7 @@ impl Desktop {
             journal: Journal::default(),
             runtime_journal: RuntimeRecorder::default(),
             about_open: false,
-            reveal_updates: false,
+            about_view: about::View::Overview,
             build_status_open: false,
             copy_requested: false,
             abort_confirmation: None,
@@ -1244,7 +1244,7 @@ impl Desktop {
         if update_requested || update_details_requested {
             self.action(Action::About, &ctx);
             if self.about_open {
-                self.reveal_updates = true;
+                self.about_view = about::View::UpdateDetails { reset_scroll: true };
                 if update_requested && !update_details_requested {
                     self.updates.request();
                 }

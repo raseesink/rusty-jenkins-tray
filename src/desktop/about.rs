@@ -1,5 +1,10 @@
 use super::*;
 
+pub(super) enum View {
+    Overview,
+    UpdateDetails { reset_scroll: bool },
+}
+
 impl Desktop {
     pub fn support_report(&self) -> String {
         self.journal.report(
@@ -35,7 +40,6 @@ impl Desktop {
             return;
         }
         self.build_status_open = false;
-        self.reveal_updates = false;
         if self
             .settings
             .as_ref()
@@ -54,6 +58,7 @@ impl Desktop {
             Action::About => {
                 self.copy_requested = false;
                 self.about_open = true;
+                self.about_view = View::Overview;
             }
             _ => self.build_status_open = true,
         }
@@ -76,7 +81,22 @@ impl Desktop {
                     self.about_open = false;
                     return;
                 }
-                egui::ScrollArea::vertical().id_salt("about_page").show(ui, |ui| {
+                let (updates_first, id_salt) = match &mut self.about_view {
+                    View::Overview => (false, "about_page"),
+                    View::UpdateDetails { reset_scroll } => {
+                        let id_salt = "about_updates";
+                        if std::mem::take(reset_scroll) {
+                            let id = ui.make_persistent_id(egui::IdSalt::new(id_salt));
+                            egui::scroll_area::State::default().store(ui.ctx(), id);
+                        }
+                        (true, id_salt)
+                    }
+                };
+                egui::ScrollArea::vertical().id_salt(id_salt).show(ui, |ui| {
+                    if updates_first {
+                        self.show_updates(ui);
+                        ui.separator();
+                    }
                     ui.label(typography::heading(ui, "Rusty Jenkins Tray", 26.0));
                     for line in crate::diagnostics::metadata().lines().skip(1) {
                         ui.label(line);
@@ -92,8 +112,9 @@ impl Desktop {
                     if self.copy_requested {
                         ui.label("Copy requested.");
                     }
-                    let reveal_updates = std::mem::take(&mut self.reveal_updates);
-                    self.show_updates(ui, reveal_updates);
+                    if !updates_first {
+                        self.show_updates(ui);
+                    }
                     ui.collapsing("Font license (Source Sans 3)", |ui| {
                         ui.label(typography::LICENSE);
                     });

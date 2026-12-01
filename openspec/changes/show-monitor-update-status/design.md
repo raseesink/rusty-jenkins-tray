@@ -16,10 +16,10 @@ Both monitor layouts share a wrapping toolbar. The update service supplies a fix
 ## Decisions
 
 - Pair the existing manual button with a short status link based on the same service state as the full message in About. Fixed-length labels preserve room for monitor controls and About provides the verified version and detailed reason. The idle toolbar needs only the manual button.
-- Route both toolbar controls through normal About navigation and position the update heading in view on entry. Ordinary About entry keeps its existing content order. A separate dialog would introduce another path for viewing the same result and managing focus.
+- Route both toolbar controls through normal About navigation. Put Application updates first for direct entry so Tab reaches its controls after Back. Ordinary About entry retains its original content order and independent scroll position.
 - Evaluate toolbar intents after higher-priority page and terminal actions. Opening status details takes priority if both update controls activate in one frame, so reviewing an existing outcome preserves it. Keep accepted checks in the existing worker slot.
 
 ## Risks / Trade-offs
 
-- Another toolbar item can cause a second line. Use the existing wrapped layout and test the controls at 640 by 420 points.
-- About can remember a scroll position. Explicit update entry targets the heading each time, and then the page returns to normal scrolling.
+- Another toolbar item can consume space needed by job details. Use the existing wrapped layouts and place the theme control in the title strip to retain space beside the update action.
+- Scrolling to other sections in About may hide the updates heading. Reset the direct route's scroll state on each entry and keep the ordinary About route's state independent.

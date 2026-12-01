@@ -35,15 +35,9 @@ impl Desktop {
             .clicked()
     }
 
-    pub(super) fn show_updates(&mut self, ui: &mut egui::Ui, reveal: bool) {
+    pub(super) fn show_updates(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        let heading = ui.heading("Application updates");
-        if reveal {
-            heading.scroll_to_me_animation(
-                Some(egui::Align::Min),
-                egui::style::ScrollAnimation::none(),
-            );
-        }
+        ui.heading("Application updates");
         let message = self.updates.message();
         if matches!(
             self.updates.state(),
