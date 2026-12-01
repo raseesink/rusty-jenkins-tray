@@ -19,9 +19,10 @@ the counterpart attachment in the draft and observes no release writes.
 The original release script accepted all 12 new fixture cases covering ZIP
 damage, missing apps, changed ZIP bytes, unsealed bundle content and
 mismatched signed identifiers or versions. The initial gate passed all 24
-fixture tests. The permission regression failed against that gate and passed
-after the fix. Bash syntax, ShellCheck, Rust formatting, strict Clippy and
-both Windows PowerShell fixture contracts passed.
+fixture tests. The permission regression failed against that gate, and all
+25 fixture tests passed after the fix. Bash syntax, ShellCheck, Rust
+formatting, strict Clippy and both Windows PowerShell fixture contracts
+passed.
 
 The local arm64 release ZIP passed the verifier at 6,992,208 bytes and SHA-256
 `d3814b28fb575e1bb5a7cf60ac6de73427f355621b4e53bbc054803a94caa57d`. Its
