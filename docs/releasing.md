@@ -19,7 +19,8 @@ development packages.
   GitHub's `ssh://git@ssh.github.com:443/OWNER/REPO.git` form, with optional
   `.git` suffixes. Git's fetch URL rewrites apply. Check the effective URL with
   `git remote get-url origin`.
-- The GitHub CLI, authenticated with write access to releases via `gh auth login`.
+- The GitHub CLI, authenticated with write access to releases via
+  `gh auth login --hostname github.com`.
   Use a version that includes asset `size` and `digest` in
   `gh release view --json assets`, such as 2.106.0.
 - macOS: Python 3 on PATH. Windows: PowerShell 7 (`pwsh`).

@@ -173,7 +173,7 @@ class ReleaseTest(unittest.TestCase):
         if not cls.pwsh:
             raise RuntimeError("Put pwsh on PATH or set PWSH to its absolute path")
 
-    def run_release(self, platform, state, *, expect_zip=False, **fixture):
+    def run_release(self, platform, state, *, expect_zip=False, windows_legacy=False, **fixture):
         with tempfile.TemporaryDirectory(prefix="manual-release-test-") as temporary:
             directory = Path(temporary)
             scripts = directory / "scripts"
@@ -199,8 +199,13 @@ class ReleaseTest(unittest.TestCase):
                 argv = ["/bin/bash", scripts / "release-macos.sh"]
             else:
                 env["OS"] = "Windows_NT"
-                argv = [self.pwsh, "-NoProfile", "-NonInteractive", "-File",
-                        scripts / "release-windows.ps1"]
+                argv = [self.pwsh, "-NoProfile", "-NonInteractive"]
+                if windows_legacy:
+                    env["RELEASE_FIXTURE_SCRIPT"] = str(scripts / "release-windows.ps1")
+                    argv += ["-Command", "$PSNativeCommandArgumentPassing = 'Legacy'; "
+                             "& $env:RELEASE_FIXTURE_SCRIPT"]
+                else:
+                    argv += ["-File", scripts / "release-windows.ps1"]
             result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
             if expect_zip:
                 self.assertTrue((directory / "target/release-out/0.1.0" / PAIR[platform][0]).is_file())
@@ -272,12 +277,16 @@ class ReleaseTest(unittest.TestCase):
             {"FIXTURE_ORIGIN_URL": "https://github.com.other.example/owner/repo.git"},
             {"FIXTURE_ORIGIN_URL": "https://github.com/owner/repo/extra"},
             {"FIXTURE_ORIGIN_URL": "https://github.com/owner/.git"},
+            {"FIXTURE_ORIGIN_URL": "https://github.com/owner/..git"},
+            {"FIXTURE_ORIGIN_URL": "https://github.com/owner/...git"},
+            {"FIXTURE_ORIGIN_URL": "https://user:fixture-secret@github.com/owner/repo.git"},
         )
         for platform in PAIR:
             for fixture in cases:
                 with self.subTest(platform=platform, fixture=fixture):
                     result, trace, writes, state = self.run_release(platform, None, **fixture)
                     self.assert_status(result, False, "origin fetch URL")
+                    self.assertNotIn("fixture-secret", result.stdout + result.stderr)
                     commands = [row[:2] for row in trace]
                     self.assertNotIn(["cargo", "build"], commands)
                     self.assertNotIn(["gh", "release"], commands)
@@ -298,6 +307,13 @@ class ReleaseTest(unittest.TestCase):
                     self.assert_status(result, False, "origin fetch URL changed")
                     self.assertEqual(writes, expected_writes)
                     self.assertEqual(attachment_states(state) if state is not None else None, expected_state)
+
+    def test_windows_legacy_native_mode_keeps_empty_draft_notes(self):
+        result, trace, writes, _ = self.run_release("windows", None, windows_legacy=True)
+        self.assert_status(result, True)
+        self.assertEqual(writes, ["create", "upload"])
+        create = next(row for row in trace if row[:3] == ["gh", "release", "create"])
+        self.assertIn("--notes=", create)
 
     def test_failed_git_status_refuses_before_packaging(self):
         for platform in PAIR:

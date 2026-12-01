@@ -209,7 +209,7 @@ try {
 if ((Check-Release) -ceq 'missing') {
     Confirm-ReleaseSource
     Invoke-Checked 'creating the draft release' {
-        Invoke-ReleaseCommand create $tag --draft --verify-tag --title $tag --notes ''
+        Invoke-ReleaseCommand create $tag --draft --verify-tag --title $tag --notes=
     }
 }
 Confirm-ReleaseSource

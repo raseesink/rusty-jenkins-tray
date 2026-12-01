@@ -179,7 +179,7 @@ read -r zip_size zip_digest <<< "$fingerprint"
 status=$(check_release before)
 if [[ $status == missing ]]; then
     check_source
-    github_release create "$tag" --draft --verify-tag --title "$tag" --notes ''
+    github_release create "$tag" --draft --verify-tag --title "$tag" --notes=
 fi
 check_source
 github_release upload "$tag" "$zip_path"
