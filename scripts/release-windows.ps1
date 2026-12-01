@@ -126,9 +126,11 @@ function Check-Release([switch]$AfterUpload, [long]$ZipSize, [string]$ZipDigest)
             $own = $state.assets | Where-Object { $_.name -ceq $asset }
             $size = $own['size']
             $digest = $own['digest']
-            if (($size -isnot [int] -and $size -isnot [long]) -or $size -ne $ZipSize -or
-                $digest -isnot [string] -or $digest -cne $ZipDigest) {
-                Fail 'could not verify uploaded ZIP size and SHA-256; inspect the draft before retrying'
+            if (($size -isnot [int] -and $size -isnot [long]) -or $size -ne $ZipSize) {
+                Fail 'could not verify uploaded ZIP byte size; inspect the draft before retrying'
+            }
+            if ($digest -isnot [string] -or $digest -cne $ZipDigest) {
+                Fail 'could not verify uploaded ZIP SHA-256; inspect the draft before retrying'
             }
             if ($pair) { return 'ready' }
             return

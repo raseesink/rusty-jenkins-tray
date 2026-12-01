@@ -109,6 +109,9 @@ def run_fixture(tool, args):
             artifact = Path(args[3])
             assert artifact.is_file()
             data = artifact.read_bytes()
+            if os.environ.get("FIXTURE_REPLACE_UPLOAD"):
+                data = bytes([data[0] ^ 1]) + data[1:]
+                artifact.write_bytes(data)
             attachment = {"name": artifact.name, "state": "uploaded", "size": len(data),
                           "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
             for key, value in json.loads(os.environ.get("FIXTURE_UPLOADED_METADATA", "{}")).items():
@@ -120,6 +123,8 @@ def run_fixture(tool, args):
                     attachment[key] = str(attachment[key])
                 elif value == "decimal size":
                     attachment[key] = float(attachment[key])
+                elif value == "array digest":
+                    attachment[key] = [attachment[key]]
                 else:
                     attachment[key] = value
             state["assets"].append(attachment)
@@ -355,25 +360,35 @@ class ReleaseTest(unittest.TestCase):
     def test_unverifiable_own_zip_is_preserved_in_draft(self):
         for platform, (own, other) in PAIR.items():
             scenarios = (
-                (draft(), {"digest": "missing"}, "could not verify uploaded ZIP"),
-                (draft(other), {"digest": None}, "could not verify uploaded ZIP"),
-                (draft(other), {"digest": "sha1:" + "0" * 40}, "could not verify uploaded ZIP"),
-                (draft(other), {"digest": "sha256:" + "0" * 64}, "could not verify uploaded ZIP"),
-                (draft(other), {"size": "missing"}, "could not verify uploaded ZIP"),
-                (draft(other), {"size": "wrong size"}, "could not verify uploaded ZIP"),
-                (draft(other), {"size": "string size"}, "could not verify uploaded ZIP"),
-                (draft(other), {"size": "decimal size"}, "could not verify uploaded ZIP"),
+                (draft(), {"digest": "missing"}, "SHA-256"),
+                (draft(other), {"digest": None}, "SHA-256"),
+                (draft(other), {"digest": "array digest"}, "SHA-256"),
+                (draft(other), {"digest": "sha1:" + "0" * 40}, "SHA-256"),
+                (draft(other), {"digest": "sha256:" + "0" * 64}, "SHA-256"),
+                (draft(other), {"size": "missing"}, "byte size"),
+                (draft(other), {"size": "wrong size"}, "byte size"),
+                (draft(other), {"size": "string size"}, "byte size"),
+                (draft(other), {"size": "decimal size"}, "byte size"),
             )
-            for starting, metadata, message in scenarios:
+            for starting, metadata, field in scenarios:
                 with self.subTest(platform=platform, metadata=metadata):
                     result, _, writes, final = self.run_release(
                         platform, starting, expect_zip=True,
                         FIXTURE_UPLOADED_METADATA=json.dumps(metadata))
-                    self.assert_status(result, False, message)
+                    self.assert_status(result, False, f"could not verify uploaded ZIP {field}")
                     self.assertNotIn(f"Attached {own}", result.stdout)
                     self.assertEqual(writes, ["upload"])
                     self.assertEqual(attachment_states(final), draft(
                         *(asset["name"] for asset in starting["assets"]), own))
+
+    def test_same_size_replacement_during_upload_fails_verification(self):
+        for platform, (own, other) in PAIR.items():
+            with self.subTest(platform=platform):
+                result, _, writes, state = self.run_release(
+                    platform, draft(other), expect_zip=True, FIXTURE_REPLACE_UPLOAD="1")
+                self.assert_status(result, False, "could not verify uploaded ZIP SHA-256")
+                self.assertEqual(writes, ["upload"])
+                self.assertEqual(attachment_states(state), draft(other, own))
 
     def test_bad_post_upload_observations_never_publish(self):
         for platform, (own, other) in PAIR.items():

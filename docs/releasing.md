@@ -152,7 +152,7 @@ attachment. If upload or verification failed, inspect the draft before
 proceeding. Check the CLI version and compare the reported asset size and
 digest with the local ZIP. To redo the failed platform, remove its draft
 attachment if present and its local output, then rerun that platform's script.
-For example:
+The following commands redo the macOS example above.
 
 ```bash
 gh release delete-asset v0.1.0 RustyJenkinsTray-macos-arm64-0.1.0.zip

@@ -105,8 +105,10 @@ if phase == "before":
 elif names == [own] or sorted(names) == sorted([own, other]):
     attachment = state["assets"][names.index(own)]
     size = attachment.get("size")
-    if type(size) is not int or size != int(zip_size) or attachment.get("digest") != zip_digest:
-        sys.exit("release-macos: could not verify uploaded ZIP size and SHA-256; inspect the draft before retrying")
+    if type(size) is not int or size != int(zip_size):
+        sys.exit("release-macos: could not verify uploaded ZIP byte size; inspect the draft before retrying")
+    if attachment.get("digest") != zip_digest:
+        sys.exit("release-macos: could not verify uploaded ZIP SHA-256; inspect the draft before retrying")
     if len(names) == 2:
         print("ready")
     sys.exit(0)
