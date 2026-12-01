@@ -43,6 +43,8 @@ if (!new File(j.rootDir, 'rjt-plugin-pin.json').isFile()) {
     def job = j.createProject(FreeStyleProject, 'rjt-parameter fixture')
     job.addProperty(new ParametersDefinitionProperty(
         new StringParameterDefinition('RJT_FORM_VALUE', 'rjt-default', 'Disposable fixture parameter')))
+    // Keep an unintended scheduling attempt observable in the queue.
+    job.setAssignedLabel(j.getLabel('rjt-intentionally-absent-node'))
 }
 j.save()
 if (new File(j.rootDir, 'rjt-plugin-pin.json').isFile()) {

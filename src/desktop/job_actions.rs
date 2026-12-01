@@ -220,6 +220,12 @@ impl Desktop {
             .and_then(|view| super::navigation::parameter_form_url(key, view))
     }
 
+    fn open_parameter_form(&self, key: &JobKey, ctx: &egui::Context) {
+        if let Some(url) = self.parameter_form(key) {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
+    }
+
     pub(super) fn dispatch_job_commands(&mut self, ctx: &egui::Context, requests: Requests) {
         let mut options_request = None;
         for (key, command) in requests {
@@ -230,11 +236,7 @@ impl Desktop {
                 Command::Run => {
                     let _ = self.request_build(key);
                 }
-                Command::OpenParameterForm => {
-                    if let Some(url) = self.parameter_form(&key) {
-                        ctx.open_url(egui::OpenUrl::new_tab(url));
-                    }
-                }
+                Command::OpenParameterForm => self.open_parameter_form(&key, ctx),
                 Command::Abort => {
                     let _ = self.begin_abort(&key);
                 }
@@ -272,5 +274,103 @@ impl Desktop {
             }
             builds.options.show(ctx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        config::Configuration,
+        credentials::CredentialVault,
+        desktop::{
+            Action, DesktopError, Tray, TrayUpdate, WorkerMonitor,
+            builds::{BuildActions, JenkinsBuildSource},
+        },
+        jenkins::{DiscoveredJob, JobEntry, JobSnapshot},
+        polling::{JenkinsSource, PollReport},
+    };
+    use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+    struct IdleTray;
+
+    impl Tray for IdleTray {
+        fn actions(&mut self) -> Vec<Action> {
+            Vec::new()
+        }
+
+        fn update(&mut self, _: TrayUpdate<'_>) -> Result<(), DesktopError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_form_command_revalidates_the_captured_job_at_dispatch() {
+        let key = JobKey {
+            controller: "https://ci.example/context/".into(),
+            relative_url: "job/api/".into(),
+        };
+        let project_url = format!("{}{}", key.controller, key.relative_url);
+        let mut config = Configuration::default();
+        config.add_server(&key.controller, "Fixture").unwrap();
+        let project = DiscoveredJob {
+            path: vec!["API".into()],
+            job: JobEntry {
+                name: "API".into(),
+                url: project_url.clone(),
+                class: None,
+                color: None,
+            },
+        };
+        config
+            .set_selected(&key.controller, &[project], true)
+            .unwrap();
+        let vault = CredentialVault::with_store(keyring_core::mock::Store::new().unwrap());
+        let source = JenkinsSource::new(vault.clone(), Duration::from_secs(1));
+        let monitor = WorkerMonitor::spawn(Configuration::default(), Box::new(source));
+        let mut desktop = Desktop::new(config, Box::new(monitor), Box::new(IdleTray));
+        desktop.builds = Some(BuildActions::new(Arc::new(JenkinsBuildSource::new(vault))));
+        let ctx = egui::Context::default();
+        desktop.tick(&ctx, 0);
+        let snapshot: JobSnapshot = serde_json::from_str(
+            r#"{"name":"API","color":"blue","property":[{"_class":"hudson.model.ParametersDefinitionProperty"}]}"#,
+        )
+        .unwrap();
+        desktop.report = Some(PollReport {
+            started_at: Duration::ZERO,
+            completed_at: Duration::ZERO,
+            cancelled: false,
+            tray: snapshot.status(),
+            jobs: BTreeMap::from([(
+                key.clone(),
+                JobView {
+                    path: vec!["API".into()],
+                    snapshot: Some(snapshot),
+                    last_success: None,
+                    error: None,
+                },
+            )]),
+        });
+        let dispatch = |desktop: &mut Desktop| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                desktop.dispatch_job_commands(
+                    ui.ctx(),
+                    vec![(key.clone(), Command::OpenParameterForm)],
+                );
+            });
+            output.textures_delta.clear();
+            output.platform_output.commands
+        };
+        assert_eq!(
+            dispatch(&mut desktop),
+            [egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab(
+                format!("{project_url}build")
+            ))]
+        );
+        desktop
+            .configuration
+            .remove_server(&key.controller)
+            .unwrap();
+        assert!(dispatch(&mut desktop).is_empty());
     }
 }

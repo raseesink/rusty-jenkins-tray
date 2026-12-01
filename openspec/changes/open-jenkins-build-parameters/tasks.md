@@ -6,4 +6,4 @@
 ## 2. Verification
 
 - [x] 2.1 Verify the selected destination serves the parameter form without scheduling a build on the disposable pinned Jenkins controller.
-- [ ] 2.2 Verify the complete macOS native and 100% Rust production coverage gate and the Windows target source check.
+- [x] 2.2 Verify the complete macOS native and 100% Rust production coverage gate and the Windows target source check.

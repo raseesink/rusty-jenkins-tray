@@ -3,6 +3,7 @@
 use crate::{BuildResult, BuildStatus};
 use reqwest::{Certificate, Proxy, Url, blocking::Client, redirect::Policy};
 use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::value::RawValue;
 use std::{io::Read, time::Duration};
 use zeroize::Zeroizing;
 
@@ -107,7 +108,7 @@ fn queue_reason<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<St
 }
 
 fn queue_entry_time<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<u64>, D::Error> {
-    let value = Box::<serde_json::value::RawValue>::deserialize(source)?;
+    let value = Box::<RawValue>::deserialize(source)?;
     // Parse this optional field separately so JSON numbers outside u64 do not fail the snapshot.
     Ok(value.get().parse::<u64>().ok().filter(|ms| *ms > 0))
 }
@@ -129,17 +130,28 @@ pub struct JobSnapshot {
 }
 
 fn parameter_property<'de, D: serde::Deserializer<'de>>(source: D) -> Result<bool, D::Error> {
-    let properties = serde_json::Value::deserialize(source)?;
-    Ok(properties.as_array().is_some_and(|properties| {
-        properties.iter().any(|property| {
-            property.get("_class").and_then(serde_json::Value::as_str)
-                == Some("hudson.model.ParametersDefinitionProperty")
-        })
+    #[derive(Deserialize)]
+    struct JobProperty {
+        #[serde(rename = "_class")]
+        class: Option<String>,
+    }
+
+    let raw = Box::<RawValue>::deserialize(source)?;
+    let Ok(properties) = serde_json::from_str::<Vec<&RawValue>>(raw.get()) else {
+        return Ok(false);
+    };
+    Ok(properties.into_iter().any(|property| {
+        let json = property.get();
+        json.starts_with('{')
+            && serde_json::from_str::<JobProperty>(json).is_ok_and(|property| {
+                property.class.as_deref() == Some("hudson.model.ParametersDefinitionProperty")
+            })
     }))
 }
 
 fn job_buildability<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<bool>, D::Error> {
-    serde_json::Value::deserialize(source).map(|value| value.as_bool())
+    let raw = Box::<RawValue>::deserialize(source)?;
+    Ok(serde_json::from_str(raw.get()).ok())
 }
 
 impl JobSnapshot {

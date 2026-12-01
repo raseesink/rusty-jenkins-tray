@@ -337,6 +337,7 @@ fn stale_cancelled_failed_and_unbuildable_parameter_observations_cannot_submit()
 #[test]
 fn parameter_form_request_is_discarded_when_a_confirmation_opens_in_the_same_frame() {
     let (mut h, started, _release) = parameterized_harness(false);
+    h.set_size(egui::vec2(900.0, 1300.0));
     h.state_mut()
         .0
         .report
@@ -345,6 +346,11 @@ fn parameter_form_request_is_discarded_when_a_confirmation_opens_in_the_same_fra
         .jobs
         .extend(running_update(63).report.jobs);
     h.run();
+    assert!(
+        !h.get_by_label(PARAMETER_ACTION)
+            .accesskit_node()
+            .is_disabled()
+    );
     h.get_all_by_label("Abort build")
         .next()
         .unwrap()

@@ -182,7 +182,7 @@ Buttons support keyboard activation. Navigation preserves controller context and
 
 ## Run a build
 
-Use **Run build** on a monitored job to submit its standard Jenkins build action. Submission resolves current controller credentials on a background thread. Only one submission can be in progress; the interface stays responsive and Quit waits for it to finish. Accepted requests show **Build queued.** and refresh monitoring; this does not imply the build started or succeeded. Results remain attached to the original job/controller even if selection changes.
+Use **Run build** on an ordinary monitored job to submit its standard Jenkins build action. Submission resolves current controller credentials on a background thread. Only one submission can be in progress, and the interface stays responsive while Quit waits for it to finish. Accepted requests show **Build queued.** and refresh monitoring. Later observations report when a build starts or completes. Results remain attached to the original job/controller even if selection changes.
 
 A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads.
 

@@ -154,7 +154,7 @@ fn observes_only_the_core_parameter_property_and_optional_buildability() {
             None,
         ),
         (
-            r#"{"property":[null,7,{"_class":false},{"_class":"other.ParametersDefinitionProperty"}],"buildable":true}"#,
+            r#"{"property":[null,7,["hudson.model.ParametersDefinitionProperty"],{"_class":false},{"_class":"other.ParametersDefinitionProperty"}],"buildable":true}"#,
             false,
             Some(true),
         ),
@@ -178,19 +178,46 @@ fn observes_only_the_core_parameter_property_and_optional_buildability() {
 
 #[test]
 fn reads_parameter_metadata_from_the_wire_and_rejects_truncated_json() {
-    let body = r#"{"name":"job","color":"blue","property":[{"_class":"hudson.model.ParametersDefinitionProperty"}],"buildable":true}"#;
+    for (property, parameters) in [
+        (
+            r#"[{"_class":"hudson.model.ParametersDefinitionProperty"}]"#,
+            true,
+        ),
+        (
+            r#"{"_class":"hudson.model.ParametersDefinitionProperty"}"#,
+            false,
+        ),
+    ] {
+        let body =
+            format!(r#"{{"name":"job","color":"blue","property":{property},"buildable":true}}"#);
+        let (url, server) = fixture(response(200, &body), Duration::ZERO);
+        let snapshot = client(&url).snapshot(&format!("{url}job/job/")).unwrap();
+        assert_eq!(snapshot.has_build_parameters, parameters);
+        assert_eq!(snapshot.buildable, Some(true));
+        server.join().unwrap();
+    }
+
+    for body in [
+        r#"{"name":"job","color":"blue","property":[{"_class":"#,
+        r#"{"name":"job","color":"blue","buildable":tru"#,
+    ] {
+        let (url, server) = fixture(response(200, body), Duration::ZERO);
+        assert_eq!(
+            client(&url).snapshot(&format!("{url}job/job/")),
+            Err(ReadError::InvalidPayload)
+        );
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn malformed_optional_parameter_metadata_does_not_hide_a_recognized_job() {
+    let body = r#"{"name":"job","color":"blue","property":[{"_class":1e1000},{"_class":"hudson.model.ParametersDefinitionProperty","unknown":1e1000}],"buildable":1e1000,"lastBuild":{"number":17}}"#;
     let (url, server) = fixture(response(200, body), Duration::ZERO);
     let snapshot = client(&url).snapshot(&format!("{url}job/job/")).unwrap();
     assert!(snapshot.has_build_parameters);
-    assert_eq!(snapshot.buildable, Some(true));
-    server.join().unwrap();
-
-    let body = r#"{"name":"job","color":"blue","property":[{"_class":"#;
-    let (url, server) = fixture(response(200, body), Duration::ZERO);
-    assert_eq!(
-        client(&url).snapshot(&format!("{url}job/job/")),
-        Err(ReadError::InvalidPayload)
-    );
+    assert_eq!(snapshot.buildable, None);
+    assert_eq!(snapshot.last_build.unwrap().number, 17);
     server.join().unwrap();
 }
 
