@@ -35,8 +35,22 @@ version=$(cargo metadata --no-deps --format-version 1 --locked |
 [[ -n $version ]] || fail 'could not read the Cargo package version'
 tag="v$version"
 
+get_origin_url() {
+    local url
+    url=$(git remote get-url origin 2> /dev/null) || fail 'could not resolve the origin fetch URL'
+    [[ -n $url ]] || fail 'could not resolve the origin fetch URL'
+    printf '%s\n' "$url"
+}
+
+check_origin_url() {
+    local current_url
+    current_url=$(get_origin_url) || exit 1
+    [[ $current_url == "$origin_url" ]] || fail 'origin fetch URL changed since release started'
+}
+
 check_source() {
     local current_head tag_commit remote_ref remote
+    check_origin_url
     remote_ref="refs/tags/$tag^{}"
     remote=$(git ls-remote --tags origin "$remote_ref") ||
         fail "could not query origin tag $tag"
@@ -46,21 +60,36 @@ check_source() {
             fail "could not query origin tag $tag"
     fi
 
-    # Check the checkout after the network round trip to catch edits made while waiting.
+    # Check the checkout and origin again after the network round trip.
+    check_origin_url
     current_head=$(clean_head) || exit 1
     [[ $current_head == "$head_commit" ]] || fail 'HEAD changed since release started'
     tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
         fail "could not resolve local tag $tag"
     [[ $tag_commit == "$head_commit" ]] ||
         fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
-    [[ -n $remote ]] || fail "tag $tag is not on origin; run: git push origin $tag"
+    [[ -n $remote ]] || fail "tag $tag is not on origin; push it to the origin fetch repository"
     [[ $remote == "$head_commit"$'\t'"$remote_ref" ]] ||
         fail "origin tag $tag does not match HEAD"
 }
 
 command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
-gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
+origin_url=$(get_origin_url)
+origin_pattern='^(https://github\.com(:443)?/|git@github\.com:|ssh://git@github\.com(:22)?/|ssh://git@ssh\.github\.com:443/)([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)/?$'
+[[ $origin_url =~ $origin_pattern ]] || fail 'origin fetch URL must be a GitHub.com HTTPS or SSH clone URL'
+repo_path=${BASH_REMATCH[4]%.git}
+case "$repo_path" in
+    */|*/.|*/..) fail 'origin fetch URL must name a GitHub.com repository' ;;
+esac
+release_repo="github.com/$repo_path"
+
+gh auth status --hostname github.com > /dev/null 2>&1 ||
+    fail 'gh is not authenticated; run: gh auth login --hostname github.com'
 check_source
+
+github_release() {
+    gh release "$@" --repo "$release_repo"
+}
 
 arch=$(uname -m)
 case "$arch" in
@@ -72,7 +101,7 @@ counterpart="RustyJenkinsTray-windows-x64-$version.zip"
 
 check_release() {
     local phase=$1 state
-    if ! state=$(gh release view "$tag" --json isDraft,assets 2>&1); then
+    if ! state=$(github_release view "$tag" --json isDraft,assets 2>&1); then
         [[ $state == 'release not found' ]] || fail "could not query release $tag: $state"
         [[ $phase == before ]] || fail 'could not find the draft after upload'
         printf 'missing'
@@ -150,15 +179,15 @@ read -r zip_size zip_digest <<< "$fingerprint"
 status=$(check_release before)
 if [[ $status == missing ]]; then
     check_source
-    gh release create "$tag" --draft --verify-tag --title "$tag" --notes ''
+    github_release create "$tag" --draft --verify-tag --title "$tag" --notes ''
 fi
 check_source
-gh release upload "$tag" "$zip_path"
+github_release upload "$tag" "$zip_path"
 
 status=$(check_release after "$zip_size" "$zip_digest")
 if [[ $status == ready ]]; then
     check_source
-    gh release edit "$tag" --draft=false
+    github_release edit "$tag" --draft=false
     echo "Published release $tag with both platform zips."
 else
     echo "Attached $asset to draft $tag. Run scripts/release-windows.ps1 on Windows to finish."

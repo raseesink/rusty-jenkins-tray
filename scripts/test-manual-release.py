@@ -15,6 +15,8 @@ MAC = "RustyJenkinsTray-macos-arm64-0.1.0.zip"
 INTEL = "RustyJenkinsTray-macos-x86_64-0.1.0.zip"
 WIN = "RustyJenkinsTray-windows-x64-0.1.0.zip"
 PAIR = {"macos": (MAC, WIN), "windows": (WIN, MAC)}
+ORIGIN_URL = "git@github.com:ReleaseOwner/Rusty.Tray.git"
+RELEASE_REPO = "github.com/ReleaseOwner/Rusty.Tray"
 
 
 def draft(*names):
@@ -55,6 +57,12 @@ def run_fixture(tool, args):
                 output = source.get("FIXTURE_LOCAL_TAG_COMMIT", "fake-commit")
             if not output:
                 return 128
+        elif args == ["remote", "get-url", "origin"]:
+            if source.get("FIXTURE_ORIGIN_ERROR"):
+                return 128
+            output = source.get("FIXTURE_ORIGIN_URL", ORIGIN_URL)
+        elif args == ["remote", "get-url", "--push", "origin"]:
+            output = source.get("FIXTURE_PUSH_URL", ORIGIN_URL)
         elif args[0] == "ls-remote":
             ref = args[-1]
             peeled = ref.endswith("^{}")
@@ -136,7 +144,7 @@ def run_fixture(tool, args):
             state_file.write_text(json.dumps(state))
         else:
             raise AssertionError(args)
-    elif args == ["auth", "status"]:
+    elif args in (["auth", "status"], ["auth", "status", "--hostname", "github.com"]):
         if os.environ.get("FIXTURE_AUTH_ERROR"):
             return 1
     else:
@@ -227,6 +235,69 @@ class ReleaseTest(unittest.TestCase):
                 self.assert_status(result, True)
                 self.assertIn(["git", "rev-parse", "--verify", "refs/tags/v0.1.0^{commit}"], trace)
                 self.assertEqual(writes, ["create", "upload"])
+
+    def test_release_commands_use_the_origin_fetch_repository(self):
+        remotes = (
+            "https://github.com/ReleaseOwner/Rusty.Tray.git",
+            "https://github.com:443/ReleaseOwner/Rusty.Tray/",
+            ORIGIN_URL,
+            "ssh://git@github.com/ReleaseOwner/Rusty.Tray.git",
+            "ssh://git@github.com:22/ReleaseOwner/Rusty.Tray",
+            "ssh://git@ssh.github.com:443/ReleaseOwner/Rusty.Tray.git",
+        )
+        for platform, (_, other) in PAIR.items():
+            for remote in remotes:
+                actions = set()
+                for starting in (None, draft(other)):
+                    with self.subTest(platform=platform, remote=remote, starting=starting):
+                        result, trace, _, _ = self.run_release(
+                            platform, starting, FIXTURE_ORIGIN_URL=remote,
+                            FIXTURE_PUSH_URL="git@github.com:other/push.git",
+                            GH_REPO="example.com/other/default", GH_HOST="example.com")
+                        self.assert_status(result, True)
+                        self.assertIn(["gh", "auth", "status", "--hostname", "github.com"], trace)
+                        for row in trace:
+                            if row[:2] == ["gh", "release"]:
+                                self.assertEqual(row.count("--repo"), 1, row)
+                                self.assertEqual(row[row.index("--repo") + 1], RELEASE_REPO)
+                                actions.add(row[2])
+                with self.subTest(platform=platform, remote=remote):
+                    self.assertEqual(actions, {"view", "create", "upload", "edit"})
+
+    def test_unusable_origin_fetch_url_stops_before_release_operations(self):
+        cases = (
+            {"FIXTURE_ORIGIN_ERROR": "1"},
+            {"FIXTURE_ORIGIN_URL": ""},
+            {"FIXTURE_ORIGIN_URL": "git@other.example:ReleaseOwner/Rusty.Tray.git"},
+            {"FIXTURE_ORIGIN_URL": "https://github.com.other.example/owner/repo.git"},
+            {"FIXTURE_ORIGIN_URL": "https://github.com/owner/repo/extra"},
+            {"FIXTURE_ORIGIN_URL": "https://github.com/owner/.git"},
+        )
+        for platform in PAIR:
+            for fixture in cases:
+                with self.subTest(platform=platform, fixture=fixture):
+                    result, trace, writes, state = self.run_release(platform, None, **fixture)
+                    self.assert_status(result, False, "origin fetch URL")
+                    commands = [row[:2] for row in trace]
+                    self.assertNotIn(["cargo", "build"], commands)
+                    self.assertNotIn(["gh", "release"], commands)
+                    self.assertEqual(writes, [])
+                    self.assertIsNone(state)
+
+    def test_origin_fetch_url_changes_stop_release_writes(self):
+        change = json.dumps({"FIXTURE_ORIGIN_URL": "git@github.com:other/repo.git"})
+        for platform, (own, other) in PAIR.items():
+            for stage, starting, expected_writes, expected_state in (
+                ("BUILD", None, [], None),
+                ("DRAFT_ORIGIN_QUERY", None, ["create"], draft()),
+                ("UPLOAD", draft(other), ["upload"], draft(other, own)),
+            ):
+                with self.subTest(platform=platform, stage=stage):
+                    result, _, writes, state = self.run_release(
+                        platform, starting, expect_zip=True, **{f"FIXTURE_SOURCE_AFTER_{stage}": change})
+                    self.assert_status(result, False, "origin fetch URL changed")
+                    self.assertEqual(writes, expected_writes)
+                    self.assertEqual(attachment_states(state) if state is not None else None, expected_state)
 
     def test_failed_git_status_refuses_before_packaging(self):
         for platform in PAIR:

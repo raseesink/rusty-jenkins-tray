@@ -42,7 +42,20 @@ if ($LASTEXITCODE -ne 0) { Fail 'could not read the Cargo package version' }
 $version = $metadata.packages[0].version
 $tag = "v$version"
 
+function Get-OriginUrl {
+    $url = git remote get-url origin 2>$null
+    if ($LASTEXITCODE -ne 0 -or $url -isnot [string] -or -not $url) {
+        Fail 'could not resolve the origin fetch URL'
+    }
+    return $url
+}
+
+function Confirm-OriginUrl {
+    if ((Get-OriginUrl) -cne $originUrl) { Fail 'origin fetch URL changed since release started' }
+}
+
 function Confirm-ReleaseSource {
+    Confirm-OriginUrl
     $remoteRef = "refs/tags/$tag^{}"
     $remote = git ls-remote --tags origin $remoteRef
     if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
@@ -52,23 +65,39 @@ function Confirm-ReleaseSource {
         if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
     }
 
-    # Check the checkout after the network round trip to catch edits made while waiting.
+    # Check the checkout and origin again after the network round trip.
+    Confirm-OriginUrl
     if ((Get-CleanHead) -cne $headCommit) { Fail 'HEAD changed since release started' }
     $tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}" 2>$null
     if ($LASTEXITCODE -ne 0) { Fail "could not resolve local tag $tag" }
     if ($tagCommit -cne $headCommit) {
         Fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
     }
-    if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
+    if (-not $remote) { Fail "tag $tag is not on origin; push it to the origin fetch repository" }
     if ($remote -isnot [string] -or $remote -cne "$headCommit`t$remoteRef") {
         Fail "origin tag $tag does not match HEAD"
     }
 }
 
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Fail 'the GitHub CLI (gh) is required' }
-gh auth status *> $null
-if ($LASTEXITCODE -ne 0) { Fail 'gh is not authenticated; run: gh auth login' }
+$originUrl = Get-OriginUrl
+$originPattern = '\A(?:https://github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/|ssh://git@ssh\.github\.com:443/)([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)/?\z'
+if ($originUrl -cnotmatch $originPattern) {
+    Fail 'origin fetch URL must be a GitHub.com HTTPS or SSH clone URL'
+}
+$repoPath = $Matches[1] -creplace '\.git\z', ''
+if ($repoPath -cmatch '/(?:\.{1,2})?\z') {
+    Fail 'origin fetch URL must name a GitHub.com repository'
+}
+$releaseRepository = "github.com/$repoPath"
+
+gh auth status --hostname github.com *> $null
+if ($LASTEXITCODE -ne 0) { Fail 'gh is not authenticated; run: gh auth login --hostname github.com' }
 Confirm-ReleaseSource
+
+function Invoke-ReleaseCommand {
+    gh release @args --repo $releaseRepository
+}
 
 $asset = "RustyJenkinsTray-windows-x64-$version.zip"
 $macosAssets = @(
@@ -78,7 +107,7 @@ $macosAssets = @(
 
 # Returns the release object, or $null when no release exists for the tag.
 function Get-ReleaseState {
-    $output = gh release view $tag --json isDraft,assets 2>&1
+    $output = Invoke-ReleaseCommand view $tag --json 'isDraft,assets' 2>&1
     if ($LASTEXITCODE -eq 0) {
         $invalid = 'invalid release data; inspect the release before retrying'
         try { $state = $output | Out-String | ConvertFrom-Json -AsHashtable -NoEnumerate }
@@ -180,15 +209,15 @@ try {
 if ((Check-Release) -ceq 'missing') {
     Confirm-ReleaseSource
     Invoke-Checked 'creating the draft release' {
-        gh release create $tag --draft --verify-tag --title $tag --notes ''
+        Invoke-ReleaseCommand create $tag --draft --verify-tag --title $tag --notes ''
     }
 }
 Confirm-ReleaseSource
-Invoke-Checked 'uploading the asset' { gh release upload $tag $zipPath }
+Invoke-Checked 'uploading the asset' { Invoke-ReleaseCommand upload $tag $zipPath }
 
 if ((Check-Release -AfterUpload -ZipSize $zipSize -ZipDigest $zipDigest) -ceq 'ready') {
     Confirm-ReleaseSource
-    Invoke-Checked 'publishing the release' { gh release edit $tag --draft=false }
+    Invoke-Checked 'publishing the release' { Invoke-ReleaseCommand edit $tag --draft=false }
     Write-Host "Published release $tag with both platform zips."
 } else {
     Write-Host "Attached $asset to draft $tag. Run scripts/release-macos.sh on the Mac to finish."

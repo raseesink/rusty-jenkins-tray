@@ -13,6 +13,12 @@ development packages.
 ## Prerequisites (both machines)
 
 - A clean checkout of this repository with the Rust toolchain.
+- An `origin` fetch URL for the GitHub.com repository that will host the release.
+  The scripts support `https://github.com/OWNER/REPO.git`,
+  `git@github.com:OWNER/REPO.git`, `ssh://git@github.com/OWNER/REPO.git` and
+  GitHub's `ssh://git@ssh.github.com:443/OWNER/REPO.git` form, with optional
+  `.git` suffixes. Git's fetch URL rewrites apply. Check the effective URL with
+  `git remote get-url origin`.
 - The GitHub CLI, authenticated with write access to releases via `gh auth login`.
   Use a version that includes asset `size` and `digest` in
   `gh release view --json assets`, such as 2.106.0.
@@ -81,6 +87,10 @@ acceptance and publisher signature checks have separate procedures.
    git push origin v0.1.0
    ```
 
+   If `origin` has a separate push URL, make sure the tag is also present in
+   the fetch repository. Both scripts check the tag there and pass that
+   repository explicitly to every GitHub release command.
+
 2. On each machine, check out the tag and run its script. Either machine may
    go first:
 
@@ -101,9 +111,11 @@ acceptance and publisher signature checks have separate procedures.
    its fingerprint matches and GitHub reports both exact versioned ZIPs as
    uploaded.
 
-3. Confirm: `gh release view v0.1.0 --json isDraft,assets` shows a published
-   release with `RustyJenkinsTray-macos-<arch>-<version>.zip` and
-   `RustyJenkinsTray-windows-x64-<version>.zip`.
+3. Use the owner and repository from the origin fetch URL in place of
+   `OWNER/REPO`. Confirm that
+   `gh release view v0.1.0 --repo github.com/OWNER/REPO --json isDraft,assets`
+   shows a published release with `RustyJenkinsTray-macos-<arch>-<version>.zip`
+   and `RustyJenkinsTray-windows-x64-<version>.zip`.
 
 Outputs are written under `target/release-out/<version>/`; Windows smoke
 captures are kept in `target/release-out/<version>/windows-smoke` for
@@ -115,6 +127,8 @@ Each script exits with a readable reason, before building and without changing
 any release, when:
 
 - the working tree is not clean;
+- the effective `origin` fetch URL is missing or is not a supported
+  GitHub.com clone URL;
 - `HEAD` is not exactly tag `v<Cargo version>`, or that tag is missing on
   `origin` or points at a different commit there;
 - the release for the tag is already published;
@@ -127,11 +141,11 @@ Other tags on the release commit are allowed. Both scripts require successful
 Git checks for the clean tree and exact version ref on `origin` before building.
 
 Before creating a draft, uploading a ZIP or publishing, the script checks
-again that the worktree is clean and that HEAD and both exact version tags
-still point to the original commit. A failed check stops further writes and
-leaves any local ZIP, draft or uploaded asset in place for inspection. These
-are point-in-time checks. Keep the checkout and tag stable until both platform
-scripts finish.
+again that the worktree is clean, the origin fetch URL is unchanged, and HEAD
+and both exact version tags still point to the original commit. A failed check
+stops further writes and leaves any local ZIP, draft or uploaded asset in
+place for inspection. These are point-in-time checks. Keep the checkout, tag
+and origin configuration stable until both platform scripts finish.
 
 The Windows script also fails before uploading if the extracted package fails
 its byte/digest checks or the native smoke (see `docs/packaging.md`).
@@ -152,10 +166,11 @@ attachment. If upload or verification failed, inspect the draft before
 proceeding. Check the CLI version and compare the reported asset size and
 digest with the local ZIP. To redo the failed platform, remove its draft
 attachment if present and its local output, then rerun that platform's script.
-The following commands redo the macOS example above.
+The following commands redo the macOS example above. Replace `OWNER/REPO`
+with the owner and repository from the origin fetch URL.
 
 ```bash
-gh release delete-asset v0.1.0 RustyJenkinsTray-macos-arm64-0.1.0.zip
+gh release delete-asset v0.1.0 RustyJenkinsTray-macos-arm64-0.1.0.zip --repo github.com/OWNER/REPO
 rm -rf target/release-out/0.1.0
 ```
 
