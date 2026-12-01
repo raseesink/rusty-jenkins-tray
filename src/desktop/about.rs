@@ -35,6 +35,7 @@ impl Desktop {
             return;
         }
         self.build_status_open = false;
+        self.reveal_updates = false;
         if self
             .settings
             .as_ref()
@@ -91,7 +92,8 @@ impl Desktop {
                     if self.copy_requested {
                         ui.label("Copy requested.");
                     }
-                    self.show_updates(ui);
+                    let reveal_updates = std::mem::take(&mut self.reveal_updates);
+                    self.show_updates(ui, reveal_updates);
                     ui.collapsing("Font license (Source Sans 3)", |ui| {
                         ui.label(typography::LICENSE);
                     });

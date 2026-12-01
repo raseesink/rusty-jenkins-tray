@@ -252,7 +252,7 @@ fn same_frame_quit_or_hide_is_not_lost_to_page_navigation() {
     }
 }
 
-fn click_together(h: &mut Harness<Desktop>, labels: &[&str]) {
+pub(super) fn click_together(h: &mut Harness<Desktop>, labels: &[&str]) {
     // Node click_accesskit queues separate steps. Raw events are required to
     // exercise more than one activation within a single application frame.
     let events: Vec<_> = labels

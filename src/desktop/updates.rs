@@ -13,9 +13,37 @@ impl Desktop {
             .request(release, self.download_destination.clone().into())
     }
 
-    pub(super) fn show_updates(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn update_check_button(&self, ui: &mut egui::Ui) -> egui::Response {
+        ui.add_enabled(
+            !self.quitting && self.updates.can_check(),
+            egui::Button::new("Check for updates"),
+        )
+    }
+
+    pub(super) fn update_status_link(&self, ui: &mut egui::Ui) -> bool {
+        let label = match self.updates.state() {
+            State::Unconfigured => "Updates unconfigured",
+            State::ConfigurationError => "Update configuration invalid",
+            State::Checking => "Checking for updates…",
+            State::Current => "No newer compatible release",
+            State::Available => "Update available",
+            State::Failed(_) => "Update check failed",
+            State::Idle | State::Stopped => return false,
+        };
+        ui.link(RichText::new(label).small().underline())
+            .on_hover_text("View application update details")
+            .clicked()
+    }
+
+    pub(super) fn show_updates(&mut self, ui: &mut egui::Ui, reveal: bool) {
         ui.separator();
-        ui.heading("Application updates");
+        let heading = ui.heading("Application updates");
+        if reveal {
+            heading.scroll_to_me_animation(
+                Some(egui::Align::Min),
+                egui::style::ScrollAnimation::none(),
+            );
+        }
         let message = self.updates.message();
         if matches!(
             self.updates.state(),
@@ -25,13 +53,7 @@ impl Desktop {
         } else {
             ui.label(message);
         }
-        if ui
-            .add_enabled(
-                !self.quitting && self.updates.can_check(),
-                egui::Button::new("Check for updates"),
-            )
-            .clicked()
-        {
+        if self.update_check_button(ui).clicked() {
             self.updates.request();
         }
         ui.label(if self.configuration.automatic_update_checks() {

@@ -154,6 +154,7 @@ pub struct Desktop {
     journal: Journal,
     runtime_journal: RuntimeRecorder,
     about_open: bool,
+    reveal_updates: bool,
     build_status_open: bool,
     copy_requested: bool,
 }
@@ -167,6 +168,7 @@ impl Desktop {
             journal: Journal::default(),
             runtime_journal: RuntimeRecorder::default(),
             about_open: false,
+            reveal_updates: false,
             build_status_open: false,
             copy_requested: false,
             abort_confirmation: None,
@@ -884,6 +886,7 @@ impl Desktop {
         let mut actions = Vec::new();
         let mut project_picker_request = None;
         let mut update_requested = false;
+        let mut update_details_requested = false;
         let mut job_requests = job_actions::Requests::new();
         let mut compact_job = self.compact_job.take();
         let mut job_menu = std::mem::take(&mut self.job_menu);
@@ -904,9 +907,9 @@ impl Desktop {
                             .color(status_color(self.status().result, self.dark))
                             .strong(),
                     );
+                    self.theme_checkbox(ui);
                 });
                 ui.horizontal_wrapped(|ui| {
-                    self.theme_checkbox(ui);
                     self.about_button(ui);
                     if ui
                         .add_enabled(self.settings.is_some(), egui::Button::new("Settings"))
@@ -929,10 +932,8 @@ impl Desktop {
                             actions.push(action);
                         }
                     }
-                    update_requested = ui.add_enabled(
-                        !self.quitting && self.updates.can_check(),
-                        egui::Button::new("Check for updates"),
-                    ).clicked();
+                    update_requested = self.update_check_button(ui).clicked();
+                    update_details_requested = self.update_status_link(ui);
                 });
                 self.show_monitoring_state(ui);
                 if self.theme_error {
@@ -1240,11 +1241,14 @@ impl Desktop {
             self.navigate_page(Action::Settings, &ctx);
             return;
         }
-        if update_requested {
-            self.updates.request();
-            self.dismiss_transient();
-            self.copy_requested = false;
-            self.about_open = true;
+        if update_requested || update_details_requested {
+            self.action(Action::About, &ctx);
+            if self.about_open {
+                self.reveal_updates = true;
+                if update_requested && !update_details_requested {
+                    self.updates.request();
+                }
+            }
             return;
         }
         self.dispatch_job_commands(&ctx, job_requests);

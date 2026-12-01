@@ -62,6 +62,8 @@ mod tray_navigation;
 #[path = "support/tray_build_status.rs"]
 mod tray_build_status;
 
+#[path = "support/monitor_update_status.rs"]
+mod monitor_update_status;
 #[path = "support/update_download_desktop.rs"]
 mod update_download_desktop;
 

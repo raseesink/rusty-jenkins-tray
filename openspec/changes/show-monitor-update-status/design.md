@@ -15,7 +15,7 @@ Both monitor layouts share a wrapping toolbar. The update service supplies a fix
 
 ## Decisions
 
-- Pair the existing manual button with a status link when the service has an availability, progress or outcome message. Use the existing service message for consistent feedback and use the explicit Check for updates button for workloads. The idle toolbar needs only that button.
+- Pair the existing manual button with a short status link based on the same service state as the full message in About. Fixed-length labels preserve room for monitor controls and About provides the verified version and detailed reason. The idle toolbar needs only the manual button.
 - Route both toolbar controls through normal About navigation and position the update heading in view on entry. Ordinary About entry keeps its existing content order. A separate dialog would introduce another path for viewing the same result and managing focus.
 - Evaluate toolbar intents after higher-priority page and terminal actions. Opening status details takes priority if both update controls activate in one frame, so reviewing an existing outcome preserves it. Keep accepted checks in the existing worker slot.
 
