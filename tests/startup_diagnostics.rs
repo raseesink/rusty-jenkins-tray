@@ -36,7 +36,7 @@ fn restart_preserves_runtime_failure_as_incomplete_history() {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
     let path = dir.path().join("settings.json.startup-journal");
-    for failure in ["worker failed", "tray failed"] {
+    for failure in ["worker failed", "tray failed", "monitoring read failed"] {
         let history = format!("startup\nready\n{failure}\n");
         fs::write(&path, &history).unwrap();
         let _restarted = StartupJournal::start(&settings).unwrap();
@@ -74,6 +74,7 @@ fn corrupt_oversized_or_excessive_input_resets_without_copying_private_bytes() {
     let file = dir.path().join("settings.startup-journal");
     for invalid in [
         b"private https://controller/token\n".to_vec(),
+        b"monitoring read failed: HTTP 401 from https://controller/private\n".to_vec(),
         vec![0xff],
         vec![b'x'; 4097],
         b"startup".to_vec(),

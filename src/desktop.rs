@@ -502,19 +502,23 @@ impl Desktop {
                 Ok(updates) => {
                     for update in updates {
                         if update.request_id == self.expected {
-                            if !update.report.cancelled && !update.report.jobs.is_empty() {
+                            let jobs = update.report.jobs.len();
+                            let errors = update
+                                .report
+                                .jobs
+                                .values()
+                                .filter(|job| job.error.is_some())
+                                .count();
+                            let cancelled = update.report.cancelled;
+                            if !cancelled && jobs != 0 {
                                 self.last_check = Some(update.checked_at);
                             }
                             self.journal.record(Event::Report {
-                                jobs: update.report.jobs.len(),
-                                errors: update
-                                    .report
-                                    .jobs
-                                    .values()
-                                    .filter(|job| job.error.is_some())
-                                    .count(),
-                                cancelled: update.report.cancelled,
+                                jobs,
+                                errors,
+                                cancelled,
                             });
+                            self.runtime_journal.record_report(jobs, errors, cancelled);
                             if self.settings.is_some() {
                                 self.policy.restore_project_acknowledgements(
                                     self.configuration.project_acknowledgements(),

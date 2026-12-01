@@ -1115,6 +1115,113 @@ fn runtime_journal_persists_terminal_desktop_failures_once_during_the_session() 
 }
 
 #[test]
+fn runtime_journal_persists_only_accepted_monitoring_failure_runs() {
+    use crate::{
+        diagnostics::startup::{Lifecycle, StartupJournal, with_runtime_journal},
+        jenkins::ReadError,
+        polling::{JobKey, JobView, PollError, PollReport},
+    };
+
+    struct Reports(std::sync::mpsc::Receiver<WorkerUpdate>);
+    impl Monitoring for Reports {
+        fn updates(&mut self) -> Result<Vec<WorkerUpdate>, WorkerError> {
+            Ok(self.0.try_iter().collect())
+        }
+        fn refresh(&mut self, _: &Configuration) -> Result<u64, WorkerError> {
+            unreachable!()
+        }
+        fn cancel(&mut self) {}
+        fn stop(&mut self) {}
+        fn is_finished(&self) -> bool {
+            true
+        }
+        fn join(&mut self) -> Result<(), WorkerError> {
+            Ok(())
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let settings = root.path().join("settings.json");
+    let owner = super::super::instance::InstanceGuard::acquire(&settings)
+        .unwrap()
+        .unwrap();
+    let path = root.path().join("settings.json.startup-journal");
+    let mut journal = StartupJournal::start(owner.configuration_path()).unwrap();
+    journal.record(Lifecycle::Ready).unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut desktop = Desktop::new(
+        Configuration::default(),
+        Box::new(Reports(receiver)),
+        Box::new(TestTray),
+    );
+    let ctx = egui::Context::default();
+    let supply = |request_id, cancelled, error: Option<ReadError>, empty| {
+        let job = JobView {
+            path: vec!["private-job-label".into()],
+            snapshot: None,
+            last_success: None,
+            error: error.map(PollError::Read),
+        };
+        let jobs = if empty {
+            Default::default()
+        } else {
+            [(
+                JobKey {
+                    controller: "https://private-controller.invalid/private-context/".into(),
+                    relative_url: "job/private-job-path/".into(),
+                },
+                job,
+            )]
+            .into()
+        };
+        sender
+            .send(WorkerUpdate {
+                request_id,
+                checked_at: time::UtcDateTime::now(),
+                report: PollReport {
+                    started_at: Duration::ZERO,
+                    completed_at: Duration::ZERO,
+                    cancelled,
+                    jobs,
+                    tray: crate::aggregate([]),
+                },
+            })
+            .unwrap();
+    };
+    let failure = Some(ReadError::Http(401));
+    with_runtime_journal(Some(&mut journal), |recorder| {
+        desktop.runtime_journal = recorder;
+        // A cancelled or superseded failed batch must not consume the first observation.
+        supply(1, false, failure, false);
+        supply(0, true, failure, false);
+        supply(0, false, failure, false);
+        desktop.tick(&ctx, 0);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let persisted = std::fs::read_to_string(&path).unwrap();
+            if persisted == "startup\nready\nmonitoring read failed\n" {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{persisted:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // An empty batch, obsolete success, or cancelled success must not re-arm logging.
+        for (request, cancelled, empty) in [(0, false, true), (1, false, false), (0, true, false)] {
+            supply(request, cancelled, None, empty);
+            supply(0, false, failure, false);
+        }
+        supply(0, false, None, false);
+        supply(0, false, Some(ReadError::InvalidPayload), false);
+        desktop.tick(&ctx, 1);
+    });
+    journal.record(Lifecycle::Completed).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "startup\nready\nmonitoring read failed\nmonitoring read failed\ncompleted\n"
+    );
+}
+
+#[test]
 fn runtime_journal_drains_accepted_records_before_the_terminal_write() {
     use crate::diagnostics::startup::{
         Lifecycle, RuntimeFailure, StartupJournal, with_runtime_journal,
@@ -1134,6 +1241,8 @@ fn runtime_journal_drains_accepted_records_before_the_terminal_write() {
             std::fs::create_dir(&path).unwrap();
         }
         let result = with_runtime_journal(Some(&mut journal), |recorder| {
+            let mut recorder = recorder;
+            recorder.record_report(2, 1, false);
             recorder.record(RuntimeFailure::Tray);
             Err::<(), _>(DesktopError::Window)
         });
@@ -1144,13 +1253,13 @@ fn runtime_journal_drains_accepted_records_before_the_terminal_write() {
         } else {
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
-                "startup\nready\ntray failed\n"
+                "startup\nready\nmonitoring read failed\ntray failed\n"
             );
         }
         journal.record(Lifecycle::Failed).unwrap();
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
-            "startup\nready\ntray failed\nfailed\n"
+            "startup\nready\nmonitoring read failed\ntray failed\nfailed\n"
         );
     }
 }

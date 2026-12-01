@@ -1,17 +1,22 @@
-//! Fixed lifecycle evidence. Call only while holding settings instance ownership.
+//! Fixed lifecycle and runtime evidence. Hold settings instance ownership.
 use atomicwrites::{AllowOverwrite, AtomicFile};
 use std::{
     collections::VecDeque,
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::mpsc::{self, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Sender},
+    },
     thread,
 };
 
 const WORKER_FAILED: &str = "worker failed";
 const TRAY_FAILED: &str = "tray failed";
-const TOKENS: [&str; 8] = [
+const MONITORING_READ_FAILED: &str = "monitoring read failed";
+const TOKENS: [&str; 9] = [
     "startup",
     "ready",
     "completed",
@@ -20,6 +25,7 @@ const TOKENS: [&str; 8] = [
     "history reset",
     WORKER_FAILED,
     TRAY_FAILED,
+    MONITORING_READ_FAILED,
 ];
 
 pub enum Lifecycle {
@@ -35,17 +41,41 @@ pub(crate) enum RuntimeFailure {
 
 enum RuntimeMessage {
     Failure(RuntimeFailure),
+    MonitoringReadFailed,
     Finish,
 }
 
 #[derive(Default)]
-pub(crate) struct RuntimeRecorder(Option<Sender<RuntimeMessage>>);
+pub(crate) struct RuntimeRecorder(Option<ActiveRecorder>);
+
+struct ActiveRecorder {
+    sender: Sender<RuntimeMessage>,
+    read_failure_pending: Arc<AtomicBool>,
+    read_failure_active: bool,
+}
 
 impl RuntimeRecorder {
     pub(crate) fn record(&self, failure: RuntimeFailure) {
-        if let Some(sender) = &self.0 {
-            let _ = sender.send(RuntimeMessage::Failure(failure));
+        if let Some(recorder) = &self.0 {
+            let _ = recorder.sender.send(RuntimeMessage::Failure(failure));
         }
+    }
+
+    pub(crate) fn record_report(&mut self, jobs: usize, errors: usize, cancelled: bool) {
+        let Some(recorder) = &mut self.0 else {
+            return;
+        };
+        if cancelled || jobs == 0 {
+            return;
+        }
+        let failed = errors != 0;
+        if failed
+            && !recorder.read_failure_active
+            && !recorder.read_failure_pending.swap(true, Ordering::Relaxed)
+        {
+            let _ = recorder.sender.send(RuntimeMessage::MonitoringReadFailed);
+        }
+        recorder.read_failure_active = failed;
     }
 }
 
@@ -66,18 +96,31 @@ pub(crate) fn with_runtime_journal<T>(
     };
     thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
+        let read_failure_pending = Arc::new(AtomicBool::new(false));
+        let writer_pending = Arc::clone(&read_failure_pending);
         let writer = thread::Builder::new()
             .name("desktop-diagnostics".into())
             .spawn_scoped(scope, move || {
-                while let Ok(RuntimeMessage::Failure(failure)) = receiver.recv() {
-                    journal.push(match failure {
-                        RuntimeFailure::Worker => WORKER_FAILED,
-                        RuntimeFailure::Tray => TRAY_FAILED,
-                    });
+                while let Ok(message) = receiver.recv() {
+                    let token = match message {
+                        RuntimeMessage::Failure(RuntimeFailure::Worker) => WORKER_FAILED,
+                        RuntimeMessage::Failure(RuntimeFailure::Tray) => TRAY_FAILED,
+                        RuntimeMessage::MonitoringReadFailed => {
+                            // Reserve a slot for the next failed batch while storage is busy.
+                            writer_pending.store(false, Ordering::Relaxed);
+                            MONITORING_READ_FAILED
+                        }
+                        RuntimeMessage::Finish => break,
+                    };
+                    journal.push(token);
                     nonfatal(journal.persist());
                 }
             });
-        let recorder = RuntimeRecorder(nonfatal(writer).map(|_| sender.clone()));
+        let recorder = RuntimeRecorder(nonfatal(writer).map(|_| ActiveRecorder {
+            sender: sender.clone(),
+            read_failure_pending,
+            read_failure_active: false,
+        }));
         let _finish = FinishRuntime(sender);
         run(recorder)
     })
@@ -121,7 +164,7 @@ impl StartupJournal {
         let mut journal = Self { path, entries };
         if matches!(
             journal.entries.back().copied(),
-            Some("startup" | "ready" | WORKER_FAILED | TRAY_FAILED)
+            Some("startup" | "ready" | WORKER_FAILED | TRAY_FAILED | MONITORING_READ_FAILED)
         ) {
             journal.push("previous session incomplete");
         }
@@ -199,3 +242,7 @@ pub(crate) fn nonfatal<T>(result: io::Result<T>) -> Option<T> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/runtime_diagnostics.rs"]
+mod tests;
