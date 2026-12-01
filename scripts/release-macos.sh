@@ -159,21 +159,9 @@ cargo build --release --bin rusty-jenkins-tray --locked
 cargo run --release --bin bundle-app --locked -- target/release/rusty-jenkins-tray "$app_path"
 /usr/bin/codesign --verify --strict "$app_path"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app_path" "$zip_path"
-echo "Built $zip_path"
-
-fingerprint=$(python3 - "$zip_path" << 'PY'
-import hashlib, sys
-
-digest = hashlib.sha256()
-size = 0
-with open(sys.argv[1], "rb") as archive:
-    for chunk in iter(lambda: archive.read(1024 * 1024), b""):
-        size += len(chunk)
-        digest.update(chunk)
-print(size, f"sha256:{digest.hexdigest()}")
-PY
-) || fail "could not fingerprint $zip_path"
+fingerprint=$(python3 "$project_root/scripts/verify-macos-package.py" "$zip_path" "$version")
 read -r zip_size zip_digest <<< "$fingerprint"
+echo "Built and verified $zip_path"
 
 # --- Publish -----------------------------------------------------------------
 status=$(check_release before)

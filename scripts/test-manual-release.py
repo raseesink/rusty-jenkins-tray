@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shlex
 import shutil
 import subprocess
@@ -17,6 +18,13 @@ WIN = "RustyJenkinsTray-windows-x64-0.1.0.zip"
 PAIR = {"macos": (MAC, WIN), "windows": (WIN, MAC)}
 ORIGIN_URL = "git@github.com:ReleaseOwner/Rusty.Tray.git"
 RELEASE_REPO = "github.com/ReleaseOwner/Rusty.Tray"
+APP_NAME = "Rusty Jenkins Tray.app"
+APP_ID = "org.rustyjenkinstray.app"
+
+
+def sign_app(app, identifier):
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--identifier", identifier, app],
+                   capture_output=True, check=True)
 
 
 def draft(*names):
@@ -93,11 +101,53 @@ def run_fixture(tool, args):
                 state_file.write_text(os.environ["FIXTURE_BUILD_STATE"])
             advance_source("BUILD")
         elif "bundle-app" in args:
-            shutil.copytree(os.environ["RELEASE_FIXTURE_APP"], args[-1])
+            app = Path(args[-1])
+            shutil.copytree(os.environ["RELEASE_FIXTURE_APP"], app)
+            overrides = json.loads(os.environ.get("FIXTURE_PLIST", "{}"))
+            signing_id = os.environ.get("FIXTURE_SIGNING_ID", APP_ID)
+            if overrides or signing_id != APP_ID:
+                plist_path = app / "Contents/Info.plist"
+                plist = plistlib.loads(plist_path.read_bytes())
+                plist_path.write_bytes(plistlib.dumps({**plist, **overrides}))
+                sign_app(app, signing_id)
         elif "package-windows" in args:
             Path(args[-1]).write_bytes(b"fixture Windows package")
         else:
             raise AssertionError(args)
+    elif tool == "python3":
+        from zipfile import ZipFile
+
+        # Intervene on the completed ZIP, after the release script has signed
+        # and packed its source app. Keep extraction and signature checks real.
+        if len(args) > 1 and args[1].endswith(".zip"):
+            archive = Path(args[1])
+            mode = os.environ.get("FIXTURE_MAC_ARCHIVE")
+            if mode == "damaged":
+                archive.write_bytes(b"damaged ZIP")
+            if mode == "missing app":
+                with ZipFile(archive, "w") as replacement:
+                    replacement.writestr("not-an-app.txt", "missing app")
+            if mode == "invalid signature":
+                with ZipFile(archive, "a") as replacement:
+                    replacement.writestr(f"{APP_NAME}/Contents/Resources/unsealed.txt", "unexpected")
+            if mode == "changes during verification" and args[0] != "-":
+                import runpy
+                from unittest.mock import patch
+
+                run = subprocess.run
+
+                def change_after_extract(command, **kwargs):
+                    result = run(command, **kwargs)
+                    if command[:3] == ["/usr/bin/ditto", "-x", "-k"]:
+                        with archive.open("ab") as output:
+                            output.write(b"changed after extraction")
+                    return result
+
+                sys.argv = args
+                with patch.object(subprocess, "run", change_after_extract):
+                    runpy.run_path(args[0], run_name="__main__")
+                return 0
+        os.execv(sys.executable, [sys.executable, *args])
     elif args[0] == "release":
         action = args[1]
         if action == "view":
@@ -157,18 +207,21 @@ class ReleaseTest(unittest.TestCase):
     def setUpClass(cls):
         root = tempfile.TemporaryDirectory(prefix="release-app-fixture-")
         cls.addClassCleanup(root.cleanup)
-        cls.app = Path(root.name, "Fixture.app")
-        executable = cls.app / "Contents/MacOS/Fixture"
+        cls.app = Path(root.name, APP_NAME)
+        executable = cls.app / "Contents/MacOS/rusty-jenkins-tray"
         executable.parent.mkdir(parents=True)
         shutil.copy("/usr/bin/true", executable)
-        (cls.app / "Contents/Info.plist").write_text(
-            '<?xml version="1.0"?><plist version="1.0"><dict>'
-            '<key>CFBundleExecutable</key><string>Fixture</string>'
-            '<key>CFBundleIdentifier</key><string>org.rustyjenkinstray.fixture</string>'
-            '<key>CFBundlePackageType</key><string>APPL</string></dict></plist>'
-        )
-        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", cls.app],
-                       capture_output=True, check=True)
+        resources = cls.app / "Contents/Resources"
+        resources.mkdir()
+        (resources / "fixture.txt").write_text("sealed fixture")
+        (cls.app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleExecutable": executable.name,
+            "CFBundleIdentifier": APP_ID,
+            "CFBundlePackageType": "APPL",
+            "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": "0.1.0",
+        }))
+        sign_app(cls.app, APP_ID)
         cls.pwsh = os.environ.get("PWSH") or shutil.which("pwsh")
         if not cls.pwsh:
             raise RuntimeError("Put pwsh on PATH or set PWSH to its absolute path")
@@ -180,12 +233,18 @@ class ReleaseTest(unittest.TestCase):
             scripts.mkdir()
             for script in ("release-macos.sh", "release-windows.ps1"):
                 shutil.copy2(ROOT / "scripts" / script, scripts)
+            verifier = ROOT / "scripts/verify-macos-package.py"
+            if verifier.exists():
+                shutil.copy2(verifier, scripts)
             (scripts / "verify-windows-package.ps1").write_text(
                 "if ($env:FIXTURE_VERIFY_ERROR) { throw 'fixture package verifier failed' }\n"
             )
             commands = directory / "bin"
             commands.mkdir()
-            for tool in ("git", "cargo", "gh", "uname"):
+            tools = ["git", "cargo", "gh", "uname"]
+            if "FIXTURE_MAC_ARCHIVE" in fixture:
+                tools.append("python3")
+            for tool in tools:
                 entry = commands / tool
                 command = shlex.join([sys.executable, str(Path(__file__).resolve()), "--tool", tool])
                 entry.write_text(f'#!/bin/bash\nexec {command} "$@"\n')
@@ -196,6 +255,9 @@ class ReleaseTest(unittest.TestCase):
                        RELEASE_FIXTURE=str(directory), RELEASE_FIXTURE_APP=str(self.app))
             env.update(fixture)
             if platform == "macos":
+                scratch = directory / "scratch"
+                scratch.mkdir()
+                env["TMPDIR"] = str(scratch)
                 argv = ["/bin/bash", scripts / "release-macos.sh"]
             else:
                 env["OS"] = "Windows_NT"
@@ -207,6 +269,8 @@ class ReleaseTest(unittest.TestCase):
                 else:
                     argv += ["-File", scripts / "release-windows.ps1"]
             result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
+            if platform == "macos":
+                self.assertEqual(list(scratch.glob("rusty-jenkins-release-*")), [], result.stderr)
             if expect_zip:
                 self.assertTrue((directory / "target/release-out/0.1.0" / PAIR[platform][0]).is_file())
             trace_file = directory / "trace"
@@ -231,6 +295,38 @@ class ReleaseTest(unittest.TestCase):
                     self.assert_status(result, True)
                     self.assertEqual(writes, actions)
                     self.assertEqual(attachment_states(state), expected)
+
+    def test_bad_macos_archive_blocks_all_writes_and_keeps_local_output(self):
+        cases = (
+            ("damaged", "could not extract macOS ZIP"),
+            ("missing app", "expected app bundle is missing"),
+            ("invalid signature", "extracted macOS app failed signature or identity verification"),
+            ("changes during verification", "macOS ZIP changed during verification"),
+        )
+        for mode, message in cases:
+            for starting in (None, draft(WIN)):
+                with self.subTest(mode=mode, starting=starting):
+                    result, _, writes, state = self.run_release(
+                        "macos", starting, expect_zip=True, FIXTURE_MAC_ARCHIVE=mode)
+                    self.assert_status(result, False, message)
+                    self.assertEqual(writes, [])
+                    self.assertEqual(state, starting)
+
+    def test_signed_macos_app_with_wrong_identity_or_version_blocks_all_writes(self):
+        cases = (
+            {"FIXTURE_PLIST": '{"CFBundleIdentifier": "org.invalid.app"}'},
+            {"FIXTURE_SIGNING_ID": "org.invalid.app"},
+            {"FIXTURE_PLIST": '{"CFBundleShortVersionString": "0.2.0"}'},
+            {"FIXTURE_PLIST": '{"CFBundleVersion": 100}'},
+        )
+        for fixture in cases:
+            with self.subTest(fixture=fixture):
+                starting = draft(WIN)
+                result, _, writes, state = self.run_release(
+                    "macos", starting, expect_zip=True, **fixture)
+                self.assert_status(result, False, "extracted macOS app failed signature or identity verification")
+                self.assertEqual(writes, [])
+                self.assertEqual(state, starting)
 
     def test_competing_tag_uses_the_exact_version_ref(self):
         for platform in PAIR:
