@@ -3,12 +3,14 @@
 import hashlib
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
 APP_ID = "org.rustyjenkinstray.app"
 APP_NAME = "Rusty Jenkins Tray.app"
+APP_EXECUTABLE = "rusty-jenkins-tray"
 
 
 def fingerprint(archive):
@@ -28,11 +30,12 @@ def verify(archive, version):
 
     fields = {
         "CFBundleIdentifier": APP_ID,
-        "CFBundleExecutable": "rusty-jenkins-tray",
+        "CFBundleExecutable": APP_EXECUTABLE,
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": version,
         "CFBundleVersion": version,
     }
+    # A leading "=" gives codesign an inline requirement expression.
     requirement = f'=identifier = "{APP_ID}"' + "".join(
         f' and info[{key}] = "{value}"' for key, value in fields.items()
     )
@@ -47,6 +50,10 @@ def verify(archive, version):
         if subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "-R",
                            requirement, app], stdout=subprocess.DEVNULL).returncode:
             sys.exit("release-macos: extracted macOS app failed signature or identity verification")
+        executable = app / "Contents" / "MacOS" / APP_EXECUTABLE
+        mode = executable.lstat().st_mode
+        if not stat.S_ISREG(mode) or not mode & stat.S_IXUSR:
+            sys.exit("release-macos: extracted macOS app has no usable main executable")
     if fingerprint(archive) != packaged:
         sys.exit("release-macos: macOS ZIP changed during verification")
     return packaged

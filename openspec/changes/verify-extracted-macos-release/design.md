@@ -17,6 +17,9 @@ Keep this gate within the existing ad-hoc development-signature model.
 - Ask `codesign` to validate the signature and match the signing identifier
   and its sealed Info.plist fields. Use the numeric part of the Cargo
   version for both bundle version fields, as the Rust bundler does.
+- Check that the restored main executable is a regular file with its owner
+  execute permission. Native signature validation can succeed even when a
+  ZIP loses that permission.
 - Fingerprint the ZIP before and after the extraction check. Return the
   matching fingerprint to the release script for its existing uploaded asset
   comparison. A fingerprint change before the check completes aborts the

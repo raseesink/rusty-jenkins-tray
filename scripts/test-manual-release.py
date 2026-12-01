@@ -110,6 +110,8 @@ def run_fixture(tool, args):
                 plist = plistlib.loads(plist_path.read_bytes())
                 plist_path.write_bytes(plistlib.dumps({**plist, **overrides}))
                 sign_app(app, signing_id)
+            if os.environ.get("FIXTURE_DROP_EXECUTE_BITS"):
+                (app / "Contents/MacOS/rusty-jenkins-tray").chmod(0o644)
         elif "package-windows" in args:
             Path(args[-1]).write_bytes(b"fixture Windows package")
         else:
@@ -327,6 +329,14 @@ class ReleaseTest(unittest.TestCase):
                 self.assert_status(result, False, "extracted macOS app failed signature or identity verification")
                 self.assertEqual(writes, [])
                 self.assertEqual(state, starting)
+
+    def test_signed_macos_app_without_execute_permission_blocks_all_writes(self):
+        starting = draft(WIN)
+        result, _, writes, state = self.run_release(
+            "macos", starting, expect_zip=True, FIXTURE_DROP_EXECUTE_BITS="1")
+        self.assert_status(result, False, "extracted macOS app has no usable main executable")
+        self.assertEqual(writes, [])
+        self.assertEqual(state, starting)
 
     def test_competing_tag_uses_the_exact_version_ref(self):
         for platform in PAIR:

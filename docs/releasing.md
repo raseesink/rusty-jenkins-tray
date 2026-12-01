@@ -149,10 +149,10 @@ place for inspection. These are point-in-time checks. Keep the checkout, tag
 and origin configuration stable until both platform scripts finish.
 
 Before any release write, the macOS script extracts its ZIP to a temporary
-directory and verifies the restored app's signature, bundle identity and
-version. It checks that the ZIP fingerprint stays stable during verification
-and clears the temporary extraction. A failure leaves the local output and
-any draft attachments in place.
+directory and verifies the restored app's signature, bundle identity, version
+and executable permissions. It checks that the ZIP fingerprint stays stable
+during verification and clears the temporary extraction. A failure leaves the
+local output and any draft attachments in place.
 
 The Windows script fails before uploading if the extracted package fails its
 byte/digest checks or the native smoke. See [Packaging](packaging.md).
