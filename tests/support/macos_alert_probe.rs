@@ -4,7 +4,7 @@ use crate::{
     bundle::{self, BundleError, BundleSigner},
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::Path,
     process::Command,
     time::{Duration, Instant},
@@ -17,6 +17,7 @@ const NAME: &str = "Rusty Jenkins Tray Delivery Probe";
 const CHILD_ID: &str = "RJT_MACOS_NOTIFICATION_PROBE_CHILD_ID";
 const OPT_IN: &str = "RJT_INTERACTIVE_MACOS_ALERT";
 const SUCCESS: &str = "Signed fixture verification complete.";
+const DELIVERY_TIMEOUT: &str = "Notification Center did not list the fixture before the deadline";
 const NATIVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct ProbeSigner<'a>(&'a str);
@@ -79,7 +80,7 @@ fn run_probe(test: &str, action: impl FnOnce()) {
             "Running app is not the signed notification fixture"
         );
         action();
-        println!("{SUCCESS}");
+        println!("\n{SUCCESS}");
         return;
     }
 
@@ -168,6 +169,7 @@ fn interactive_macos_notification_delivery() {
             submit,
             delivered_ids,
             clean_request,
+            Instant::now,
         )
         .unwrap();
         println!("Notification Center listed the exact silent fixture request. Cleanup completed.");
@@ -202,11 +204,17 @@ fn delivered_ids(timeout: Duration) -> Result<Vec<String>, &'static str> {
 
 fn clean_request(id: &str) -> Result<(), &'static str> {
     let pending = wait(
-        async { Ok::<_, ()>(mac_usernotifications::cancel_pending(id).await) },
+        async {
+            mac_usernotifications::cancel_pending(id).await;
+            Ok::<_, ()>(())
+        },
         NATIVE_TIMEOUT,
     );
     let delivered = wait(
-        async { Ok::<_, ()>(mac_usernotifications::close_delivered(id).await) },
+        async {
+            mac_usernotifications::close_delivered(id).await;
+            Ok::<_, ()>(())
+        },
         NATIVE_TIMEOUT,
     );
     pending
@@ -233,20 +241,25 @@ fn verify_delivery(
     submit: impl FnOnce(&str) -> Result<(), &'static str>,
     mut delivered: impl FnMut(Duration) -> Result<Vec<String>, &'static str>,
     cleanup: impl FnOnce(&str) -> Result<(), &'static str>,
+    now: impl Fn() -> Instant,
 ) -> Result<(), &'static str> {
     let delivery = submit(id).and_then(|()| {
-        let deadline = Instant::now() + timeout;
+        let deadline = now() + timeout;
         loop {
-            let time_left = deadline.saturating_duration_since(Instant::now());
+            let time_left = deadline.saturating_duration_since(now());
             if time_left.is_zero() {
-                return Err("Notification Center did not list the fixture before the deadline");
+                return Err(DELIVERY_TIMEOUT);
             }
-            if delivered(time_left)?.iter().any(|entry| entry == id) {
+            let ids = delivered(time_left)?;
+            if now() >= deadline {
+                return Err(DELIVERY_TIMEOUT);
+            }
+            if ids.iter().any(|entry| entry == id) {
                 return Ok(());
             }
             std::thread::sleep(
                 deadline
-                    .saturating_duration_since(Instant::now())
+                    .saturating_duration_since(now())
                     .min(Duration::from_millis(100)),
             );
         }
@@ -287,6 +300,7 @@ fn matching_notification_is_required_and_only_owned_request_is_cleaned() {
             calls.borrow_mut().push("cleanup");
             Ok(())
         },
+        Instant::now,
     );
     assert_eq!(result, Ok(()));
     assert_eq!(calls.into_inner(), ["send", "list", "list", "cleanup"]);
@@ -305,9 +319,9 @@ fn failed_submission_and_unobserved_delivery_still_attempt_cleanup() {
         (
             Ok(()),
             Ok(vec!["another-notification".into()]),
-            Duration::from_millis(5),
-            "Notification Center did not list the fixture before the deadline",
-            1,
+            Duration::ZERO,
+            DELIVERY_TIMEOUT,
+            0,
         ),
         (
             Ok(()),
@@ -339,9 +353,44 @@ fn failed_submission_and_unobserved_delivery_still_attempt_cleanup() {
                 cleaned = true;
                 Err("cleanup failed")
             },
+            Instant::now,
         );
         assert_eq!(result, Err(expected));
         assert_eq!(list_calls, lists);
         assert!(cleaned);
     }
+}
+
+#[test]
+fn matching_notification_after_deadline_still_fails_and_is_cleaned() {
+    let start = Instant::now();
+    let clock = Cell::new(start);
+    let mut cleaned = false;
+    let timeout = Duration::from_secs(1);
+    let result = verify_delivery(
+        REQUEST_ID,
+        timeout,
+        |_| Ok(()),
+        |time_left| {
+            assert_eq!(time_left, timeout);
+            clock.set(start + timeout);
+            Ok(vec![REQUEST_ID.into()])
+        },
+        |request_id| {
+            assert_eq!(request_id, REQUEST_ID);
+            cleaned = true;
+            Ok(())
+        },
+        || clock.get(),
+    );
+    assert_eq!(result, Err(DELIVERY_TIMEOUT));
+    assert!(cleaned);
+}
+
+#[test]
+fn identity_guard_accepts_only_generated_fixture_names() {
+    assert!(is_fixture_id(&format!("{BUNDLE_PREFIX}Ab1234")));
+    assert!(!is_fixture_id(bundle::APP_ID));
+    assert!(!is_fixture_id(BUNDLE_PREFIX));
+    assert!(!is_fixture_id(&format!("{BUNDLE_PREFIX}sub.identity")));
 }

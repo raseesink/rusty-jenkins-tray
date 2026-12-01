@@ -92,7 +92,7 @@ The test signs a temporary app with a fresh bundle identifier, submits one
 silent notification, and waits for that exact request to appear among the
 app's delivered notifications. It prints a scheduling receipt message and
 a separate delivery result after checking that its request was removed.
-The test uses no Jenkins connection, saved app settings or credential store.
+The test only accesses the signed fixture and macOS Notification Center.
 macOS may retain the temporary app's entry in System Settings → Notifications.
 Banner visibility, sound and click activation require their own checks. See
 the [Apple documentation for delivered notifications](https://developer.apple.com/documentation/usernotifications/unusernotificationcenter/getdeliverednotifications(completionhandler:)).

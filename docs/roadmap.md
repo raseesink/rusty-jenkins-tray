@@ -425,5 +425,11 @@ Direct inspection of the menu-bar animation and clicks on the preview menu
 remain open on a desktop with the necessary access. See the
 [macOS tray preview review](reviews/verify-macos-tray-preview.md).
 
+**macOS Notification Center probe completed (2026-12-01).** A signed
+disposable fixture can verify exact-ID delivery and clean up its owned
+request. The isolated permission query passed. The authorized delivery
+run still requires an operator at a macOS desktop. See the
+[notification delivery probe review](reviews/verify-macos-notification-delivery.md).
+
 The interactive Windows toast probe, independently pinned publisher-signed
 packages and production feed trust remain open.

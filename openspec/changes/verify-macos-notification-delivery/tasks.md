@@ -6,4 +6,4 @@
 
 ## 2. Validation
 
-- [ ] 2.1 Review the fixture's authorization and cleanup boundaries. Run strict OpenSpec validation, formatting, Clippy, macOS production coverage and feasible Windows source checks. Record actual native results and the operator-only outcomes that remain.
+- [x] 2.1 Review the fixture's authorization and cleanup boundaries. Run strict OpenSpec validation, formatting, Clippy, macOS production coverage and feasible Windows source checks. Record actual native results and the operator-only outcomes that remain.
