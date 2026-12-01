@@ -16,5 +16,5 @@ The project SHALL provide an opt-in macOS delivery probe that uses a temporary s
 
 #### Scenario: Automated check of the fixture
 
-- **WHEN** the default automated native smoke inspects the isolated signed bundle
+- **WHEN** the query-only native smoke inspects the isolated signed bundle
 - **THEN** it checks its identity and authorization status without requesting permission or sending a notification

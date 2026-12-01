@@ -22,19 +22,29 @@ impl AlertBackend for NativeAlerts {
         }
     }
     fn send(&mut self, message: &AlertMessage) -> Result<(), AlertError> {
-        wait(schedule_delivery(message), Duration::from_secs(5)).map(drop)
+        wait(
+            schedule_delivery(notification(message)),
+            Duration::from_secs(5),
+        )
+        .map(drop)
     }
 }
 
-async fn schedule_delivery(message: &AlertMessage) -> Result<String, mac_usernotifications::Error> {
+fn notification(message: &AlertMessage) -> Notification {
     let mut notification = Notification::new()
         .title(&message.title)
         .message(&message.body);
     if message.sound {
         notification = notification.sound(mac_usernotifications::sound::DEFAULT);
     }
+    notification
+}
+
+fn schedule_delivery(
+    notification: Notification,
+) -> impl Future<Output = Result<String, mac_usernotifications::Error>> {
     // This API queues delivery without registering an unused response sender.
-    mac_usernotifications::send(notification).await
+    mac_usernotifications::send(notification)
 }
 
 fn authorized(granted: bool) -> Permission {
@@ -77,7 +87,7 @@ mod tests {
         for sound in [false, true] {
             let message = AlertMessage::test(sound);
             let receipt: Result<String, _> =
-                futures_lite::future::block_on(schedule_delivery(&message));
+                futures_lite::future::block_on(schedule_delivery(notification(&message)));
             assert_eq!(
                 receipt,
                 Err(mac_usernotifications::Error::NoBundleIdentifier)
@@ -148,3 +158,7 @@ mod tests {
         assert!(dropped.get());
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/support/macos_alert_probe.rs"]
+mod delivery_probe;

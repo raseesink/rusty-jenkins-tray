@@ -1,8 +1,8 @@
 ## 1. Native fixture and delivery
 
-- [ ] 1.1 Run failing tests for exact delivery and cleanup before adding the delivery check.
-- [ ] 1.2 Stage the signed fixture and run its automated query-only smoke. Verify its distinct identity and the independent operator entry point.
-- [ ] 1.3 Run tests for exact receipt observation, failure paths and cleanup. Document the interactive command and its limits.
+- [x] 1.1 Run failing tests for exact delivery and cleanup before adding the delivery check.
+- [x] 1.2 Stage the signed fixture and run its automated query-only smoke. Verify its distinct identity and the independent operator entry point.
+- [x] 1.3 Run tests for exact receipt observation, failure paths and cleanup. Document the interactive command and its limits.
 
 ## 2. Validation
 

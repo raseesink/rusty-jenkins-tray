@@ -79,6 +79,31 @@ Automated macOS tests exercise unbundled errors and query-only signed-bundle per
 
 The actual controls were rendered with isolated fixture state and inspected in [this Settings capture](screenshots/desktop-alerts.png). Its granted state is injected fixture data, not evidence of native authorization.
 
+## macOS Notification Center delivery check
+
+Run this from a signed-in macOS desktop with local code signing available.
+
+```sh
+RJT_INTERACTIVE_MACOS_ALERT=1 cargo test --lib --locked interactive_macos_notification_delivery -- --ignored --nocapture
+```
+
+Choose **Allow** for **Rusty Jenkins Tray Delivery Probe** when macOS asks.
+The test signs a temporary app with a fresh bundle identifier, submits one
+silent notification, and waits for that exact request to appear among the
+app's delivered notifications. It prints a scheduling receipt message and
+a separate delivery result after checking that its request was removed.
+The test uses no Jenkins connection, saved app settings or credential store.
+macOS may retain the temporary app's entry in System Settings → Notifications.
+Banner visibility, sound and click activation require their own checks. See
+the [Apple documentation for delivered notifications](https://developer.apple.com/documentation/usernotifications/unusernotificationcenter/getdeliverednotifications(completionhandler:)).
+
+To check the signed fixture identity and initial permission without requesting
+authorization or sending a notification, use the separate query-only smoke.
+
+```sh
+cargo test --lib --locked signed_delivery_probe_permission_query -- --ignored --nocapture
+```
+
 ## Interactive Windows toast check
 
 Run this from a signed-in Windows desktop that permits notifications.
