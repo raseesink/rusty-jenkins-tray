@@ -56,6 +56,8 @@ def run_fixture(tool, args):
                 return 128
             if mode == "missing" or (mode in ("lightweight", "failed-lightweight") and peeled):
                 return 0
+            if state == draft():
+                advance_source("DRAFT_ORIGIN_QUERY")
             output = {
                 "malformed": "fake-commit",
                 "wrong-ref": "fake-commit\trefs/tags/marker",
@@ -108,7 +110,10 @@ def run_fixture(tool, args):
             state_file.write_text(json.dumps(state))
         else:
             raise AssertionError(args)
-    elif args != ["auth", "status"]:
+    elif args == ["auth", "status"]:
+        if os.environ.get("FIXTURE_AUTH_ERROR"):
+            return 1
+    else:
         raise AssertionError(args)
     return 0
 
@@ -216,6 +221,16 @@ class ReleaseTest(unittest.TestCase):
                 self.assertIn(["git", "ls-remote", "--tags", "origin", "refs/tags/v0.1.0"], trace)
                 self.assertEqual(writes, ["create", "upload"])
 
+    def test_authentication_failure_refuses_before_origin_query(self):
+        for platform in PAIR:
+            with self.subTest(platform=platform):
+                result, trace, writes, state = self.run_release(
+                    platform, None, FIXTURE_AUTH_ERROR="1")
+                self.assert_status(result, False, "gh is not authenticated")
+                self.assertNotIn(["git", "ls-remote"], [row[:2] for row in trace])
+                self.assertEqual(writes, [])
+                self.assertIsNone(state)
+
     def test_invalid_release_source_refuses_before_packaging(self):
         for platform in PAIR:
             for fixture, message in (
@@ -292,6 +307,16 @@ class ReleaseTest(unittest.TestCase):
                 result, _, writes, final = self.run_release(
                     platform, None, expect_zip=True,
                     FIXTURE_SOURCE_AFTER_CREATE=json.dumps({"FIXTURE_DIRTY": "?? added.rs"}))
+                self.assert_status(result, False, "working tree is not clean")
+                self.assertEqual(writes, ["create"])
+                self.assertEqual(final, draft())
+
+    def test_edit_during_origin_query_stops_upload(self):
+        for platform in PAIR:
+            with self.subTest(platform=platform):
+                result, _, writes, final = self.run_release(
+                    platform, None, expect_zip=True,
+                    FIXTURE_SOURCE_AFTER_DRAFT_ORIGIN_QUERY=json.dumps({"FIXTURE_DIRTY": " M Cargo.toml"}))
                 self.assert_status(result, False, "working tree is not clean")
                 self.assertEqual(writes, ["create"])
                 self.assertEqual(final, draft())

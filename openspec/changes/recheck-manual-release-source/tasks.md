@@ -6,4 +6,4 @@
 
 ## 2. Review
 
-- [ ] 2.1 Review the ordering and error propagation around each write, add regressions for findings and record the verification results.
+- [x] 2.1 Review the ordering and error propagation around each write, add regressions for findings and record the verification results.

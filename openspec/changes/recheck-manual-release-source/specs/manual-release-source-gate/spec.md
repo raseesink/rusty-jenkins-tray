@@ -2,7 +2,7 @@
 
 ### Requirement: Verify the release source against its exact version tag
 
-Before packaging, the platform scripts SHALL record the clean checkout's HEAD and require that both the local and origin tags named for the Cargo package version resolve to that commit. Other tags on the same commit SHALL be irrelevant. Before each release write, including draft creation, upload and publication, the scripts SHALL recheck cleanliness, HEAD and both exact version refs against the original commit. A failed check SHALL cause a readable refusal and prevent further release writes. Any already created local output, draft or attachment SHALL be retained.
+Before packaging, the scripts SHALL record the clean checkout's HEAD and verify that the exact tag for the Cargo package version resolves to that commit locally and on origin. Other tags SHALL be irrelevant. Before creating a draft, uploading or publishing, each script SHALL recheck cleanliness, HEAD and both exact version refs against the original commit. A failed check SHALL report the problem, stop further release writes and retain any completed local output, draft or attachment.
 
 #### Scenario: Several tags identify HEAD
 - **WHEN** a clean HEAD carries the expected version tag and an additional marker tag

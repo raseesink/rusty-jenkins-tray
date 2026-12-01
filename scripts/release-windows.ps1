@@ -43,13 +43,6 @@ $version = $metadata.packages[0].version
 $tag = "v$version"
 
 function Confirm-ReleaseSource {
-    if ((Get-CleanHead) -cne $headCommit) { Fail 'HEAD changed since release started' }
-    $tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}" 2>$null
-    if ($LASTEXITCODE -ne 0) { Fail "could not resolve local tag $tag" }
-    if ($tagCommit -cne $headCommit) {
-        Fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
-    }
-
     $remoteRef = "refs/tags/$tag^{}"
     $remote = git ls-remote --tags origin $remoteRef
     if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
@@ -58,16 +51,24 @@ function Confirm-ReleaseSource {
         $remote = git ls-remote --tags origin $remoteRef
         if ($LASTEXITCODE -ne 0) { Fail "could not query origin tag $tag" }
     }
+
+    # Check the checkout after the network round trip to catch edits made while waiting.
+    if ((Get-CleanHead) -cne $headCommit) { Fail 'HEAD changed since release started' }
+    $tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) { Fail "could not resolve local tag $tag" }
+    if ($tagCommit -cne $headCommit) {
+        Fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
+    }
     if (-not $remote) { Fail "tag $tag is not on origin; run: git push origin $tag" }
     if ($remote -isnot [string] -or $remote -cne "$headCommit`t$remoteRef") {
         Fail "origin tag $tag does not match HEAD"
     }
 }
 
-Confirm-ReleaseSource
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Fail 'the GitHub CLI (gh) is required' }
 gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { Fail 'gh is not authenticated; run: gh auth login' }
+Confirm-ReleaseSource
 
 $asset = "RustyJenkinsTray-windows-x64-$version.zip"
 $macosAssets = @(

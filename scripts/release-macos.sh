@@ -37,13 +37,6 @@ tag="v$version"
 
 check_source() {
     local current_head tag_commit remote_ref remote
-    current_head=$(clean_head) || exit 1
-    [[ $current_head == "$head_commit" ]] || fail 'HEAD changed since release started'
-    tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
-        fail "could not resolve local tag $tag"
-    [[ $tag_commit == "$head_commit" ]] ||
-        fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
-
     remote_ref="refs/tags/$tag^{}"
     remote=$(git ls-remote --tags origin "$remote_ref") ||
         fail "could not query origin tag $tag"
@@ -52,14 +45,22 @@ check_source() {
         remote=$(git ls-remote --tags origin "$remote_ref") ||
             fail "could not query origin tag $tag"
     fi
+
+    # Check the checkout after the network round trip to catch edits made while waiting.
+    current_head=$(clean_head) || exit 1
+    [[ $current_head == "$head_commit" ]] || fail 'HEAD changed since release started'
+    tag_commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2> /dev/null) ||
+        fail "could not resolve local tag $tag"
+    [[ $tag_commit == "$head_commit" ]] ||
+        fail "HEAD must be at the commit tagged $tag (Cargo version $version)"
     [[ -n $remote ]] || fail "tag $tag is not on origin; run: git push origin $tag"
     [[ $remote == "$head_commit"$'\t'"$remote_ref" ]] ||
         fail "origin tag $tag does not match HEAD"
 }
 
-check_source
 command -v gh > /dev/null || fail 'the GitHub CLI (gh) is required'
 gh auth status > /dev/null 2>&1 || fail 'gh is not authenticated; run: gh auth login'
+check_source
 
 arch=$(uname -m)
 case "$arch" in
