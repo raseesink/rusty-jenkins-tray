@@ -188,3 +188,170 @@ fn a_run_request_is_discarded_when_an_earlier_job_opens_a_confirmation_in_the_sa
     assert!(h.state().builds.as_ref().unwrap().pending_key().is_none());
     assert!(started.try_recv().is_err());
 }
+
+const PARAMETER_ACTION: &str = "Build with parameters…";
+
+fn parameterized_job(h: &mut NavigationHarness) {
+    let desktop = &mut h.state_mut().0;
+    let mut report = update(0).report;
+    let mut view = report.jobs.pop_first().unwrap().1;
+    view.snapshot = Some(
+        serde_json::from_value(serde_json::json!({
+            "name": "API",
+            "color": "blue",
+            "buildable": true,
+            "property": [{"_class": "hudson.model.ParametersDefinitionProperty"}],
+            "url": "https://unrelated.example/"
+        }))
+        .unwrap(),
+    );
+    let key = JobKey {
+        controller: "https://ci.example/context/".into(),
+        relative_url: "job/Team/job/release%252Fcandidate/".into(),
+    };
+    desktop
+        .configuration
+        .add_server(&key.controller, "Fixture")
+        .unwrap();
+    desktop
+        .configuration
+        .set_selected(
+            &key.controller,
+            &[DiscoveredJob {
+                path: view.path.clone(),
+                job: JobEntry {
+                    name: "API".into(),
+                    url: format!("{}{}", key.controller, key.relative_url),
+                    class: None,
+                    color: None,
+                },
+            }],
+            true,
+        )
+        .unwrap();
+    report.jobs.insert(key, view);
+    desktop.report = Some(report);
+}
+
+#[test]
+fn parameterized_build_opens_the_validated_form_from_both_layouts_and_keyboard_menu() {
+    let (mut h, started, release) = parameterized_harness(false);
+    h.run();
+    assert!(h.query_by_label(PARAMETER_ACTION).is_some());
+    assert!(h.query_by_label("Run build").is_none());
+    h.get_by_label(PARAMETER_ACTION).click_accesskit();
+    h.run();
+    h.get_by_label("Compact view").click_accesskit();
+    h.run();
+    open_from_shortcut(&mut h);
+    for _ in 0..10 {
+        if h.get_by_label(PARAMETER_ACTION).is_focused() {
+            break;
+        }
+        h.key_press(egui::Key::ArrowDown);
+        h.run();
+    }
+    assert!(h.get_by_label(PARAMETER_ACTION).is_focused());
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.get_by_label("Platform / API").click_accesskit();
+    h.run();
+    h.get_by_label(PARAMETER_ACTION).click_accesskit();
+    h.run();
+    assert_eq!(
+        h.state().1,
+        ["https://ci.example/context/job/Team/job/release%252Fcandidate/build"; 3]
+    );
+    assert!(started.try_recv().is_err());
+    let builds = h.state().0.builds.as_ref().unwrap();
+    assert!(builds.pending_key().is_none());
+    assert!(builds.last.is_none());
+    drop(release);
+}
+
+fn parameterized_harness(
+    worker_failed: bool,
+) -> (
+    NavigationHarness,
+    std::sync::mpsc::Receiver<JobKey>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (entered, started) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (desktop, monitor, _) = setup(config());
+    let mut h = navigation_harness_for_desktop(desktop, |_, _| {});
+    h.state_mut().0.builds = Some(rusty_jenkins_tray::desktop::builds::BuildActions::new(
+        std::sync::Arc::new(GatedBuild {
+            entered,
+            release: std::sync::Mutex::new(wait),
+            result: Ok(()),
+        }),
+    ));
+    parameterized_job(&mut h);
+    if worker_failed {
+        monitor.borrow_mut().fail = true;
+        h.state_mut().0.tick(&egui::Context::default(), 0);
+    }
+    (h, started, release)
+}
+
+#[test]
+fn stale_cancelled_failed_and_unbuildable_parameter_observations_cannot_submit() {
+    for block in ["stale", "cancelled", "worker failed", "unbuildable"] {
+        let (mut h, started, _release) = parameterized_harness(block == "worker failed");
+        let desktop = &mut h.state_mut().0;
+        let report = desktop.report.as_mut().unwrap();
+        let key = report.jobs.first_key_value().unwrap().0.clone();
+        let view = report.jobs.get_mut(&key).unwrap();
+        match block {
+            "stale" => {
+                view.error = Some(rusty_jenkins_tray::polling::PollError::Read(
+                    rusty_jenkins_tray::jenkins::ReadError::Transport,
+                ))
+            }
+            "cancelled" => report.cancelled = true,
+            "worker failed" => {}
+            "unbuildable" => view.snapshot.as_mut().unwrap().buildable = Some(false),
+            _ => unreachable!(),
+        }
+        h.run();
+        assert!(
+            h.get_by_label(PARAMETER_ACTION)
+                .accesskit_node()
+                .is_disabled(),
+            "{block}"
+        );
+        assert!(h.query_by_label("Run build").is_none(), "{block}");
+        h.get_by_label(PARAMETER_ACTION).click_accesskit();
+        h.run();
+        let rejected = h.state_mut().0.request_build(key).unwrap_err();
+        assert_eq!(
+            rejected.to_string(),
+            "Open Jenkins to enter this job's build parameters."
+        );
+        assert!(h.state().1.is_empty(), "{block}");
+        assert!(started.try_recv().is_err(), "{block}");
+    }
+}
+
+#[test]
+fn parameter_form_request_is_discarded_when_a_confirmation_opens_in_the_same_frame() {
+    let (mut h, started, _release) = parameterized_harness(false);
+    h.state_mut()
+        .0
+        .report
+        .as_mut()
+        .unwrap()
+        .jobs
+        .extend(running_update(63).report.jobs);
+    h.run();
+    h.get_all_by_label("Abort build")
+        .next()
+        .unwrap()
+        .click_accesskit();
+    h.get_by_label(PARAMETER_ACTION).click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Abort build #63?").is_some());
+    assert!(h.state().1.is_empty());
+    assert!(started.try_recv().is_err());
+}

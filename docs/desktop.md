@@ -184,7 +184,13 @@ Buttons support keyboard activation. Navigation preserves controller context and
 
 Use **Run build** on a monitored job to submit its standard Jenkins build action. Submission resolves current controller credentials on a background thread. Only one submission can be in progress; the interface stays responsive and Quit waits for it to finish. Accepted requests show **Build queued.** and refresh monitoring; this does not imply the build started or succeeded. Results remain attached to the original job/controller even if selection changes.
 
-A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads. Parameter forms remain pending; project build options and queue cancellation are described below.
+A failed or unknown result asks you to check Jenkins before trying again. The application never automatically repeats a build POST after a lost response, refresh, hide or settings edit. Cancel refresh only cancels monitoring reads.
+
+For a recognized parameterized job, choose **Build with parameters…** on the
+job card or in its context menu. The default browser opens the Jenkins form
+for that job. Enter values and submit in Jenkins using your browser's session.
+The action is unavailable when the observation is stale or Jenkins reports
+that the job is unbuildable.
 
 ## Desktop alerts
 

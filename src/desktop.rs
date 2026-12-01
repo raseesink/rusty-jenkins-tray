@@ -305,6 +305,9 @@ impl Desktop {
         if self.abort_confirmation.is_some() || self.queue_confirmation.is_some() {
             return Err(builds::BuildError::Busy);
         }
+        if self.parameterized_job(&key).is_some() {
+            return Err(builds::BuildError::ParametersRequired);
+        }
         self.builds
             .as_mut()
             .ok_or(builds::BuildError::Stopped)?

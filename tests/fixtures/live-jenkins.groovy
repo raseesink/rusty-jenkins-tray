@@ -1,6 +1,8 @@
 // Only loaded in the acceptance test's newly owned, loopback controller home.
 import jenkins.model.Jenkins
 import hudson.model.FreeStyleProject
+import hudson.model.ParametersDefinitionProperty
+import hudson.model.StringParameterDefinition
 import hudson.security.AuthorizationStrategy
 import hudson.security.HudsonPrivateSecurityRealm
 import hudson.security.csrf.DefaultCrumbIssuer
@@ -36,6 +38,11 @@ boolean windows = hudson.Functions.isWindows()
     job.buildersList.add(windows ? new BatchFile(command) : new Shell(command))
     if (kind == 'queued') { job.setAssignedLabel(j.getLabel('rjt-intentionally-absent-node')) }
     job.save()
+}
+if (!new File(j.rootDir, 'rjt-plugin-pin.json').isFile()) {
+    def job = j.createProject(FreeStyleProject, 'rjt-parameter fixture')
+    job.addProperty(new ParametersDefinitionProperty(
+        new StringParameterDefinition('RJT_FORM_VALUE', 'rjt-default', 'Disposable fixture parameter')))
 }
 j.save()
 if (new File(j.rootDir, 'rjt-plugin-pin.json').isFile()) {

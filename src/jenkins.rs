@@ -118,10 +118,28 @@ pub struct JobSnapshot {
     pub name: String,
     pub display_name: Option<String>,
     pub color: String,
+    #[serde(default, rename = "property", deserialize_with = "parameter_property")]
+    pub has_build_parameters: bool,
+    #[serde(default, deserialize_with = "job_buildability")]
+    pub buildable: Option<bool>,
     pub queue_item: Option<QueueItem>,
     pub last_build: Option<BuildSummary>,
     pub last_successful_build: Option<BuildSummary>,
     pub last_failed_build: Option<BuildSummary>,
+}
+
+fn parameter_property<'de, D: serde::Deserializer<'de>>(source: D) -> Result<bool, D::Error> {
+    let properties = serde_json::Value::deserialize(source)?;
+    Ok(properties.as_array().is_some_and(|properties| {
+        properties.iter().any(|property| {
+            property.get("_class").and_then(serde_json::Value::as_str)
+                == Some("hudson.model.ParametersDefinitionProperty")
+        })
+    }))
+}
+
+fn job_buildability<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<bool>, D::Error> {
+    serde_json::Value::deserialize(source).map(|value| value.as_bool())
 }
 
 impl JobSnapshot {
@@ -228,7 +246,7 @@ impl JenkinsClient {
 
     pub fn snapshot(&self, resource: &str) -> Result<JobSnapshot, ReadError> {
         let build = format!("{BUILD_FIELDS},culprits[fullName]");
-        self.get(resource, &format!("name,displayName,color,queueItem[id,stuck,why,inQueueSince],lastBuild[{build},actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{build}],lastFailedBuild[{build}]"))
+        self.get(resource, &format!("name,displayName,color,property[_class],buildable,queueItem[id,stuck,why,inQueueSince],lastBuild[{build},actions[causes[shortDescription,userName,upstreamProject,upstreamBuild]]],lastSuccessfulBuild[{build}],lastFailedBuild[{build}]"))
     }
 
     fn resource_url(&self, resource: &str) -> Result<Url, ReadError> {

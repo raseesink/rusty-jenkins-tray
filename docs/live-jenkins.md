@@ -55,6 +55,8 @@ or pull-request events. Workflow configuration is not evidence of execution.
 - Actual core-job discovery, anonymous/API-token reads and invalid-token rejection.
 - Never-built/friendly-name fields and successful/failed build snapshots,
   history references, timing and causes.
+- Build-parameter detection and a browser-form GET for an encoded fixture job
+  under the controller context, with unchanged build history and queue state.
 - Missing-crumb and missing-session rejection; production anonymous crumb/cookie
   submission and API-token submission with CSRF protection enabled.
 - Production selected-only polling and cancellation through an isolated mock vault.

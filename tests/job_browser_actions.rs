@@ -1,5 +1,5 @@
 use rusty_jenkins_tray::{
-    desktop::navigation::Destinations,
+    desktop::navigation::{Destinations, parameter_form_url},
     jenkins::ReadError,
     polling::{JobKey, JobView},
 };
@@ -108,4 +108,20 @@ fn rejects_unsafe_references_and_controllers() {
 fn encoded_branch_separator_is_preserved_when_it_is_not_traversal() {
     let d = Destinations::for_job(&key("job/feature%2Fmain/"), &view("blue", None)).unwrap();
     assert_eq!(d.project, "https://ci.example/jenkins/job/feature%2Fmain/");
+}
+
+#[test]
+fn parameter_form_requires_a_positive_observation_and_validated_job_identity() {
+    let job = key("job/folder/job/release%2Fmain");
+    let mut observation = view("blue", None);
+    observation.error = None;
+    assert!(parameter_form_url(&job, &observation).is_none());
+    observation.snapshot.as_mut().unwrap().has_build_parameters = true;
+    assert_eq!(
+        parameter_form_url(&job, &observation).as_deref(),
+        Some("https://ci.example/jenkins/job/folder/job/release%2Fmain/build")
+    );
+    assert!(parameter_form_url(&key("https://unrelated.example/job/"), &observation).is_none());
+    observation.snapshot = None;
+    assert!(parameter_form_url(&job, &observation).is_none());
 }

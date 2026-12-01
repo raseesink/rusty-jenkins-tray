@@ -38,6 +38,15 @@ impl Destinations {
     }
 }
 
+/// Jenkins renders its form when a browser opens this job's build endpoint.
+pub fn parameter_form_url(key: &JobKey, view: &JobView) -> Option<String> {
+    let snapshot = view.snapshot.as_ref()?;
+    if view.error.is_some() || !snapshot.has_build_parameters || snapshot.buildable == Some(false) {
+        return None;
+    }
+    project_url(key).map(|project| format!("{project}build"))
+}
+
 /// Validated configured project identity, shared by navigation and build actions.
 pub fn project_url(key: &JobKey) -> Option<String> {
     let resource = &key.relative_url;

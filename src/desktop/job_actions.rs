@@ -1,6 +1,6 @@
 //! One set of monitored job actions for inline controls and the context menu.
 use super::{Desktop, navigation::Destinations};
-use crate::polling::JobKey;
+use crate::polling::{JobKey, JobView};
 use eframe::egui;
 
 pub(super) enum Command {
@@ -8,6 +8,7 @@ pub(super) enum Command {
     CopyAddress(String),
     BuildOptions,
     Run,
+    OpenParameterForm,
     Abort,
     CancelQueue,
     ClearAcknowledgement,
@@ -52,9 +53,18 @@ impl Controls<'_> {
         let options = builds.options.available() && !builds.options.busy() && !desktop.quitting;
         let run =
             active && desktop.abort_confirmation.is_none() && desktop.queue_confirmation.is_none();
+        let run_control = if desktop.parameterized_job(self.key).is_some() {
+            (
+                "Build with parameters…",
+                desktop.parameter_form(self.key).is_some(),
+                Command::OpenParameterForm,
+            )
+        } else {
+            ("Run build", run, Command::Run)
+        };
         for (label, enabled, command) in [
             ("Build options", options, Command::BuildOptions),
-            ("Run build", run, Command::Run),
+            run_control,
             (
                 "Abort build",
                 active && desktop.abort_target(self.key).is_some(),
@@ -68,6 +78,7 @@ impl Controls<'_> {
         ] {
             let response = ui.add_enabled(enabled, egui::Button::new(label));
             let response = match command {
+                Command::OpenParameterForm => response.on_hover_text("Enter build parameters in Jenkins in your browser."),
                 Command::Abort => response.on_hover_text("Requires a current observed running build. You will confirm its exact build number."),
                 Command::CancelQueue => response.on_hover_text("Requires a current observed queue item. You will confirm its exact queue ID."),
                 _ => response,
@@ -177,6 +188,38 @@ impl Menu {
 }
 
 impl Desktop {
+    pub(super) fn parameterized_job(&self, key: &JobKey) -> Option<&JobView> {
+        self.report.as_ref()?.jobs.get(key).filter(|view| {
+            view.snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.has_build_parameters)
+        })
+    }
+
+    fn parameter_form(&self, key: &JobKey) -> Option<String> {
+        if self.quitting
+            || self.worker_failed
+            || self.abort_confirmation.is_some()
+            || self.queue_confirmation.is_some()
+            || !self
+                .builds
+                .as_ref()
+                .is_some_and(super::builds::BuildActions::can_submit)
+            || !self
+                .configuration
+                .servers()
+                .get(&key.controller)
+                .is_some_and(|server| server.selected.contains_key(&key.relative_url))
+        {
+            return None;
+        }
+        self.report
+            .as_ref()
+            .filter(|report| !report.cancelled)
+            .and_then(|report| report.jobs.get(key))
+            .and_then(|view| super::navigation::parameter_form_url(key, view))
+    }
+
     pub(super) fn dispatch_job_commands(&mut self, ctx: &egui::Context, requests: Requests) {
         let mut options_request = None;
         for (key, command) in requests {
@@ -186,6 +229,11 @@ impl Desktop {
                 Command::BuildOptions => options_request = Some(key),
                 Command::Run => {
                     let _ = self.request_build(key);
+                }
+                Command::OpenParameterForm => {
+                    if let Some(url) = self.parameter_form(&key) {
+                        ctx.open_url(egui::OpenUrl::new_tab(url));
+                    }
                 }
                 Command::Abort => {
                     let _ = self.begin_abort(&key);

@@ -2383,16 +2383,25 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     assert_eq!(snapshot(&destination), before);
 }
 
-fn navigation_harness() -> Harness<'static, (Desktop, Vec<String>)> {
+type NavigationHarness = Harness<'static, (Desktop, Vec<String>)>;
+
+fn navigation_harness() -> NavigationHarness {
     navigation_harness_with(|_, _| {})
 }
 
 fn navigation_harness_with(
-    mut before_show: impl FnMut(&mut Desktop, &egui::Context) + 'static,
-) -> Harness<'static, (Desktop, Vec<String>)> {
+    before_show: impl FnMut(&mut Desktop, &egui::Context) + 'static,
+) -> NavigationHarness {
     let (mut desktop, monitor, _) = setup(config());
     monitor.borrow_mut().updates = vec![update(0)];
     desktop.tick(&egui::Context::default(), 0);
+    navigation_harness_for_desktop(desktop, before_show)
+}
+
+fn navigation_harness_for_desktop(
+    desktop: Desktop,
+    mut before_show: impl FnMut(&mut Desktop, &egui::Context) + 'static,
+) -> NavigationHarness {
     Harness::builder().with_step_dt(1.0 / 60.0).build_ui_state(
         move |ui, state: &mut (Desktop, Vec<String>)| {
             before_show(&mut state.0, ui.ctx());

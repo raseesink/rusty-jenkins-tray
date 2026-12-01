@@ -138,6 +138,60 @@ fn reads_rich_snapshot_preserving_encoded_job_path_and_optional_history() {
     assert!(request.starts_with("GET /jenkins/job/feature%2Fmain/api/json?tree="));
     assert!(!request.to_ascii_lowercase().contains("authorization:"));
     assert!(request.contains("lastBuild%5Bnumber%2C"));
+    assert!(request.contains("property%5B_class%5D"));
+    assert!(request.contains("buildable"));
+    assert!(!request.contains("parameterDefinitions"));
+}
+
+#[test]
+fn observes_only_the_core_parameter_property_and_optional_buildability() {
+    for (fields, parameters, buildable) in [
+        (r#"{}"#, false, None),
+        (r#"{"property":null,"buildable":null}"#, false, None),
+        (
+            r#"{"property":{"_class":"hudson.model.ParametersDefinitionProperty"},"buildable":"true"}"#,
+            false,
+            None,
+        ),
+        (
+            r#"{"property":[null,7,{"_class":false},{"_class":"other.ParametersDefinitionProperty"}],"buildable":true}"#,
+            false,
+            Some(true),
+        ),
+        (
+            r#"{"property":[{"_class":"unrelated"},{"_class":"hudson.model.ParametersDefinitionProperty","parameterDefinitions":[{"defaultParameterValue":"discarded"}]}],"buildable":false}"#,
+            true,
+            Some(false),
+        ),
+    ] {
+        let mut payload: serde_json::Value = serde_json::from_str(fields).unwrap();
+        payload["name"] = "Example".into();
+        payload["color"] = "blue".into();
+        payload["lastBuild"] = serde_json::json!({"number": 17});
+        let snapshot: JobSnapshot = serde_json::from_value(payload).unwrap();
+        assert_eq!(snapshot.has_build_parameters, parameters);
+        assert_eq!(snapshot.buildable, buildable);
+        assert!(!format!("{snapshot:?}").contains("discarded"));
+        assert_eq!(snapshot.last_build.unwrap().number, 17);
+    }
+}
+
+#[test]
+fn reads_parameter_metadata_from_the_wire_and_rejects_truncated_json() {
+    let body = r#"{"name":"job","color":"blue","property":[{"_class":"hudson.model.ParametersDefinitionProperty"}],"buildable":true}"#;
+    let (url, server) = fixture(response(200, body), Duration::ZERO);
+    let snapshot = client(&url).snapshot(&format!("{url}job/job/")).unwrap();
+    assert!(snapshot.has_build_parameters);
+    assert_eq!(snapshot.buildable, Some(true));
+    server.join().unwrap();
+
+    let body = r#"{"name":"job","color":"blue","property":[{"_class":"#;
+    let (url, server) = fixture(response(200, body), Duration::ZERO);
+    assert_eq!(
+        client(&url).snapshot(&format!("{url}job/job/")),
+        Err(ReadError::InvalidPayload)
+    );
+    server.join().unwrap();
 }
 
 #[test]

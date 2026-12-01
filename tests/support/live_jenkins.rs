@@ -4,8 +4,9 @@ use rusty_jenkins_tray::{
     BuildResult,
     config::Configuration,
     credentials::{BuildOptions, CredentialVault, Credentials},
+    desktop::navigation::parameter_form_url,
     jenkins::{JenkinsClient, JobSnapshot, ProxyRouting, ReadError, TransportOptions},
-    polling::{JenkinsSource, PollControl, PollError, Poller, SnapshotSource},
+    polling::{JenkinsSource, JobKey, JobView, PollControl, PollError, Poller, SnapshotSource},
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -339,24 +340,68 @@ pub fn acceptance(runtime: Runtime) {
     let authenticated = server.client(Some(("rjt-fixture".into(), token.to_string())));
     for client in [&anonymous, &authenticated] {
         let jobs = client.discover(10).expect("discover real core jobs");
-        assert_eq!(jobs.len(), 4);
+        assert_eq!(jobs.len(), 5);
         assert_eq!(
             jobs.iter()
                 .map(|j| j.path.join("/"))
                 .collect::<std::collections::BTreeSet<_>>(),
-            ["rjt-success", "rjt-failure", "rjt-running", "rjt-queued"]
-                .map(String::from)
-                .into()
+            [
+                "rjt-success",
+                "rjt-failure",
+                "rjt-running",
+                "rjt-queued",
+                "rjt-parameter fixture",
+            ]
+            .map(String::from)
+            .into()
         );
         let snapshot = client
             .snapshot(&server.job("success"))
             .expect("never-built snapshot");
         assert!(snapshot.last_build.is_none());
+        assert!(!snapshot.has_build_parameters);
         assert_eq!(
             snapshot.display_name,
             Some(format!("success {}", server.nonce))
         );
     }
+    let relative_url = "job/rjt-parameter%20fixture/";
+    let job_url = format!("{}{relative_url}", server.base);
+    let snapshot = anonymous
+        .snapshot(&job_url)
+        .expect("parameterized snapshot");
+    assert!(snapshot.has_build_parameters);
+    assert_eq!(snapshot.buildable, Some(true));
+    let form = parameter_form_url(
+        &JobKey {
+            controller: server.base.clone(),
+            relative_url: relative_url.into(),
+        },
+        &JobView {
+            path: vec![snapshot.name.clone()],
+            snapshot: Some(snapshot.clone()),
+            last_success: None,
+            error: None,
+        },
+    )
+    .expect("monitored job form destination");
+    assert_eq!(form, format!("{job_url}build"));
+    let response = raw_client().get(form).send().expect("GET parameter form");
+    // Jenkins sends 405 with the HTML form so API clients cannot mistake
+    // the browser page for acceptance of a build.
+    assert_eq!(response.status(), reqwest::StatusCode::METHOD_NOT_ALLOWED);
+    let mut html = String::new();
+    response
+        .take(256 * 1024)
+        .read_to_string(&mut html)
+        .expect("read bounded fixture form");
+    assert!(html.contains("RJT_FORM_VALUE") && html.contains("rjt-default"));
+    let after_form = anonymous
+        .snapshot(&job_url)
+        .expect("snapshot after form GET");
+    assert_eq!(after_form.last_build, snapshot.last_build);
+    assert!(after_form.queue_item.is_none());
+    println!("PASS encoded parameter form GET, fixture input and unchanged queue/history");
     assert_eq!(
         server
             .client(Some(("rjt-fixture".into(), "invalid-token".into())))

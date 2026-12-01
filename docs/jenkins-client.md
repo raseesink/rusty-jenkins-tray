@@ -13,6 +13,10 @@ The JSON API uses explicit tree filters. Missing builds stay absent; missing opt
 
 Queue snapshots request `queueItem[id,stuck,why,inQueueSince]`. The optional `id` retains exact unsigned 64-bit integers, including zero. Missing or null IDs remain absent and incompatible values produce `InvalidPayload`. Missing, null and non-string reasons leave the rest of the queue item readable. The client reads `inQueueSince` as an optional positive Unix timestamp in milliseconds. The monitor displays it when it can represent the date in UTC. Identity does not change health, running state or history. Cancellation requires a current eligible observation and explicit [desktop confirmation](desktop.md#cancel-an-observed-queued-build).
 
+Snapshots also request `property[_class]` and `buildable`. The client retains
+the presence of the exact Jenkins core parameter property and an optional
+buildability flag. Jenkins serves the parameter fields to the browser.
+
 Errors are closed variants: InvalidUrl, InvalidTimeout, Http(status), Transport, InvalidPayload, BodyTooLarge. Transport covers initialization, connection, TLS, truncated response, and timeout failures. Errors contain no URLs, credentials, or server response text. Responses are limited to four MiB; redirects are reported as HTTP failures so tokens cannot follow them to another server.
 
 Discovery validates every destination, including leaves, against the controller context. Normalized directory URLs are deduplicated; controller self-links and cycles terminate. The first depth-first encounter owns metadata/path. The budget counts unique controller/container/leaf URLs; duplicates are free. Zero forbids even the controller read. DiscoveryError is either Read(redacted read error) or LimitExceeded; an unreadable subtree or exhausted budget never returns a successful partial list. Directory slashes, default ports and URL dot segments are normalized; not all possible server-side URL aliases are resolved.
