@@ -99,7 +99,7 @@ function Get-ReleaseState {
     Fail "could not query release ${tag}: $output"
 }
 
-function Check-Release([switch]$AfterUpload) {
+function Check-Release([switch]$AfterUpload, [long]$ZipSize, [string]$ZipDigest) {
     $state = Get-ReleaseState
     if ($null -eq $state) {
         if ($AfterUpload) { Fail 'could not find the draft after upload' }
@@ -118,10 +118,20 @@ function Check-Release([switch]$AfterUpload) {
             return
         }
     } else {
-        if ($names.Count -eq 1 -and $names[0] -ceq $asset) { return }
-        if ($names.Count -eq 2 -and $names -ccontains $asset) {
-            $other = $names -cne $asset
-            if ($other.Count -eq 1 -and $macosAssets -ccontains $other[0]) { return 'ready' }
+        $other = $names -cne $asset
+        $onlyOwn = $names.Count -eq 1 -and $names[0] -ceq $asset
+        $pair = $names.Count -eq 2 -and $names -ccontains $asset -and
+            $other.Count -eq 1 -and $macosAssets -ccontains $other[0]
+        if ($onlyOwn -or $pair) {
+            $own = $state.assets | Where-Object { $_.name -ceq $asset }
+            $size = $own['size']
+            $digest = $own['digest']
+            if (($size -isnot [int] -and $size -isnot [long]) -or $size -ne $ZipSize -or
+                $digest -isnot [string] -or $digest -cne $ZipDigest) {
+                Fail 'could not verify uploaded ZIP size and SHA-256; inspect the draft before retrying'
+            }
+            if ($pair) { return 'ready' }
+            return
         }
     }
     Fail 'unexpected draft assets; inspect the release before retrying'
@@ -151,6 +161,19 @@ Invoke-Checked 'packaging' { cargo run --release --bin package-windows --locked 
 & "$PSScriptRoot/verify-windows-package.ps1" -Executable $exe -Archive $zipPath -Version $version -Captures $captures
 Write-Host "Built and verified $zipPath (smoke captures in $captures)"
 
+try {
+    $zip = [IO.File]::OpenRead((Convert-Path -LiteralPath $zipPath))
+    try {
+        $zipSize = $zip.Length
+        $hash = (Get-FileHash -InputStream $zip -Algorithm SHA256).Hash
+        $zipDigest = "sha256:$($hash.ToLowerInvariant())"
+    } finally {
+        $zip.Dispose()
+    }
+} catch {
+    Fail "could not fingerprint $zipPath"
+}
+
 # --- Publish -----------------------------------------------------------------
 if ((Check-Release) -ceq 'missing') {
     Confirm-ReleaseSource
@@ -161,7 +184,7 @@ if ((Check-Release) -ceq 'missing') {
 Confirm-ReleaseSource
 Invoke-Checked 'uploading the asset' { gh release upload $tag $zipPath }
 
-if ((Check-Release -AfterUpload) -ceq 'ready') {
+if ((Check-Release -AfterUpload -ZipSize $zipSize -ZipDigest $zipDigest) -ceq 'ready') {
     Confirm-ReleaseSource
     Invoke-Checked 'publishing the release' { gh release edit $tag --draft=false }
     Write-Host "Published release $tag with both platform zips."

@@ -13,7 +13,9 @@ development packages.
 ## Prerequisites (both machines)
 
 - A clean checkout of this repository with the Rust toolchain.
-- The GitHub CLI, authenticated with write access to releases: `gh auth login`.
+- The GitHub CLI, authenticated with write access to releases via `gh auth login`.
+  Use a version that includes asset `size` and `digest` in
+  `gh release view --json assets`, such as 2.106.0.
 - macOS: Python 3 on PATH. Windows: PowerShell 7 (`pwsh`).
 - Windows: the MSVC build tools and the `x86_64-pc-windows-msvc` target, and
   an interactive desktop session (the package smoke opens a window and tray
@@ -93,8 +95,11 @@ acceptance and publisher signature checks have separate procedures.
    ```
 
    Wait for the first script to finish before starting the second. The
-   first creates a **draft** release and attaches its zip. The second
-   publishes after GitHub reports both exact versioned ZIPs as uploaded.
+   first creates a **draft** release and attaches its ZIP. Each script checks
+   the GitHub-reported byte size and SHA-256 of its own attachment against the
+   local ZIP fingerprint recorded after packaging. The second publishes once
+   its fingerprint matches and GitHub reports both exact versioned ZIPs as
+   uploaded.
 
 3. Confirm: `gh release view v0.1.0 --json isDraft,assets` shows a published
    release with `RustyJenkinsTray-macos-<arch>-<version>.zip` and
@@ -131,6 +136,10 @@ scripts finish.
 The Windows script also fails before uploading if the extracted package fails
 its byte/digest checks or the native smoke (see `docs/packaging.md`).
 
+The upload check uses a single draft snapshot. Keep the draft and attachments
+stable until both scripts finish. A missing, invalid or mismatched fingerprint
+stops the script and leaves the local ZIP and draft attachments for inspection.
+
 On macOS, run `python3 scripts/test-manual-release.py` with PowerShell 7 on
 PATH to exercise both release scripts against local fixtures. The fixture
 suite uses the real macOS signature and ZIP tools. Native Windows extraction
@@ -138,9 +147,12 @@ and smoke run on the Windows machine during a release.
 
 ## Recovering from a partial release
 
-An interrupted run leaves at most a draft release, which is not public. Run
-the other platform's script to complete it. To redo one platform, remove its
-asset and local output, then rerun:
+Run the other platform's script after the first script reports a verified
+attachment. If upload or verification failed, inspect the draft before
+proceeding. Check the CLI version and compare the reported asset size and
+digest with the local ZIP. To redo the failed platform, remove its draft
+attachment if present and its local output, then rerun that platform's script.
+For example:
 
 ```bash
 gh release delete-asset v0.1.0 RustyJenkinsTray-macos-arm64-0.1.0.zip

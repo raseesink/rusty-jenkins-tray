@@ -1,4 +1,5 @@
 """Exercise both manual release scripts in a disposable macOS-hosted fixture."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,12 @@ PAIR = {"macos": (MAC, WIN), "windows": (WIN, MAC)}
 
 def draft(*names):
     return {"isDraft": True, "assets": [{"name": name, "state": "uploaded"} for name in names]}
+
+
+def attachment_states(release):
+    return {**release, "assets": [
+        {"name": asset["name"], "state": asset["state"]} for asset in release["assets"]
+    ]}
 
 
 def run_fixture(tool, args):
@@ -80,7 +87,7 @@ def run_fixture(tool, args):
         elif "bundle-app" in args:
             shutil.copytree(os.environ["RELEASE_FIXTURE_APP"], args[-1])
         elif "package-windows" in args:
-            Path(args[-1]).touch()
+            Path(args[-1]).write_bytes(b"fixture Windows package")
         else:
             raise AssertionError(args)
     elif args[0] == "release":
@@ -101,7 +108,21 @@ def run_fixture(tool, args):
             assert state["isDraft"] and "--clobber" not in args
             artifact = Path(args[3])
             assert artifact.is_file()
-            state["assets"].extend(draft(artifact.name)["assets"])
+            data = artifact.read_bytes()
+            attachment = {"name": artifact.name, "state": "uploaded", "size": len(data),
+                          "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+            for key, value in json.loads(os.environ.get("FIXTURE_UPLOADED_METADATA", "{}")).items():
+                if value == "missing":
+                    del attachment[key]
+                elif value == "wrong size":
+                    attachment[key] += 1
+                elif value == "string size":
+                    attachment[key] = str(attachment[key])
+                elif value == "decimal size":
+                    attachment[key] = float(attachment[key])
+                else:
+                    attachment[key] = value
+            state["assets"].append(attachment)
             state_file.write_text(os.environ.get("FIXTURE_UPLOADED_STATE", json.dumps(state)))
             advance_source("UPLOAD")
         elif action == "edit":
@@ -191,7 +212,7 @@ class ReleaseTest(unittest.TestCase):
                     result, _, writes, state = self.run_release(platform, starting)
                     self.assert_status(result, True)
                     self.assertEqual(writes, actions)
-                    self.assertEqual(state, expected)
+                    self.assertEqual(attachment_states(state), expected)
 
     def test_competing_tag_uses_the_exact_version_ref(self):
         for platform in PAIR:
@@ -329,7 +350,30 @@ class ReleaseTest(unittest.TestCase):
                     FIXTURE_SOURCE_AFTER_UPLOAD=json.dumps({"FIXTURE_REMOTE_TAG": "failed-lightweight"}))
                 self.assert_status(result, False, "could not query origin tag")
                 self.assertEqual(writes, ["upload"])
-                self.assertEqual(final, draft(other, own))
+                self.assertEqual(attachment_states(final), draft(other, own))
+
+    def test_unverifiable_own_zip_is_preserved_in_draft(self):
+        for platform, (own, other) in PAIR.items():
+            scenarios = (
+                (draft(), {"digest": "missing"}, "could not verify uploaded ZIP"),
+                (draft(other), {"digest": None}, "could not verify uploaded ZIP"),
+                (draft(other), {"digest": "sha1:" + "0" * 40}, "could not verify uploaded ZIP"),
+                (draft(other), {"digest": "sha256:" + "0" * 64}, "could not verify uploaded ZIP"),
+                (draft(other), {"size": "missing"}, "could not verify uploaded ZIP"),
+                (draft(other), {"size": "wrong size"}, "could not verify uploaded ZIP"),
+                (draft(other), {"size": "string size"}, "could not verify uploaded ZIP"),
+                (draft(other), {"size": "decimal size"}, "could not verify uploaded ZIP"),
+            )
+            for starting, metadata, message in scenarios:
+                with self.subTest(platform=platform, metadata=metadata):
+                    result, _, writes, final = self.run_release(
+                        platform, starting, expect_zip=True,
+                        FIXTURE_UPLOADED_METADATA=json.dumps(metadata))
+                    self.assert_status(result, False, message)
+                    self.assertNotIn(f"Attached {own}", result.stdout)
+                    self.assertEqual(writes, ["upload"])
+                    self.assertEqual(attachment_states(final), draft(
+                        *(asset["name"] for asset in starting["assets"]), own))
 
     def test_bad_post_upload_observations_never_publish(self):
         for platform, (own, other) in PAIR.items():

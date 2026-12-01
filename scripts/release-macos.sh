@@ -78,10 +78,10 @@ check_release() {
         printf 'missing'
         return
     fi
-    python3 - "$phase" "$state" "$asset" "$counterpart" << 'PY'
+    python3 - "$phase" "$state" "$asset" "$counterpart" "${2:-}" "${3:-}" << 'PY'
 import json, sys
 
-phase, raw, own, other = sys.argv[1:]
+phase, raw, own, other, zip_size, zip_digest = sys.argv[1:]
 try:
     state = json.loads(raw)
     if type(state["isDraft"]) is not bool or not isinstance(state["assets"], list):
@@ -102,12 +102,14 @@ if phase == "before":
         sys.exit(f"release-macos: {own} is already attached; refusing to replace it")
     if names in ([], [other]):
         sys.exit(0)
-else:
-    if names == [own]:
-        sys.exit(0)
-    if sorted(names) == sorted([own, other]):
+elif names == [own] or sorted(names) == sorted([own, other]):
+    attachment = state["assets"][names.index(own)]
+    size = attachment.get("size")
+    if type(size) is not int or size != int(zip_size) or attachment.get("digest") != zip_digest:
+        sys.exit("release-macos: could not verify uploaded ZIP size and SHA-256; inspect the draft before retrying")
+    if len(names) == 2:
         print("ready")
-        sys.exit(0)
+    sys.exit(0)
 sys.exit("release-macos: unexpected draft assets; inspect the release before retrying")
 PY
 }
@@ -128,6 +130,20 @@ cargo run --release --bin bundle-app --locked -- target/release/rusty-jenkins-tr
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app_path" "$zip_path"
 echo "Built $zip_path"
 
+fingerprint=$(python3 - "$zip_path" << 'PY'
+import hashlib, sys
+
+digest = hashlib.sha256()
+size = 0
+with open(sys.argv[1], "rb") as archive:
+    for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+        size += len(chunk)
+        digest.update(chunk)
+print(size, f"sha256:{digest.hexdigest()}")
+PY
+) || fail "could not fingerprint $zip_path"
+read -r zip_size zip_digest <<< "$fingerprint"
+
 # --- Publish -----------------------------------------------------------------
 status=$(check_release before)
 if [[ $status == missing ]]; then
@@ -137,7 +153,7 @@ fi
 check_source
 gh release upload "$tag" "$zip_path"
 
-status=$(check_release after)
+status=$(check_release after "$zip_size" "$zip_digest")
 if [[ $status == ready ]]; then
     check_source
     gh release edit "$tag" --draft=false
