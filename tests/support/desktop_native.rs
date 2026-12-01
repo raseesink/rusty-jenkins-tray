@@ -1084,6 +1084,8 @@ fn runtime_journal_persists_terminal_desktop_failures_once_during_the_session() 
     let mut monitor = WorkerMonitor::spawn(Configuration::default(), Box::new(Fixture));
     monitor.stop();
     monitor.join().unwrap();
+    // The worker can publish an initial report before noticing stop.
+    let _ = monitor.updates();
     let mut desktop = Desktop::new(
         Configuration::default(),
         Box::new(monitor),
@@ -1117,7 +1119,7 @@ fn runtime_journal_persists_terminal_desktop_failures_once_during_the_session() 
 #[test]
 fn runtime_journal_persists_only_accepted_monitoring_failure_runs() {
     use crate::{
-        diagnostics::startup::{Lifecycle, StartupJournal, with_runtime_journal},
+        diagnostics::startup::{Lifecycle, RuntimeFailure, StartupJournal, with_runtime_journal},
         jenkins::ReadError,
         polling::{JobKey, JobView, PollError, PollReport},
     };
@@ -1137,6 +1139,35 @@ fn runtime_journal_persists_only_accepted_monitoring_failure_runs() {
         }
         fn join(&mut self) -> Result<(), WorkerError> {
             Ok(())
+        }
+    }
+
+    fn check_fifo(desktop: &Desktop, path: &Path, expected: &mut String) {
+        // A terminal marker passes through the same FIFO, proving that any earlier
+        // failure admission reached disk even if the writer ran behind the UI.
+        desktop.runtime_journal.record(RuntimeFailure::Worker);
+        expected.push_str("worker failed\n");
+        let markers = expected
+            .lines()
+            .filter(|line| *line == "worker failed")
+            .count();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let persisted = std::fs::read_to_string(path).unwrap();
+            if persisted
+                .lines()
+                .filter(|line| *line == "worker failed")
+                .count()
+                == markers
+            {
+                assert_eq!(persisted, *expected);
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected {expected:?}, saw {persisted:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -1189,36 +1220,33 @@ fn runtime_journal_persists_only_accepted_monitoring_failure_runs() {
             .unwrap();
     };
     let failure = Some(ReadError::Http(401));
+    let mut expected = String::from("startup\nready\n");
     with_runtime_journal(Some(&mut journal), |recorder| {
         desktop.runtime_journal = recorder;
-        // A cancelled or superseded failed batch must not consume the first observation.
-        supply(1, false, failure, false);
-        supply(0, true, failure, false);
+        for (request, cancelled) in [(1, false), (0, true)] {
+            supply(request, cancelled, failure, false);
+            desktop.tick(&ctx, 0);
+            check_fifo(&desktop, &path, &mut expected);
+        }
         supply(0, false, failure, false);
         desktop.tick(&ctx, 0);
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let persisted = std::fs::read_to_string(&path).unwrap();
-            if persisted == "startup\nready\nmonitoring read failed\n" {
-                break;
-            }
-            assert!(Instant::now() < deadline, "{persisted:?}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        expected.push_str("monitoring read failed\n");
+        check_fifo(&desktop, &path, &mut expected);
+
         // An empty batch, obsolete success, or cancelled success must not re-arm logging.
         for (request, cancelled, empty) in [(0, false, true), (1, false, false), (0, true, false)] {
             supply(request, cancelled, None, empty);
             supply(0, false, failure, false);
+            desktop.tick(&ctx, 1);
+            check_fifo(&desktop, &path, &mut expected);
         }
         supply(0, false, None, false);
         supply(0, false, Some(ReadError::InvalidPayload), false);
         desktop.tick(&ctx, 1);
     });
     journal.record(Lifecycle::Completed).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(path).unwrap(),
-        "startup\nready\nmonitoring read failed\nmonitoring read failed\ncompleted\n"
-    );
+    expected.push_str("monitoring read failed\ncompleted\n");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
 }
 
 #[test]

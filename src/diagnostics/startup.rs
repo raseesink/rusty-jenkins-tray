@@ -8,7 +8,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Sender},
+        mpsc::{self, Receiver, Sender},
     },
     thread,
 };
@@ -101,20 +101,7 @@ pub(crate) fn with_runtime_journal<T>(
         let writer = thread::Builder::new()
             .name("desktop-diagnostics".into())
             .spawn_scoped(scope, move || {
-                while let Ok(message) = receiver.recv() {
-                    let token = match message {
-                        RuntimeMessage::Failure(RuntimeFailure::Worker) => WORKER_FAILED,
-                        RuntimeMessage::Failure(RuntimeFailure::Tray) => TRAY_FAILED,
-                        RuntimeMessage::MonitoringReadFailed => {
-                            // Reserve a slot for the next failed batch while storage is busy.
-                            writer_pending.store(false, Ordering::Relaxed);
-                            MONITORING_READ_FAILED
-                        }
-                        RuntimeMessage::Finish => break,
-                    };
-                    journal.push(token);
-                    nonfatal(journal.persist());
-                }
+                drain_runtime_journal(journal, receiver, &writer_pending)
             });
         let recorder = RuntimeRecorder(nonfatal(writer).map(|_| ActiveRecorder {
             sender: sender.clone(),
@@ -124,6 +111,27 @@ pub(crate) fn with_runtime_journal<T>(
         let _finish = FinishRuntime(sender);
         run(recorder)
     })
+}
+
+fn drain_runtime_journal(
+    journal: &mut StartupJournal,
+    receiver: Receiver<RuntimeMessage>,
+    read_failure_pending: &AtomicBool,
+) {
+    while let Ok(message) = receiver.recv() {
+        let token = match message {
+            RuntimeMessage::Failure(RuntimeFailure::Worker) => WORKER_FAILED,
+            RuntimeMessage::Failure(RuntimeFailure::Tray) => TRAY_FAILED,
+            RuntimeMessage::MonitoringReadFailed => {
+                // Allow one observation to queue while this write is in progress.
+                read_failure_pending.store(false, Ordering::Relaxed);
+                MONITORING_READ_FAILED
+            }
+            RuntimeMessage::Finish => break,
+        };
+        journal.push(token);
+        nonfatal(journal.persist());
+    }
 }
 
 pub struct StartupJournal {

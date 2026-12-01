@@ -48,6 +48,24 @@ fn restart_preserves_runtime_failure_as_incomplete_history() {
 }
 
 #[test]
+fn restart_with_monitoring_failure_retains_the_latest_64_categories() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let path = dir.path().join("settings.json.startup-journal");
+    let history = "startup\nready\n".repeat(31) + "ready\nmonitoring read failed\n";
+    fs::write(&path, &history).unwrap();
+    let mut restarted = StartupJournal::start(&settings).unwrap();
+    restarted.record(Lifecycle::Completed).unwrap();
+    let updated = fs::read_to_string(path).unwrap();
+    assert_eq!(updated.lines().count(), 64);
+    assert_eq!(
+        updated.lines().take(61).collect::<Vec<_>>(),
+        history.lines().skip(3).collect::<Vec<_>>()
+    );
+    assert!(updated.ends_with("previous session incomplete\nstartup\ncompleted\n"));
+}
+
+#[test]
 fn an_unwritable_diagnostic_stream_preserves_the_launch_exit_result() {
     use std::process::{Command, Stdio};
 

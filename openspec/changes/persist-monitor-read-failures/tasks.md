@@ -7,4 +7,4 @@
 ## 2. Documentation and verification
 
 - [x] 2.1 Update About, README and the diagnostics guide with the journal's scope, location, coalescing and downgrade behavior.
-- [ ] 2.2 Verify strict OpenSpec, Clippy, arm64 and Intel macOS production coverage, Windows source checks, and practical native and loopback behavior.
+- [x] 2.2 Verify strict OpenSpec, Clippy, arm64 and Intel macOS production coverage, Windows source checks, and practical native and loopback behavior.
