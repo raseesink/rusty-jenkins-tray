@@ -7,7 +7,8 @@ use windows::{
     Data::Xml::Dom::XmlDocument,
     Foundation::TypedEventHandler,
     UI::Notifications::{
-        NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
+        NotificationSetting, ToastNotification, ToastNotificationHistory, ToastNotificationManager,
+        ToastNotifier,
     },
     Win32::Foundation::ERROR_NOT_FOUND,
     core::{HRESULT, HSTRING, IInspectable},
@@ -119,6 +120,7 @@ trait AlertOperations {
     type Xml;
     type Toast;
     type Notifier;
+    type History;
     fn register_activation(
         &mut self,
         toast: &Self::Toast,
@@ -134,10 +136,39 @@ trait AlertOperations {
         &mut self,
         id: &str,
         notifier: &Self::Notifier,
-    ) -> windows::core::Result<()>;
+    ) -> windows::core::Result<()> {
+        let tag = "permission";
+        let group = "rjt-setup";
+        let content = toast_xml(&AlertMessage {
+            title: "Rusty Jenkins Tray".into(),
+            body: "Notification permission setup".into(),
+            sound: false,
+        });
+        let xml = self.document()?;
+        self.load(&xml, &content)?;
+        let toast = self.toast(&xml)?;
+        self.set_tag(&toast, tag)?;
+        self.set_group(&toast, group)?;
+        self.suppress_popup(&toast, true)?;
+        let history = self.history()?;
+        let submitted = self.show(notifier, &toast);
+        let removed = self.remove_grouped_tag(&history, tag, group, id);
+        submitted.and(removed)
+    }
     fn document(&mut self) -> windows::core::Result<Self::Xml>;
     fn load(&mut self, xml: &Self::Xml, content: &str) -> windows::core::Result<()>;
     fn toast(&mut self, xml: &Self::Xml) -> windows::core::Result<Self::Toast>;
+    fn set_tag(&mut self, toast: &Self::Toast, tag: &str) -> windows::core::Result<()>;
+    fn set_group(&mut self, toast: &Self::Toast, group: &str) -> windows::core::Result<()>;
+    fn suppress_popup(&mut self, toast: &Self::Toast, suppress: bool) -> windows::core::Result<()>;
+    fn history(&mut self) -> windows::core::Result<Self::History>;
+    fn remove_grouped_tag(
+        &mut self,
+        history: &Self::History,
+        tag: &str,
+        group: &str,
+        id: &str,
+    ) -> windows::core::Result<()>;
     fn show(&mut self, notifier: &Self::Notifier, toast: &Self::Toast)
     -> windows::core::Result<()>;
 }
@@ -147,6 +178,7 @@ impl AlertOperations for NativeOperations {
     type Xml = XmlDocument;
     type Toast = ToastNotification;
     type Notifier = ToastNotifier;
+    type History = ToastNotificationHistory;
     fn register_activation(
         &mut self,
         toast: &ToastNotification,
@@ -175,29 +207,6 @@ impl AlertOperations for NativeOperations {
     fn setting(&mut self, notifier: &ToastNotifier) -> windows::core::Result<NotificationSetting> {
         notifier.Setting()
     }
-    fn initialize_setting(
-        &mut self,
-        id: &str,
-        notifier: &ToastNotifier,
-    ) -> windows::core::Result<()> {
-        let tag = HSTRING::from("permission");
-        let group = HSTRING::from("rjt-setup");
-        let content = toast_xml(&AlertMessage {
-            title: "Rusty Jenkins Tray".into(),
-            body: "Notification permission setup".into(),
-            sound: false,
-        });
-        let xml = self.document()?;
-        self.load(&xml, &content)?;
-        let toast = self.toast(&xml)?;
-        toast.SetTag(&tag)?;
-        toast.SetGroup(&group)?;
-        toast.SetSuppressPopup(true)?;
-        let history = ToastNotificationManager::History()?;
-        let submitted = self.show(notifier, &toast);
-        let removed = history.RemoveGroupedTagWithId(&tag, &group, &HSTRING::from(id));
-        submitted.and(removed)
-    }
     fn document(&mut self) -> windows::core::Result<XmlDocument> {
         XmlDocument::new()
     }
@@ -206,6 +215,35 @@ impl AlertOperations for NativeOperations {
     }
     fn toast(&mut self, xml: &XmlDocument) -> windows::core::Result<ToastNotification> {
         ToastNotification::CreateToastNotification(xml)
+    }
+    fn set_tag(&mut self, toast: &ToastNotification, tag: &str) -> windows::core::Result<()> {
+        toast.SetTag(&HSTRING::from(tag))
+    }
+    fn set_group(&mut self, toast: &ToastNotification, group: &str) -> windows::core::Result<()> {
+        toast.SetGroup(&HSTRING::from(group))
+    }
+    fn suppress_popup(
+        &mut self,
+        toast: &ToastNotification,
+        suppress: bool,
+    ) -> windows::core::Result<()> {
+        toast.SetSuppressPopup(suppress)
+    }
+    fn history(&mut self) -> windows::core::Result<ToastNotificationHistory> {
+        ToastNotificationManager::History()
+    }
+    fn remove_grouped_tag(
+        &mut self,
+        history: &ToastNotificationHistory,
+        tag: &str,
+        group: &str,
+        id: &str,
+    ) -> windows::core::Result<()> {
+        history.RemoveGroupedTagWithId(
+            &HSTRING::from(tag),
+            &HSTRING::from(group),
+            &HSTRING::from(id),
+        )
     }
     fn show(
         &mut self,

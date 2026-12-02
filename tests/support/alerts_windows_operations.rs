@@ -4,6 +4,7 @@ struct Calls {
     trace: Vec<&'static str>,
     fail: usize,
     missing: bool,
+    loaded_xml: String,
     last_ticket: Option<crate::alerts::ActivationTicket>,
     settings: VecDeque<Result<NotificationSetting, windows::core::HRESULT>>,
 }
@@ -36,6 +37,7 @@ impl AlertOperations for Calls {
     type Xml = ();
     type Toast = ();
     type Notifier = ();
+    type History = ();
     fn register_activation(
         &mut self,
         _: &(),
@@ -82,19 +84,40 @@ impl AlertOperations for Calls {
             .unwrap_or(Ok(NotificationSetting::Enabled))
             .map_err(windows::core::Error::from_hresult)
     }
-    fn initialize_setting(&mut self, id: &str, _: &()) -> windows::core::Result<()> {
-        assert_eq!(id, "fixture");
-        self.call("initialize")
-    }
     fn document(&mut self) -> windows::core::Result<()> {
         self.call("document")
     }
     fn load(&mut self, _: &(), xml: &str) -> windows::core::Result<()> {
-        assert_eq!(xml, toast_xml(&AlertMessage::test(false)));
+        self.loaded_xml = xml.into();
         self.call("load")
     }
     fn toast(&mut self, _: &()) -> windows::core::Result<()> {
         self.call("toast")
+    }
+    fn set_tag(&mut self, _: &(), tag: &str) -> windows::core::Result<()> {
+        assert_eq!(tag, "permission");
+        self.call("tag")
+    }
+    fn set_group(&mut self, _: &(), group: &str) -> windows::core::Result<()> {
+        assert_eq!(group, "rjt-setup");
+        self.call("group")
+    }
+    fn suppress_popup(&mut self, _: &(), suppress: bool) -> windows::core::Result<()> {
+        assert!(suppress);
+        self.call("suppress popup")
+    }
+    fn history(&mut self) -> windows::core::Result<()> {
+        self.call("history")
+    }
+    fn remove_grouped_tag(
+        &mut self,
+        _: &(),
+        tag: &str,
+        group: &str,
+        id: &str,
+    ) -> windows::core::Result<()> {
+        assert_eq!((tag, group, id), ("permission", "rjt-setup", "fixture"));
+        self.call("remove")
     }
     fn show(&mut self, _: &(), _: &()) -> windows::core::Result<()> {
         self.call("show")
@@ -177,6 +200,9 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
             ops.trace,
             expected[..if fail == 0 { expected.len() } else { fail }]
         );
+        if fail == 0 {
+            assert_eq!(ops.loaded_xml, toast_xml(&AlertMessage::test(false)));
+        }
     }
 }
 
@@ -212,23 +238,52 @@ fn missing_windows_setting_requires_explicit_allow() {
         "settings",
         "notifier",
         "setting",
-        "initialize",
+        "document",
+        "load",
+        "toast",
+        "tag",
+        "group",
+        "suppress popup",
+        "history",
+        "show",
+        "remove",
         "setting",
     ];
     assert_eq!(allow.trace, expected);
+    assert_eq!(
+        allow.loaded_xml,
+        concat!(
+            "<toast><visual><binding template=\"ToastGeneric\"><text>Rusty Jenkins Tray</text>",
+            "<text>Notification permission setup</text></binding></visual><audio silent=\"true\"/></toast>",
+        )
+    );
 
-    for (fail, calls) in [(6, 6), (0, 7)] {
+    for (index, step) in expected.iter().enumerate().skip(5) {
+        let fail = index + 1;
         let mut allow = Calls {
             fail,
-            settings: [Err(missing), Err(missing)].into(),
+            settings: [Err(missing)].into(),
             ..Default::default()
         };
         assert_eq!(
             backend.permission_with(true, &mut allow),
             Err(AlertError::Native),
+            "failure at {step} must be redacted",
         );
+        // Even a failed Show can have submitted the toast, so remove its exact entry.
+        let calls = fail + usize::from(*step == "show");
         assert_eq!(allow.trace, expected[..calls]);
     }
+
+    let mut allow = Calls {
+        settings: [Err(missing), Err(missing)].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        backend.permission_with(true, &mut allow),
+        Err(AlertError::Native)
+    );
+    assert_eq!(allow.trace, expected);
 }
 
 #[test]
@@ -297,7 +352,7 @@ fn registration_window_retirement_errors_and_native_callback_tokens_are_closed()
             self.closed.fetch_add(1, Ordering::SeqCst);
         }
     }
-    for fail in [false, true] {
+    for (fail, native) in [(false, false), (true, false), (true, true)] {
         let handle = crate::alerts::ActivationHandle::default();
         let oldest = handle.ticket();
         let closed = Arc::new(AtomicUsize::new(0));
@@ -324,8 +379,15 @@ fn registration_window_retirement_errors_and_native_callback_tokens_are_closed()
             missing: false,
             ..Default::default()
         };
+        let message = AlertMessage::test(false);
+        // A failed eviction reaches the real send entry point without showing a toast.
+        let result = if native {
+            backend.send(&message)
+        } else {
+            backend.send_with(&message, &mut ops)
+        };
         assert_eq!(
-            backend.send_with(&AlertMessage::test(false), &mut ops),
+            result,
             if fail {
                 Err(AlertError::Native)
             } else {
@@ -335,7 +397,7 @@ fn registration_window_retirement_errors_and_native_callback_tokens_are_closed()
         assert!(!oldest.request());
         assert_eq!(closed.load(Ordering::SeqCst), 1);
         assert_eq!(backend.registrations.len(), if fail { 31 } else { 32 });
-        if fail {
+        if fail && !native {
             assert!(ops.trace.is_empty());
         }
         assert_eq!(
