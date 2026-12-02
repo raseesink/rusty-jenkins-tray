@@ -21,3 +21,14 @@ The Windows adapter SHALL register activation before showing a toast and retain 
 #### Scenario: Showing the toast fails
 - **WHEN** native Show fails after activation registration
 - **THEN** that registration is retired and the failure is reported without retaining an actionable callback or repeating delivery
+
+### Requirement: Initialize notification permission on explicit Windows Allow
+If Windows reports that the application's registered notification setting is missing, a read-only permission check SHALL report Not determined. Explicit Allow MAY initialize the setting by submitting one fixed, silent, popup-suppressed notification with no activation handler for the application's own current-user identity. The adapter SHALL remove only that notification from history and requery the OS for permission. An existing setting SHALL be respected and native operation failures SHALL be redacted. Ordinary permission checks and delivery SHALL NOT initialize the setting.
+
+#### Scenario: Explicit Allow on a fresh Windows identity
+- **WHEN** explicit Allow registers the application identity and Windows reports its notification setting is missing
+- **THEN** one silent initialization notification is submitted and removed by its exact identity, tag and group, and the resulting OS permission is reported
+
+#### Scenario: Query an identity before Windows has a setting
+- **WHEN** Check permission finds a registered application identity whose Windows setting is missing
+- **THEN** it reports Not determined without submitting a notification or changing registration

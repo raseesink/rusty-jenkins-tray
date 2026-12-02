@@ -7,6 +7,7 @@ Windows toast requests currently have no activation handler, so clicking an alre
 - Route Windows in-session toast activation through a fixed, coalescing Open signal consumed by the existing desktop session.
 - Bind signals to the owning alert service, close them on stop/drop and retire per-toast callbacks when registrations are evicted or delivery fails.
 - Register Windows callbacks before showing the toast and retain at most 32 owned registrations, with native removal on retirement.
+- Initialize a fresh Windows notification setting during explicit Allow when the registered app identity has no setting yet. Submit a fixed silent notification with its popup suppressed, remove its exact history entry and query Windows for the resulting permission.
 - Preserve permission controls, delivery queue bounds, payload privacy and Quit priority; callbacks cannot start builds, change settings or open external URLs.
 - Keep macOS callback integration, cross-session notification relaunch and positive native Windows click evidence explicit pending work. Preserve the current macOS 11 minimum while the compatibility question is unresolved.
 
