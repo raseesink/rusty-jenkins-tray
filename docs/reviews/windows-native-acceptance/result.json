@@ -1,0 +1,23 @@
+{
+  "commit": "943c0c3c1bee809aec710a3c9c37091cb8097482",
+  "target": "x86_64-pc-windows-msvc",
+  "toast_probe_requested": true,
+  "result": "failed",
+  "current_stage": "interactive-toast",
+  "failure": "Windows acceptance stage failed: interactive-toast.",
+  "completed_stages": [
+    "format",
+    "clippy",
+    "coverage-tests",
+    "desktop-smoke",
+    "credentials-smoke",
+    "audio-smoke",
+    "coverage-json",
+    "coverage-text",
+    "coverage-thresholds",
+    "metadata",
+    "release-build",
+    "package",
+    "package-smoke"
+  ]
+}
