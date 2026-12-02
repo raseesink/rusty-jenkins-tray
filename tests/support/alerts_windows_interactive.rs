@@ -121,6 +121,27 @@ impl Drop for ProbeIdentity {
     }
 }
 
+#[test]
+fn initializes_fresh_owned_windows_permission_without_leaving_a_toast() {
+    let identity = ProbeIdentity::create();
+    let mut backend = NativeAlerts {
+        application_id: identity.id.clone(),
+        ..Default::default()
+    };
+    assert_eq!(backend.permission(false), Ok(Permission::NotDetermined));
+    let permission = backend.permission(true).unwrap();
+    assert!(matches!(
+        permission,
+        Permission::Granted | Permission::Denied
+    ));
+    assert_eq!(backend.permission(false), Ok(permission));
+    let owned_history = ToastNotificationManager::History()
+        .unwrap()
+        .GetHistoryWithId(&HSTRING::from(&identity.id))
+        .unwrap();
+    assert_eq!(owned_history.Size().unwrap(), 0);
+}
+
 struct ShownToast<'a> {
     notifier: &'a ToastNotifier,
     toast: ToastNotification,

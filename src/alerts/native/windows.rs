@@ -9,9 +9,13 @@ use windows::{
     UI::Notifications::{
         NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
     },
-    core::{HSTRING, IInspectable},
+    Win32::Foundation::ERROR_NOT_FOUND,
+    core::{HRESULT, HSTRING, IInspectable},
 };
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+
+const SETTING_NOT_FOUND: HRESULT = HRESULT::from_win32(ERROR_NOT_FOUND.0);
+
 pub struct NativeAlerts {
     application_id: String,
     activation: Option<ActivationHandle>,
@@ -126,6 +130,11 @@ trait AlertOperations {
     fn show_in_settings(&mut self, key: &Self::Key) -> std::io::Result<()>;
     fn notifier(&mut self, id: &str) -> windows::core::Result<Self::Notifier>;
     fn setting(&mut self, notifier: &Self::Notifier) -> windows::core::Result<NotificationSetting>;
+    fn initialize_setting(
+        &mut self,
+        id: &str,
+        notifier: &Self::Notifier,
+    ) -> windows::core::Result<()>;
     fn document(&mut self) -> windows::core::Result<Self::Xml>;
     fn load(&mut self, xml: &Self::Xml, content: &str) -> windows::core::Result<()>;
     fn toast(&mut self, xml: &Self::Xml) -> windows::core::Result<Self::Toast>;
@@ -166,6 +175,29 @@ impl AlertOperations for NativeOperations {
     fn setting(&mut self, notifier: &ToastNotifier) -> windows::core::Result<NotificationSetting> {
         notifier.Setting()
     }
+    fn initialize_setting(
+        &mut self,
+        id: &str,
+        notifier: &ToastNotifier,
+    ) -> windows::core::Result<()> {
+        let tag = HSTRING::from("permission");
+        let group = HSTRING::from("rjt-setup");
+        let content = toast_xml(&AlertMessage {
+            title: "Rusty Jenkins Tray".into(),
+            body: "Notification permission setup".into(),
+            sound: false,
+        });
+        let xml = self.document()?;
+        self.load(&xml, &content)?;
+        let toast = self.toast(&xml)?;
+        toast.SetTag(&tag)?;
+        toast.SetGroup(&group)?;
+        toast.SetSuppressPopup(true)?;
+        let history = ToastNotificationManager::History()?;
+        let submitted = self.show(notifier, &toast);
+        let removed = history.RemoveGroupedTagWithId(&tag, &group, &HSTRING::from(id));
+        submitted.and(removed)
+    }
     fn document(&mut self) -> windows::core::Result<XmlDocument> {
         XmlDocument::new()
     }
@@ -203,10 +235,21 @@ impl NativeAlerts {
                 Err(error) => return Err(native_error(error)),
             }
         }
-        ops.notifier(&self.application_id)
-            .and_then(|notifier| ops.setting(&notifier))
-            .map(setting_permission)
-            .map_err(native_error)
+        let notifier = ops.notifier(&self.application_id).map_err(native_error)?;
+        match ops.setting(&notifier) {
+            Ok(setting) => Ok(setting_permission(setting)),
+            // Windows can lack a per-app setting until the first submission.
+            Err(error) if error.code() == SETTING_NOT_FOUND => {
+                if !request {
+                    return Ok(Permission::NotDetermined);
+                }
+                ops.initialize_setting(&self.application_id, &notifier)
+                    .and_then(|()| ops.setting(&notifier))
+                    .map(setting_permission)
+                    .map_err(native_error)
+            }
+            Err(error) => Err(native_error(error)),
+        }
     }
     fn send_with(
         &mut self,
@@ -257,7 +300,7 @@ mod operation_tests;
 mod tests {
     use super::*;
     #[test]
-    fn permission_mapping_and_own_disposable_registration() {
+    fn permission_mapping_and_unregistered_identity() {
         for setting in [
             NotificationSetting::Enabled,
             NotificationSetting::DisabledForApplication,
@@ -276,19 +319,11 @@ mod tests {
         }
         let _ = NativeAlerts::default();
         let id = format!("org.rustyjenkinstray.tests.{}", std::process::id());
-        let path = format!("Software\\Classes\\AppUserModelId\\{id}");
         let mut backend = NativeAlerts {
             application_id: id,
             ..Default::default()
         };
         assert_eq!(backend.permission(false), Ok(Permission::NotDetermined));
-        let _ = backend.permission(true);
-        let _ = backend.permission(false);
-        // Native fixture only: no real user/controller content and no sound.
-        let _ = backend.send(&AlertMessage::test(false));
-        RegKey::predef(HKEY_CURRENT_USER)
-            .delete_subkey_all(&path)
-            .unwrap();
         assert_eq!(
             native_error(std::io::Error::other("secret")),
             AlertError::Native

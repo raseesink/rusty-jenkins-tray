@@ -1,9 +1,11 @@
 use super::*;
+#[derive(Default)]
 struct Calls {
     trace: Vec<&'static str>,
     fail: usize,
     missing: bool,
     last_ticket: Option<crate::alerts::ActivationTicket>,
+    settings: VecDeque<Result<NotificationSetting, windows::core::HRESULT>>,
 }
 impl Calls {
     fn call(&mut self, step: &'static str) -> windows::core::Result<()> {
@@ -75,7 +77,14 @@ impl AlertOperations for Calls {
     }
     fn setting(&mut self, _: &()) -> windows::core::Result<NotificationSetting> {
         self.call("setting")?;
-        Ok(NotificationSetting::Enabled)
+        self.settings
+            .pop_front()
+            .unwrap_or(Ok(NotificationSetting::Enabled))
+            .map_err(windows::core::Error::from_hresult)
+    }
+    fn initialize_setting(&mut self, id: &str, _: &()) -> windows::core::Result<()> {
+        assert_eq!(id, "fixture");
+        self.call("initialize")
     }
     fn document(&mut self) -> windows::core::Result<()> {
         self.call("document")
@@ -109,7 +118,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
                 trace: vec![],
                 fail,
                 missing: false,
-                last_ticket: None,
+                ..Default::default()
             };
             assert_eq!(
                 backend.permission_with(request, &mut ops),
@@ -129,7 +138,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
         trace: vec![],
         fail: 1,
         missing: true,
-        last_ticket: None,
+        ..Default::default()
     };
     assert_eq!(
         backend.permission_with(false, &mut ops),
@@ -143,7 +152,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
                 trace: vec![],
                 fail: 1,
                 missing: true,
-                last_ticket: None,
+                ..Default::default()
             }
         ),
         Err(AlertError::Native)
@@ -154,7 +163,7 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
             trace: vec![],
             fail,
             missing: false,
-            last_ticket: None,
+            ..Default::default()
         };
         assert_eq!(
             backend.send_with(&AlertMessage::test(false), &mut ops),
@@ -172,6 +181,46 @@ fn alert_operation_failures_stop_at_the_exact_native_boundary() {
 }
 
 #[test]
+fn missing_windows_setting_requires_explicit_allow() {
+    let backend = NativeAlerts {
+        application_id: "fixture".into(),
+        ..Default::default()
+    };
+    let missing = SETTING_NOT_FOUND;
+    let mut query = Calls {
+        settings: [Err(missing)].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        backend.permission_with(false, &mut query),
+        Ok(Permission::NotDetermined)
+    );
+    assert_eq!(query.trace, ["open", "notifier", "setting"]);
+
+    let mut allow = Calls {
+        settings: [Err(missing), Ok(NotificationSetting::DisabledForUser)].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        backend.permission_with(true, &mut allow),
+        Ok(Permission::Denied),
+        "Windows permission must be read again after initializing"
+    );
+    assert_eq!(
+        allow.trace,
+        [
+            "create",
+            "display",
+            "settings",
+            "notifier",
+            "setting",
+            "initialize",
+            "setting",
+        ]
+    );
+}
+
+#[test]
 fn activation_is_registered_before_show_and_failed_show_retires_without_retention() {
     let mut backend = NativeAlerts {
         application_id: "fixture".into(),
@@ -185,7 +234,7 @@ fn activation_is_registered_before_show_and_failed_show_retires_without_retentio
             trace: vec![],
             fail,
             missing: false,
-            last_ticket: None,
+            ..Default::default()
         };
         assert_eq!(
             backend.send_with(&AlertMessage::test(false), &mut ops),
@@ -262,7 +311,7 @@ fn registration_window_retirement_errors_and_native_callback_tokens_are_closed()
             trace: vec![],
             fail: 0,
             missing: false,
-            last_ticket: None,
+            ..Default::default()
         };
         assert_eq!(
             backend.send_with(&AlertMessage::test(false), &mut ops),
