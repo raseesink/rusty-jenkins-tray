@@ -1,0 +1,9 @@
+/goal Make Rusty Jenkins Tray easier to scan and responsive for users monitoring many Jenkins jobs on macOS and Windows.
+
+Add a dense Table view alongside Detailed and Compact. Group rows by Jenkins controller and show Job, Status, Last build, Last success, and Last failure. Keep column headers visible while scrolling. Make headers sortable by mouse and keyboard, show the active sort direction, keep ties stable, and put missing dates last in either direction. Default to controller grouping and offer an All controllers option if it makes cross-server comparisons easier without complicating the toolbar.
+
+Reuse search, Problems only, build details, and existing job actions. Show how many jobs match the current filters. Make building, stuck, and stale states readable without relying on color. Keep focus and actions attached to the same job when data refreshes or rows move. Remember the chosen layout per settings file and load existing settings correctly. Use already observed data for filtering, sorting, and layout changes.
+
+Before changing performance code, establish a reproducible release-build baseline with fixtures representing 50, 250, and 1,000 jobs across multiple controllers. Measure memory and idle CPU with the window hidden and visible, plus scrolling and sorting responsiveness. Include a sustained run across repeated polls to check for memory growth. Investigate tray repaint scheduling and offscreen row rendering if measurements point there. Preserve polling cadence, tray animation during builds, and notification behavior.
+
+Follow the repository’s OpenSpec workflow. Exercise light and dark themes, keyboard navigation, narrow windows, sorting with missing dates, and refreshes while a row is focused. Run the existing verification gates and report before-and-after measurements, fixture screenshots, and which platforms were verified.
