@@ -68,7 +68,7 @@ fn controller_disclosure_preserves_identity_across_keyboard_search_and_layout() 
     assert!(h.query_by_label("Platform / API").is_some());
     assert!(h.query_by_label("Delivery / Docs").is_none());
     h.state_mut().search.clear();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     assert!(h.query_by_label("Platform / API").is_none());
     h.get_all_by_label("Production CI")

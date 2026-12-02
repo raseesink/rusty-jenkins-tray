@@ -29,7 +29,7 @@ fn queue_presence_and_reason_are_visible_with_a_running_build_in_both_layouts() 
             .with_size([640.0, 420.0])
             .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
         if compact {
-            h.get_by_label("Compact view").click_accesskit();
+            h.get_by_label("Compact").click_accesskit();
             h.run();
         }
         assert!(h.get_all_by_label("Failed | Building").next().is_some());

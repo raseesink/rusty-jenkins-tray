@@ -93,7 +93,7 @@ impl PollControl {
     }
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct JobKey {
     pub controller: String,
     pub relative_url: String,

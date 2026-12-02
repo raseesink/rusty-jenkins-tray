@@ -160,7 +160,7 @@ fn manage_projects_routes_from_collapsed_and_filtered_groups() {
     for endpoint in [primary, BETA] {
         if endpoint == BETA {
             harness.state_mut().search = "beta job".into();
-            harness.get_by_label("Compact view").click_accesskit();
+            harness.get_by_label("Compact").click_accesskit();
             harness.run();
             assert_eq!(
                 harness

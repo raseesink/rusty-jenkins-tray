@@ -2,7 +2,7 @@
 
 use crate::{
     BuildResult, BuildStatus, aggregate,
-    config::{ConfigStore, Configuration},
+    config::{ConfigStore, Configuration, MonitorLayout},
     diagnostics::{
         Event, Journal,
         startup::{RuntimeFailure, RuntimeRecorder},
@@ -29,6 +29,7 @@ pub mod instance;
 mod job_actions;
 mod keyboard;
 pub mod login_controls;
+mod monitor;
 mod names;
 mod native;
 pub mod navigation;
@@ -37,6 +38,7 @@ mod presentation;
 pub mod projects;
 mod queue;
 pub mod settings;
+mod table;
 mod theme;
 mod typography;
 mod updates;
@@ -118,9 +120,11 @@ pub struct Desktop {
     pub activity: VecDeque<Notification>,
     pub error: Option<DesktopError>,
     pub search: String,
-    compact_override: Option<bool>,
-    compact_save_failed: bool,
+    layout_override: Option<MonitorLayout>,
+    layout_save_failed: bool,
     compact_job: Option<JobKey>,
+    table: table::Table,
+    card_heights: monitor::CardHeights,
     job_menu: job_actions::Menu,
     collapsed_controllers: BTreeSet<String>,
     job_order: order::JobOrder,
@@ -146,6 +150,7 @@ pub struct Desktop {
     quitting: bool,
     worker_failed: bool,
     tray_available: bool,
+    tray_summary: Option<(BuildStatus, String)>,
     last_frame: Option<(BuildStatus, u64)>,
     last_tooltip: String,
     last_window_icon: Option<Option<(BuildStatus, u64)>>,
@@ -183,9 +188,11 @@ impl Desktop {
             activity: VecDeque::new(),
             error: None,
             search: String::new(),
-            compact_override: None,
-            compact_save_failed: false,
+            layout_override: None,
+            layout_save_failed: false,
             compact_job: None,
+            table: table::Table::default(),
+            card_heights: monitor::CardHeights::default(),
             job_menu: job_actions::Menu::default(),
             collapsed_controllers: BTreeSet::new(),
             job_order: order::JobOrder::default(),
@@ -207,13 +214,17 @@ impl Desktop {
             quitting: false,
             worker_failed: false,
             tray_available: true,
+            tray_summary: None,
             last_frame: None,
             last_tooltip: String::new(),
             last_window_icon: None,
         }
     }
     pub fn status(&self) -> BuildStatus {
-        self.effective_status(self.policy.tray())
+        self.tray_summary.as_ref().map_or_else(
+            || self.effective_status(self.policy.tray()),
+            |(status, _)| *status,
+        )
     }
     fn effective_status(&self, status: BuildStatus) -> BuildStatus {
         if self.worker_failed {
@@ -232,6 +243,7 @@ impl Desktop {
             self.runtime_journal.record(RuntimeFailure::Worker);
         }
         self.worker_failed = true;
+        self.tray_summary = None;
         self.error = Some(DesktopError::Worker);
     }
     pub fn action(&mut self, action: Action, ctx: &egui::Context) {
@@ -543,28 +555,38 @@ impl Desktop {
                                 .compact_job
                                 .take()
                                 .filter(|key| update.report.jobs.contains_key(key));
+                            self.table.retain_jobs(&update.report);
+                            self.card_heights.retain_jobs(&update.report);
                             self.report = Some(update.report);
+                            self.tray_summary = None;
                         }
                     }
                 }
                 Err(_) => self.monitoring_failed(),
             }
         }
-        let mut jobs = tray::JobSummary::default();
-        let include_jobs =
-            !self.worker_failed && self.report.as_ref().is_some_and(|report| !report.cancelled);
-        let status = aggregate(self.policy.tray_jobs().map(|(_, view, status)| {
-            if include_jobs {
-                jobs.observe(view, status);
-            }
-            status
-        }));
-        let status = self.effective_status(status);
+        if self.tray_summary.is_none() {
+            let mut jobs = tray::JobSummary::default();
+            let include_jobs =
+                !self.worker_failed && self.report.as_ref().is_some_and(|report| !report.cancelled);
+            let status = aggregate(self.policy.tray_jobs().map(|(_, view, status)| {
+                if include_jobs {
+                    jobs.observe(view, status);
+                }
+                status
+            }));
+            let status = self.effective_status(status);
+            self.tray_summary = Some((status, jobs.tooltip(status)));
+        }
+        let (status, tooltip) = self
+            .tray_summary
+            .as_ref()
+            .expect("tray summary has been prepared");
+        let status = *status;
         let frame = tray::frame_index(status, elapsed_ms);
-        let tooltip = jobs.tooltip(status);
         let update = TrayUpdate {
             frame: (self.last_frame != Some((status, frame))).then_some((status, elapsed_ms)),
-            tooltip: (self.last_tooltip != tooltip).then_some(tooltip.as_str()),
+            tooltip: (&self.last_tooltip != tooltip).then_some(tooltip.as_str()),
         };
         if self.tray_available && (update.frame.is_some() || update.tooltip.is_some()) {
             if self.tray.update(update).is_err() {
@@ -576,7 +598,7 @@ impl Desktop {
                 ctx.send_viewport_cmd(ViewportCommand::Visible(true));
             } else {
                 self.last_frame = Some((status, frame));
-                self.last_tooltip = tooltip;
+                self.last_tooltip.clone_from(tooltip);
             }
         }
         if !self.quitting {
@@ -596,7 +618,24 @@ impl Desktop {
                 self.last_window_icon = Some(window_frame);
             }
         }
-        ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
+        let delay = if status.building
+            && (self.tray_available || self.configuration.status_window_icon())
+        {
+            tray::FRAME_INTERVAL_MS - elapsed_ms % tray::FRAME_INTERVAL_MS
+        } else if self.quitting
+            || self.settings_open
+            || self
+                .builds
+                .as_ref()
+                .is_some_and(|builds| builds.pending_key().is_some() || builds.options.open)
+        {
+            tray::FRAME_INTERVAL_MS
+        } else {
+            // Tray events and completed polls wake the UI themselves. Check the
+            // remaining background services and instance activation periodically.
+            500
+        };
+        ctx.request_repaint_after(Duration::from_millis(delay));
     }
     /// Save before changing policy; failures leave effective state and alerts intact.
     pub fn acknowledge_project(
@@ -621,6 +660,7 @@ impl Desktop {
         if !acknowledged {
             self.policy.clear_build_acknowledgement(key);
         }
+        self.tray_summary = None;
         self.acknowledgement_error = None;
         if let Some(alerts) = &mut self.alerts {
             alerts.invalidate();
@@ -656,13 +696,14 @@ impl Desktop {
             return;
         };
         let mut local_only = self.configuration.clone();
-        let saved_compact = settings.configuration().compact_monitor();
-        if self.compact_monitor() != saved_compact {
+        let saved_layout = settings.configuration().monitor_layout();
+        if self.monitor_layout() != saved_layout {
             self.compact_job = None;
+            self.table.leave();
             self.job_menu = job_actions::Menu::default();
         }
-        self.compact_override = None;
-        local_only.set_compact_monitor(saved_compact);
+        self.layout_override = None;
+        local_only.set_monitor_layout(saved_layout);
         local_only
             .set_show_project_display_names(settings.configuration().show_project_display_names());
         local_only.set_automatic_update_checks(settings.configuration().automatic_update_checks());
@@ -746,35 +787,49 @@ impl Desktop {
                 .compact_job
                 .take()
                 .filter(|key| report.jobs.contains_key(key));
+            self.table.retain_jobs(report);
+            self.card_heights.retain_jobs(report);
             report.tray = crate::aggregate(report.jobs.values().map(|view| view.status()));
             self.policy
                 .observe(report, self.configuration.notifications());
         }
+        self.tray_summary = None;
         if !preferences_only {
             self.action(Action::Refresh, ctx);
         }
     }
 
-    fn compact_monitor(&self) -> bool {
-        self.compact_override
-            .unwrap_or(self.configuration.compact_monitor())
+    fn monitor_layout(&self) -> MonitorLayout {
+        self.layout_override
+            .unwrap_or(self.configuration.monitor_layout())
     }
 
-    fn compact_monitor_checkbox(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut compact = self.compact_monitor();
-        if !ui.checkbox(&mut compact, "Compact view").changed() {
-            return false;
-        }
+    fn layout_selector(ui: &mut egui::Ui, layout: &mut MonitorLayout) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (choice, label) in [
+                (MonitorLayout::Detailed, "Detailed"),
+                (MonitorLayout::Compact, "Compact"),
+                (MonitorLayout::Table, "Table"),
+            ] {
+                ui.selectable_value(layout, choice, label);
+            }
+        });
+    }
+
+    fn save_layout(&mut self, layout: MonitorLayout, ctx: &egui::Context) -> bool {
+        ctx.request_repaint();
         if let Some(settings) = &mut self.settings {
-            if settings.set_compact_monitor(compact).is_err() {
-                self.compact_save_failed = true;
+            if settings.set_monitor_layout(layout).is_err() {
+                self.layout_save_failed = true;
                 return false;
             }
-            self.settings_changed(ui.ctx());
+            self.configuration.set_monitor_layout(layout);
+            self.layout_override = None;
         } else {
-            self.compact_override = Some(compact);
+            self.layout_override = Some(layout);
         }
-        self.compact_save_failed = false;
+        self.layout_save_failed = false;
         true
     }
 
@@ -892,26 +947,32 @@ impl Desktop {
         }
         let mut actions = Vec::new();
         let mut project_picker_request = None;
+        let mut clear_activity = false;
         let mut update_requested = false;
         let mut update_details_requested = false;
         let mut job_requests = job_actions::Requests::new();
         let mut compact_job = self.compact_job.take();
         let mut job_menu = std::mem::take(&mut self.job_menu);
+        let mut table = std::mem::take(&mut self.table);
+        let mut card_heights = std::mem::take(&mut self.card_heights);
+        let mut job_order = self.job_order;
+        let layout = self.monitor_layout();
+        let mut selected_layout = layout;
+        let mut collapsed_controllers = std::mem::take(&mut self.collapsed_controllers);
         let allow_job_menu = self.keyboard_allowed(&ctx);
         egui::CentralPanel::default()
-            .frame(egui::Frame::central_panel(ui.style()).inner_margin(24))
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin {
+                top: 20,
+                ..egui::Margin::same(24)
+            }))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(typography::heading(ui, "Jenkins", 25.0));
-                    ui.label(
-                        RichText::new("TRAY MONITOR")
-                            .small()
-                            .weak(),
-                    );
                     ui.add_space(12.0);
+                    let status = self.status();
                     ui.label(
-                        RichText::new(tray::tooltip(self.status()))
-                            .color(status_color(self.status().result, self.dark))
+                        RichText::new(tray::tooltip(status))
+                            .color(status_color(status.result, self.dark))
                             .strong(),
                     );
                     self.theme_checkbox(ui);
@@ -947,7 +1008,8 @@ impl Desktop {
                     ui.colored_label(ui.visuals().error_fg_color, "Unable to save theme. Check settings and try again.");
                 }
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
+                let matches = ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     let label = ui.label("Search jobs");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.search)
@@ -959,53 +1021,50 @@ impl Desktop {
                     .on_hover_text(format!("Find jobs ({}). Escape clears focused search.", ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F))));
                     ui.checkbox(&mut self.problems_only, "Problems only")
                         .on_hover_text("Show failed, unstable, indeterminate, stale, or stuck jobs.");
-                    if self.compact_monitor_checkbox(ui) {
-                        compact_job = None;
-                        job_menu = job_actions::Menu::default();
+                    Self::layout_selector(ui, &mut selected_layout);
+                    if layout == MonitorLayout::Table {
+                        table.scope_selector(ui);
+                    } else {
+                        job_order.show(ui);
                     }
-                    self.job_order.show(ui);
+                    let matches = monitor::Matches::new(&self.configuration, self.report.as_ref(), self.worker_failed, &self.search, self.problems_only);
+                    ui.label(RichText::new(matches.count_label()).small());
                     if let Some(time) = self.last_check {
                         ui.label(RichText::new(format!("Last check · {}", details::format_utc(time))).small().weak())
                             .on_hover_text("When the last check finished. Individual jobs may still have read errors.");
                     }
-                });
-                if self.compact_save_failed {
+                    matches
+                }).inner;
+                if self.layout_save_failed {
                     ui.colored_label(ui.visuals().error_fg_color, "Unable to save view. Check settings and try again.");
                 }
-                let query = self.search.to_lowercase();
-                let filtered = self.problems_only || !query.is_empty();
-                let observations = self.report.as_ref().is_some_and(|report| !report.jobs.is_empty());
-                let waiting = !observations && self.configuration.servers().values()
-                    .any(|server| !server.selected.is_empty());
-                let compact = self.compact_monitor();
-                let mut count = 0;
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    if let Some(report) = &self.report {
-                        let current = !report.cancelled && !self.worker_failed;
+                let filtered = matches.filtered();
+                let compact = layout == MonitorLayout::Compact;
+                let is_table = layout == MonitorLayout::Table;
+                let columns = is_table.then(|| table.header(ui));
+                let scroll_id = if is_table { "monitor-table" } else { "monitor-cards" };
+                egui::ScrollArea::vertical().id_salt(scroll_id).show_viewport(ui, |ui, viewport| {
+                    if let Some(columns) = columns {
+                        table.rows(ui, viewport, columns, self, &matches, table::Interaction {
+                            collapsed: &mut collapsed_controllers,
+                            menu: allow_job_menu.then_some(&mut job_menu),
+                            jobs: &mut job_requests,
+                            project_picker: &mut project_picker_request,
+                        });
+                    } else if self.report.is_some() {
+                        let virtualize = matches.count >= monitor::CardHeights::VIRTUALIZE_AT;
+                        let friendly_names = self.configuration.show_project_display_names();
+                        if virtualize {
+                            card_heights.prepare(ui, compact, friendly_names, job_order);
+                        }
+                        let current = matches.current;
                         let estimate_at = self.last_check.filter(|_| current);
-                        for (controller, settings) in self.configuration.servers() {
-                            let mut jobs: Vec<_> = report
-                                .jobs
-                                .iter()
-                                .filter(|(key, view)| {
-                                    key.controller == *controller
-                                        && names::matches(view, self.configuration.show_project_display_names(), &query)
-                                        && (!self.problems_only || {
-                                            let status = view.status();
-                                            status.result >= BuildResult::Indeterminate
-                                                || (current && status.stuck)
-                                        })
-                                })
-                                .collect();
-                            if jobs.is_empty() {
-                                continue;
-                            }
-                            count += jobs.len();
+                        for monitor::Group { controller, settings, mut jobs } in matches.groups {
                             ui.add_space(10.0);
                             let expanded = ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().button_padding.y = 0.0;
                                 let expanded = if !filtered {
-                                    controller_disclosure(ui, &mut self.collapsed_controllers, controller, &settings.display_name)
+                                    controller_disclosure(ui, &mut collapsed_controllers, controller, &settings.display_name, false)
                                 } else {
                                     ui.heading(&settings.display_name);
                                     true
@@ -1014,7 +1073,7 @@ impl Desktop {
                                     |editor| editor.can_open_project_picker(controller),
                                 );
                                 if project_picker_button(ui, available, "Manage projects", &settings.display_name, controller) {
-                                    project_picker_request = Some(controller.clone());
+                                    project_picker_request = Some(controller.to_owned());
                                 }
                                 expanded
                             }).inner;
@@ -1022,9 +1081,14 @@ impl Desktop {
                             if !expanded {
                                 continue;
                             }
-                            self.job_order.sort(&mut jobs);
+                            job_order.sort(&mut jobs);
                             for (key, view) in jobs {
-                                ui.push_id((&key.controller, &key.relative_url), |ui| {
+                                if virtualize && compact_job.as_ref() != Some(key)
+                                    && card_heights.skip_offscreen(ui, key, compact)
+                                {
+                                    continue;
+                                }
+                                let card = ui.push_id((&key.controller, &key.relative_url), |ui| {
                                     egui::Frame::group(ui.style())
                                         .fill(ui.visuals().faint_bg_color)
                                         .inner_margin(if compact { 6 } else { 16 })
@@ -1033,10 +1097,9 @@ impl Desktop {
                                             ui.set_min_width((ui.available_width() - 8.0).max(0.0));
                                             let destinations = navigation::Destinations::for_job(key, view);
                                             let raw_path = view.path.join(" / ");
-                                            let friendly = if self.configuration.show_project_display_names() { names::friendly_title(view) } else { None };
+                                            let friendly = if friendly_names { names::friendly_title(view) } else { None };
                                             let title = friendly.as_deref().unwrap_or(&raw_path);
-                                            let mut status = view.status();
-                                            status.stuck &= current;
+                                            let status = monitor::row_status(view, current);
                                             let detail = details::JobDetails::from_view(view);
                                             let observations = |ui: &mut egui::Ui| {
                                                 presentation::status_badge(ui, status, self.dark)
@@ -1074,7 +1137,7 @@ impl Desktop {
                                                         compact_job = expanded.then(|| key.clone());
                                                     }
                                                     observations(ui);
-                                                    if let Some(date) = self.job_order.date_label(view) {
+                                                    if let Some(date) = job_order.date_label(view) {
                                                         ui.label(RichText::new(date).small().weak());
                                                     }
                                                     response
@@ -1085,6 +1148,9 @@ impl Desktop {
                                                 ).sense(egui::Sense::click()))
                                                     .on_hover_text("Double-click to open Jenkins. Right-click or Shift+F10 for actions.")
                                             };
+                                            if virtualize && title_response.gained_focus() {
+                                                title_response.scroll_to_me(None);
+                                            }
                                             if title_response.double_clicked()
                                                 && let Some(destinations) = &destinations
                                             {
@@ -1103,63 +1169,23 @@ impl Desktop {
                                             if current && let Some(queue) = details::queue_status(view) {
                                                 ui.add(egui::Label::new(RichText::new(queue).small()).wrap());
                                             }
-                                            if expanded {
-                                                ui.horizontal_wrapped(|ui| controls.browser(ui, &mut job_requests));
-                                            }
-                                            if let Some(builds) = &self.builds {
-                                                if expanded {
-                                                    ui.horizontal_wrapped(|ui| controls.build(ui, &mut job_requests, builds));
-                                                }
-                                                if builds.pending_key() == Some(key) {
-                                                    ui.label(builds.pending_operation().unwrap_or(builds::BuildOperation::Run).pending_message());
-                                                }
-                                                if let Some((target, result)) = &builds.last
-                                                    && target == key
-                                                {
-                                                    let operation = builds.last_operation.unwrap_or(builds::BuildOperation::Run);
-                                                    match result {
-                                                        Ok(()) => { ui.label(operation.success_message()); }
-                                                        Err(error) => { ui.colored_label(ui.visuals().error_fg_color, operation.error_message(*error)); }
-                                                    }
-                                                }
-                                            }
-                                            if !expanded {
-                                                return;
-                                            }
-                                            ui.horizontal_wrapped(|ui| {
-                                                for history in &detail.history { ui.label(history); }
-                                            });
-                                            egui::CollapsingHeader::new("Build details")
-                                                .id_salt("build_details")
-                                                .show(ui, |ui| {
-                                                    if let Some(destinations) = &destinations {
-                                                        ui.label("Project address");
-                                                        ui.add(egui::Label::new(&destinations.project).wrap().selectable(false));
-                                                        if ui.button("Copy project address").clicked() {
-                                                            job_requests.push((key.clone(), job_actions::Command::CopyAddress(destinations.project.clone())));
-                                                        }
-                                                    }
-                                                    for line in &detail.lines { ui.label(line); }
-                                                    for history in details::history_culprits(view) {
-                                                        ui.add_space(6.0);
-                                                        ui.label(RichText::new(&history.title).strong());
-                                                        for line in &history.lines {
-                                                            ui.add(egui::Label::new(line).wrap());
-                                                        }
-                                                    }
-                                                });
-                                            ui.horizontal_wrapped(|ui| controls.monitoring(ui, &mut job_requests, true));
+                                            controls.inline(ui, view, &detail, expanded, false, &mut job_requests);
                                         });
                                 });
+                                if virtualize && compact_job.as_ref() != Some(key) {
+                                    card_heights.record(key, card.response.rect.height());
+                                }
                             }
                         }
+                    }
+                    if let Some(report) = &self.report {
                         ui.add_space(12.0);
                         ui.label(format!(
                             "Last refresh · {:.1}s since monitoring started",
                             report.completed_at.as_secs_f64()
                         ));
                     }
-                    if waiting {
+                    if matches.waiting {
                         ui.label("Connecting to Jenkins…");
                     }
                     for (controller, settings) in self.configuration.servers() {
@@ -1175,20 +1201,20 @@ impl Desktop {
                                         |settings| settings.can_open_project_picker(controller),
                                     );
                                     if project_picker_button(ui, available, "Choose projects", &settings.display_name, controller) {
-                                        project_picker_request = Some(controller.clone());
+                                        project_picker_request = Some(controller.to_owned());
                                     }
                                 });
                             ui.add_space(10.0);
                         }
                     }
-                    if count == 0 && (!waiting || (!self.problems_only && !query.is_empty())) {
-                        if self.problems_only && observations {
-                            ui.label(if query.is_empty() {
+                    if matches.count == 0 && (!matches.waiting || (!self.problems_only && matches.searching)) {
+                        if self.problems_only && matches.observations {
+                            ui.label(if !matches.searching {
                                 "No reported problems."
                             } else {
                                 "No problems match your search."
                             });
-                        } else if query.is_empty() || self.problems_only {
+                        } else if !matches.searching || self.problems_only {
                             ui.label("No monitored jobs yet.");
                             ui.label("Choose a server and monitored projects in Settings.");
                         } else {
@@ -1201,7 +1227,7 @@ impl Desktop {
                             .default_open(true)
                             .show(ui, |ui| {
                                 if ui.button("Clear activity").clicked() {
-                                    self.activity.clear();
+                                    clear_activity = true;
                                 }
                                 for event in self.activity.iter().rev() {
                                     ui.group(|ui| {
@@ -1223,6 +1249,22 @@ impl Desktop {
                     }
                 });
             });
+        if clear_activity {
+            self.activity.clear();
+            ctx.request_repaint();
+        }
+        if selected_layout != layout && self.save_layout(selected_layout, &ctx) {
+            compact_job = None;
+            table.leave();
+            job_menu = job_actions::Menu::default();
+        }
+        if self.monitor_layout() == MonitorLayout::Table {
+            table.show_details(&ctx, self, &mut job_requests);
+        }
+        self.table = table;
+        self.card_heights = card_heights;
+        self.job_order = job_order;
+        self.collapsed_controllers = collapsed_controllers;
         self.compact_job = compact_job;
         job_menu.finish_frame();
         self.job_menu = job_menu;
@@ -1274,6 +1316,7 @@ impl Desktop {
             } else if shortcuts.clear {
                 self.search.clear();
                 ctx.memory_mut(|memory| memory.surrender_focus(search_id));
+                ctx.request_repaint();
             }
         }
         self.show_abort_confirmation(&ctx);
@@ -1305,14 +1348,24 @@ fn controller_disclosure(
     collapsed: &mut BTreeSet<String>,
     controller: &str,
     name: &str,
+    dense: bool,
 ) -> bool {
     let mut expanded = !collapsed.contains(controller);
     let marker = if expanded { '▾' } else { '▸' };
-    let title = typography::heading(ui, &format!("{marker} {name}"), 20.0);
+    let title = typography::heading(
+        ui,
+        &format!("{marker} {name}"),
+        if dense { 16.0 } else { 20.0 },
+    );
     let response = ui
         .push_id(("monitor-controller", controller), |ui| {
             ui.spacing_mut().button_padding.y = 0.0;
-            ui.add(egui::Button::new(title).wrap())
+            let button = egui::Button::new(title);
+            ui.add(if dense {
+                button.truncate()
+            } else {
+                button.wrap()
+            })
         })
         .inner;
     use egui::accesskit::Action::{Collapse, Expand};

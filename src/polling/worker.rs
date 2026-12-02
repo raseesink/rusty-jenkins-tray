@@ -33,8 +33,16 @@ pub struct Worker {
 }
 impl Worker {
     pub fn spawn(
+        configuration: Configuration,
+        source: Box<dyn SnapshotSource>,
+    ) -> (Self, Receiver<WorkerUpdate>) {
+        Self::spawn_with_wake(configuration, source, || {})
+    }
+
+    pub(crate) fn spawn_with_wake(
         mut configuration: Configuration,
         mut source: Box<dyn SnapshotSource>,
+        wake: impl Fn() + Send + 'static,
     ) -> (Self, Receiver<WorkerUpdate>) {
         let (commands, requests) = mpsc::channel::<Request>();
         let (publish, updates) = mpsc::channel();
@@ -65,6 +73,7 @@ impl Worker {
                 {
                     break;
                 }
+                wake();
                 if let Ok(request) = requests.recv_timeout(next_refresh_delay(
                     completed,
                     now(),

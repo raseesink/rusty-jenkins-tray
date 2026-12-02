@@ -39,10 +39,19 @@ pub struct ServerSettings {
     certificate: Option<ControllerCertificate>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorLayout {
+    #[default]
+    Detailed,
+    Compact,
+    Table,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Configuration {
     dark_theme: bool,
-    compact_monitor: bool,
+    monitor_layout: MonitorLayout,
     show_project_display_names: bool,
     status_window_icon: bool,
     automatic_update_checks: bool,
@@ -64,7 +73,7 @@ impl Default for Configuration {
     fn default() -> Self {
         Self {
             dark_theme: false,
-            compact_monitor: false,
+            monitor_layout: MonitorLayout::default(),
             show_project_display_names: false,
             status_window_icon: false,
             automatic_update_checks: default_automatic_update_checks(),
@@ -84,11 +93,21 @@ impl Configuration {
     pub fn set_dark_theme(&mut self, enabled: bool) {
         self.dark_theme = enabled;
     }
+    pub fn monitor_layout(&self) -> MonitorLayout {
+        self.monitor_layout
+    }
+    pub fn set_monitor_layout(&mut self, layout: MonitorLayout) {
+        self.monitor_layout = layout;
+    }
     pub fn compact_monitor(&self) -> bool {
-        self.compact_monitor
+        self.monitor_layout == MonitorLayout::Compact
     }
     pub fn set_compact_monitor(&mut self, enabled: bool) {
-        self.compact_monitor = enabled;
+        self.set_monitor_layout(if enabled {
+            MonitorLayout::Compact
+        } else {
+            MonitorLayout::Detailed
+        });
     }
     pub fn is_project_acknowledged(&self, key: &crate::polling::JobKey) -> bool {
         self.servers
@@ -465,6 +484,8 @@ struct Document {
     dark_theme: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     compact_monitor: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    monitor_layout: Option<MonitorLayout>,
     #[serde(default)]
     status_window_icon: bool,
     #[serde(default)]
@@ -515,7 +536,9 @@ fn encode(config: &Configuration) -> Vec<u8> {
     let document = Document {
         version: 2,
         dark_theme: config.dark_theme,
-        compact_monitor: config.compact_monitor,
+        compact_monitor: false,
+        monitor_layout: (config.monitor_layout != MonitorLayout::Detailed)
+            .then_some(config.monitor_layout),
         status_window_icon: config.status_window_icon,
         show_project_display_names: config.show_project_display_names,
         automatic_update_checks: config.automatic_update_checks,
@@ -563,7 +586,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
         show_project_display_names,
         status_window_icon,
         dark_theme,
-        compact_monitor,
+        monitor_layout,
     ) = match header.version {
         1 => {
             let document: LegacyDocument =
@@ -578,7 +601,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 false,
                 false,
                 false,
-                false,
+                MonitorLayout::default(),
             )
         }
         2 => {
@@ -594,7 +617,13 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
                 document.show_project_display_names,
                 document.status_window_icon,
                 document.dark_theme,
-                document.compact_monitor,
+                document
+                    .monitor_layout
+                    .unwrap_or(if document.compact_monitor {
+                        MonitorLayout::Compact
+                    } else {
+                        MonitorLayout::Detailed
+                    }),
             )
         }
         _ => return Err(ConfigError::UnsupportedVersion),
@@ -604,7 +633,7 @@ fn decode(bytes: &[u8]) -> Result<Configuration, ConfigError> {
     }
     let mut config = Configuration {
         dark_theme,
-        compact_monitor,
+        monitor_layout,
         show_project_display_names,
         status_window_icon,
         automatic_update_checks,

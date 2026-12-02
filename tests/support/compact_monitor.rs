@@ -12,7 +12,7 @@ fn monitor_badge_keeps_raw_failure_and_activity_after_acknowledgement() {
             .with_size([640.0, 420.0])
             .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
         if compact {
-            h.get_by_label("Compact view").click_accesskit();
+            h.get_by_label("Compact").click_accesskit();
             h.run();
         }
         let badge = h.get_by_label("Failed | Building");
@@ -51,7 +51,7 @@ fn compact_badge_wraps_after_a_long_title_at_minimum_width() {
     let mut h = Harness::builder()
         .with_size([640.0, 420.0])
         .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     h.get_by_label("Last build #42").scroll_to_me();
     h.run();
@@ -79,7 +79,7 @@ fn compact_view_restores_on_restart_and_failed_save_keeps_disclosure() {
         .with_size([640.0, 420.0])
         .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
     assert!(h.query_by_label("Open project").is_some());
-    h.get_by_label("Compact view").focus();
+    h.get_by_label("Compact").focus();
     h.run();
     h.key_press(egui::Key::Space);
     h.run();
@@ -97,21 +97,15 @@ fn compact_view_restores_on_restart_and_failed_save_keeps_disclosure() {
     reopened.get_by_label("Platform / API").click_accesskit();
     reopened.run();
     assert!(reopened.query_by_label("Open project").is_some());
-    let checked = reopened
-        .get_by_label("Compact view")
-        .accesskit_node()
-        .toggled();
+    let checked = reopened.get_by_label("Compact").accesskit_node().toggled();
     let saved = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    reopened.get_by_label("Compact view").click_accesskit();
+    reopened.get_by_label("Detailed").click_accesskit();
     reopened.run();
     assert!(reopened.query_by_label("Open project").is_some());
     assert_eq!(
-        reopened
-            .get_by_label("Compact view")
-            .accesskit_node()
-            .toggled(),
+        reopened.get_by_label("Compact").accesskit_node().toggled(),
         checked
     );
     assert!(
@@ -121,13 +115,10 @@ fn compact_view_restores_on_restart_and_failed_save_keeps_disclosure() {
     );
     std::fs::remove_dir(&path).unwrap();
     std::fs::write(&path, saved).unwrap();
-    reopened.get_by_label("Compact view").click_accesskit();
+    reopened.get_by_label("Detailed").click_accesskit();
     reopened.run();
     assert_ne!(
-        reopened
-            .get_by_label("Compact view")
-            .accesskit_node()
-            .toggled(),
+        reopened.get_by_label("Compact").accesskit_node().toggled(),
         checked
     );
     assert!(
@@ -158,7 +149,7 @@ fn saving_layout_during_a_build_preserves_the_accepted_command() {
     let key = started.recv_timeout(Duration::from_secs(2)).unwrap();
     let report = h.state().report.clone();
     let status = h.state().status();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     assert!(ConfigStore::open(&path).unwrap().config().compact_monitor());
     assert!(h.query_by_label("Submitting build…").is_some());
@@ -217,14 +208,18 @@ fn compact_view_shows_current_observations_and_discloses_existing_actions() {
             .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
         assert_eq!(h.get_all_by_label("Open project").count(), 2);
         let detailed_y = h.get_by_label("Platform / Worker").rect().top();
-        h.get_by_label("Compact view").focus();
+        h.get_by_label("Compact").focus();
         h.run();
         h.key_press(egui::Key::Space);
         h.run();
 
         let worker = h.get_by_label("Platform / Worker").rect();
         assert!(worker.top() + 80.0 < detailed_y);
-        assert!(h.ctx.content_rect().contains_rect(worker));
+        assert!(
+            h.ctx.content_rect().contains_rect(worker),
+            "{worker:?} vs {:?}",
+            h.ctx.content_rect()
+        );
         for label in [
             "Production CI",
             "Failed | Building",
@@ -253,7 +248,7 @@ fn compact_view_shows_current_observations_and_discloses_existing_actions() {
         assert!(h.query_by_label("Platform / Worker").is_some());
         assert!(h.query_by_label("Open project").is_none());
         h.state_mut().search.clear();
-        h.get_by_label("Compact view").click();
+        h.get_by_label("Detailed").click();
         h.run();
         assert_eq!(h.get_all_by_label("Open project").count(), 2);
         assert_eq!(h.state().configuration, config());
@@ -267,7 +262,7 @@ fn compact_view_shows_current_observations_and_discloses_existing_actions() {
 fn collapsed_compact_row_keeps_pending_and_completed_command_feedback() {
     let (mut h, monitor, started, release) = build_harness(Ok(()));
     let key = update(0).report.jobs.pop_first().unwrap().0;
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     h.get_by_label("Platform / API").click_accesskit();
     h.run();
@@ -299,7 +294,7 @@ fn an_open_compact_job_that_leaves_the_report_returns_collapsed() {
     monitor.borrow_mut().updates.push(initial.clone());
     desktop.tick(&egui::Context::default(), 0);
     let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     h.get_by_label("Platform / API").click_accesskit();
     h.run();
@@ -321,7 +316,7 @@ fn compact_selection_clears_when_a_project_is_removed_in_settings() {
     let (desktop, monitor, _) = removal_desktop(&path);
     let key = update(0).report.jobs.pop_first().unwrap().0;
     let mut h = Harness::new_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     let selected = h.state().configuration.clone();
     h.get_by_label("Platform / API").click_accesskit();
@@ -359,7 +354,7 @@ fn compact_title_double_click_opens_the_contextual_destination_once() {
     let mut h = navigation_harness();
     h.get_by_label("Acknowledge project").click_accesskit();
     h.run();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     assert!(h.query_by_label("Open console").is_none());
 

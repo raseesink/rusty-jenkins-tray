@@ -1,7 +1,7 @@
 //! One set of monitored job actions for inline controls and the context menu.
-use super::{Desktop, navigation::Destinations};
+use super::{Desktop, details, navigation::Destinations};
 use crate::polling::{JobKey, JobView};
-use eframe::egui;
+use eframe::egui::{self, RichText};
 
 pub(super) enum Command {
     Open(String),
@@ -26,6 +26,89 @@ pub(super) struct Controls<'a> {
 }
 
 impl Controls<'_> {
+    pub fn inline(
+        &self,
+        ui: &mut egui::Ui,
+        view: &JobView,
+        detail: &details::JobDetails,
+        expanded: bool,
+        details_open: bool,
+        requests: &mut Requests,
+    ) {
+        if expanded {
+            ui.horizontal_wrapped(|ui| self.browser(ui, requests));
+        }
+        if let Some(builds) = &self.desktop.builds {
+            if expanded {
+                ui.horizontal_wrapped(|ui| self.build(ui, requests, builds));
+            }
+            if builds.pending_key() == Some(self.key) {
+                ui.label(
+                    builds
+                        .pending_operation()
+                        .unwrap_or(super::builds::BuildOperation::Run)
+                        .pending_message(),
+                );
+            }
+            if let Some((target, result)) = &builds.last
+                && target == self.key
+            {
+                let operation = builds
+                    .last_operation
+                    .unwrap_or(super::builds::BuildOperation::Run);
+                match result {
+                    Ok(()) => {
+                        ui.label(operation.success_message());
+                    }
+                    Err(error) => {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            operation.error_message(*error),
+                        );
+                    }
+                }
+            }
+        }
+        if !expanded {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            for history in &detail.history {
+                ui.label(history);
+            }
+        });
+        egui::CollapsingHeader::new("Build details")
+            .id_salt("build_details")
+            .default_open(details_open)
+            .show(ui, |ui| {
+                if let Some(destinations) = self.destinations {
+                    ui.label("Project address");
+                    ui.add(
+                        egui::Label::new(&destinations.project)
+                            .wrap()
+                            .selectable(false),
+                    );
+                    if ui.button("Copy project address").clicked() {
+                        requests.push((
+                            self.key.clone(),
+                            Command::CopyAddress(destinations.project.clone()),
+                        ));
+                    }
+                }
+                for line in &detail.lines {
+                    ui.label(line);
+                }
+                for history in details::history_culprits(view) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(&history.title).strong());
+                    for line in &history.lines {
+                        ui.add(egui::Label::new(line).wrap());
+                    }
+                }
+            });
+        ui.horizontal_wrapped(|ui| self.monitoring(ui, requests, true));
+    }
+
     pub fn browser(&self, ui: &mut egui::Ui, requests: &mut Requests) {
         let project = self.destinations.map(|destinations| &destinations.project);
         let console = self
@@ -133,6 +216,10 @@ impl Menu {
         self.owner.is_some()
     }
 
+    pub fn owner(&self) -> Option<&JobKey> {
+        self.owner.as_ref()
+    }
+
     pub fn show(
         &mut self,
         title: &egui::Response,
@@ -227,6 +314,7 @@ impl Desktop {
     }
 
     pub(super) fn dispatch_job_commands(&mut self, ctx: &egui::Context, requests: Requests) {
+        let has_requests = !requests.is_empty();
         let mut options_request = None;
         for (key, command) in requests {
             match command {
@@ -247,6 +335,7 @@ impl Desktop {
                     if self.settings.is_some() && !self.configuration.is_project_acknowledged(&key)
                     {
                         self.policy.clear_build_acknowledgement(&key);
+                        self.tray_summary = None;
                         if let Some(alerts) = &mut self.alerts {
                             alerts.invalidate();
                         }
@@ -256,6 +345,7 @@ impl Desktop {
                 }
                 Command::AcknowledgeBuild => {
                     self.policy.acknowledge_build(&key);
+                    self.tray_summary = None;
                     if let Some(alerts) = &mut self.alerts {
                         alerts.invalidate();
                     }
@@ -267,6 +357,9 @@ impl Desktop {
                     let _ = self.stop_monitoring(&key, ctx);
                 }
             }
+        }
+        if has_requests && self.tray_summary.is_none() {
+            ctx.request_repaint();
         }
         if let Some(builds) = &mut self.builds {
             if let Some(key) = options_request {

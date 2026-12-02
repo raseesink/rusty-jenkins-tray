@@ -49,6 +49,8 @@ mod monitor_problems;
 
 #[path = "support/monitor_sort.rs"]
 mod monitor_sort;
+#[path = "support/monitor_table.rs"]
+mod monitor_table;
 
 #[path = "support/compact_monitor.rs"]
 mod compact_monitor;
@@ -2484,7 +2486,7 @@ fn title_shortcut_opens_healthy_project_and_rejects_invalid_destination() {
     for compact in [false, true] {
         let mut h = navigation_harness();
         if compact {
-            h.get_by_label("Compact view").click_accesskit();
+            h.get_by_label("Compact").click_accesskit();
             h.run();
             h.get_by_label("Platform / API").focus();
             h.run();
@@ -3137,7 +3139,7 @@ fn history_culprits_remain_in_the_disclosure_in_both_layouts() {
             .with_size([640.0, 1000.0])
             .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
         if compact {
-            h.get_by_label("Compact view").click_accesskit();
+            h.get_by_label("Compact").click_accesskit();
             h.run();
             h.get_by_label("Platform / API").click_accesskit();
             h.run();
@@ -3182,7 +3184,7 @@ fn raw_status_tooltip_exposes_bounded_build_details() {
             .with_size(egui::vec2(1000., 1100.))
             .build_ui_state(|ui, state: &mut Desktop| state.show(ui), desktop);
         if compact {
-            h.get_by_label("Compact view").click_accesskit();
+            h.get_by_label("Compact").click_accesskit();
             h.run();
         }
         h.get_by_label("Failed").hover();

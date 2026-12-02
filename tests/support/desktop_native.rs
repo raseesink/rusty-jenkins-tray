@@ -39,6 +39,33 @@ fn platform_renderer_is_shared_by_all_launch_modes() {
 }
 
 #[test]
+fn native_tray_handlers_queue_actions_and_wake_an_idle_context() {
+    let ctx = egui::Context::default();
+    let (actions, send_menu, send_tray) = native_action_channel(&ctx);
+    send_menu(MenuEvent {
+        id: "unknown".into(),
+    });
+    assert!(actions.try_recv().is_err());
+    send_menu(MenuEvent {
+        id: "settings".into(),
+    });
+    send_tray(TrayIconEvent::Click {
+        id: "test".into(),
+        position: Default::default(),
+        rect: Default::default(),
+        button: MouseButton::Left,
+        button_state: MouseButtonState::Up,
+    });
+    assert_eq!(
+        actions.try_iter().collect::<Vec<_>>(),
+        [Action::Settings, Action::Open]
+    );
+    assert!(ctx.has_requested_repaint());
+    drop(actions);
+    send_menu(MenuEvent { id: "quit".into() });
+}
+
+#[test]
 fn command_line_and_native_event_decoding() {
     assert_eq!(
         LaunchOptions::parse(vec![]).unwrap(),

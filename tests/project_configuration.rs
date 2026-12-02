@@ -1,5 +1,5 @@
 use rusty_jenkins_tray::{
-    config::{ConfigError, ConfigStore, Configuration},
+    config::{ConfigError, ConfigStore, Configuration, MonitorLayout},
     jenkins::{DiscoveredJob, JobEntry},
 };
 use serde_json::json;
@@ -494,28 +494,65 @@ fn saved_project_acknowledgement_follows_selection_and_atomic_lifecycle() {
 }
 
 #[test]
-fn compact_monitor_defaults_to_detailed_and_preserves_the_choice_during_import() {
+fn monitor_layout_round_trips_legacy_and_current_settings_per_file() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
+    let other_path = directory.path().join("other.json");
     let old = br#"{"version":1,"servers":[]}"#;
     fs::write(&path, old).unwrap();
     let mut store = ConfigStore::open(&path).unwrap();
-    assert!(!store.config().compact_monitor());
+    assert_eq!(store.config().monitor_layout(), MonitorLayout::Detailed);
     assert_eq!(fs::read(&path).unwrap(), old);
 
     store.update(|_| Ok(())).unwrap();
     let mut version_two: serde_json::Value =
         serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(version_two["version"], 2);
-    assert!(version_two.get("compact_monitor").is_none());
-    assert!(!ConfigStore::open(&path).unwrap().config().compact_monitor());
-    store
+    assert!(version_two.get("monitor_layout").is_none());
+    assert_eq!(
+        ConfigStore::open(&path).unwrap().config().monitor_layout(),
+        MonitorLayout::Detailed
+    );
+
+    version_two["compact_monitor"] = json!(true);
+    let compact = serde_json::to_vec(&version_two).unwrap();
+    fs::write(&path, &compact).unwrap();
+    assert_eq!(
+        ConfigStore::open(&path).unwrap().config().monitor_layout(),
+        MonitorLayout::Compact
+    );
+    assert_eq!(fs::read(&path).unwrap(), compact);
+    version_two["monitor_layout"] = json!("detailed");
+    fs::write(&other_path, serde_json::to_vec(&version_two).unwrap()).unwrap();
+    assert_eq!(
+        ConfigStore::open(&other_path)
+            .unwrap()
+            .config()
+            .monitor_layout(),
+        MonitorLayout::Detailed
+    );
+
+    ConfigStore::open(&path)
+        .unwrap()
         .update(|config| {
-            config.set_compact_monitor(true);
+            config.set_monitor_layout(MonitorLayout::Table);
             config.merge_import(&Configuration::default(), true)
         })
         .unwrap();
-    assert!(ConfigStore::open(&path).unwrap().config().compact_monitor());
+    assert_eq!(
+        ConfigStore::open(&path).unwrap().config().monitor_layout(),
+        MonitorLayout::Table
+    );
+    assert_eq!(
+        ConfigStore::open(&other_path)
+            .unwrap()
+            .config()
+            .monitor_layout(),
+        MonitorLayout::Detailed
+    );
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["monitor_layout"], "table");
+    assert!(saved.get("compact_monitor").is_none());
 
     version_two["compact_monitor"] = json!("true");
     let malformed = serde_json::to_vec(&version_two).unwrap();

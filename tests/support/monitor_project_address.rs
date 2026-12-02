@@ -53,7 +53,7 @@ fn expanded_details_show_and_copy_the_same_encoded_address_in_both_layouts() {
     );
     for compact in [false, true] {
         if compact {
-            h.get_by_label("Compact view").click_accesskit();
+            h.get_by_label("Compact").click_accesskit();
             h.run();
             h.get_by_label("Platform / feature/api").click_accesskit();
             h.run();

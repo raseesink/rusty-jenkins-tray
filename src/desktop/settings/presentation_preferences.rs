@@ -1,11 +1,14 @@
 use super::*;
 impl ControllerSettings {
-    pub(in crate::desktop) fn set_compact_monitor(
+    pub(in crate::desktop) fn set_monitor_layout(
         &mut self,
-        enabled: bool,
+        layout: crate::config::MonitorLayout,
     ) -> Result<(), ConfigError> {
+        if self.configuration().monitor_layout() == layout {
+            return Ok(());
+        }
         self.store.update(|configuration| {
-            configuration.set_compact_monitor(enabled);
+            configuration.set_monitor_layout(layout);
             Ok(())
         })
     }

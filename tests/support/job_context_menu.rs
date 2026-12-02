@@ -17,7 +17,7 @@ fn right_click<State>(h: &mut Harness<'_, State>, pos: egui::Pos2) {
 #[test]
 fn compact_job_context_menu_opens_a_validated_link_without_disclosure() {
     let mut h = navigation_harness();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     let title = h.get_by_label("Platform / API").rect().center();
     assert!(h.query_by_label("Open console").is_none());
@@ -36,7 +36,7 @@ fn keyboard_job_context_menu_confirms_the_observed_build() {
     monitor.borrow_mut().updates.push(running_update(63));
     let ctx = h.ctx.clone();
     h.state_mut().tick(&ctx, 0);
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     h.get_all_by_label("Platform / API").next().unwrap().focus();
     h.run();
@@ -93,11 +93,11 @@ fn open_from_shortcut<State>(h: &mut Harness<'_, State>) {
 #[test]
 fn switching_monitor_layout_dismisses_the_old_job_context_menu() {
     let mut h = navigation_harness();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     open_from_shortcut(&mut h);
     assert_eq!(h.get_all_by_label("Open project").count(), 1);
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Detailed").click_accesskit();
     h.run();
     assert_eq!(h.get_all_by_label("Open project").count(), 1);
 }
@@ -105,7 +105,7 @@ fn switching_monitor_layout_dismisses_the_old_job_context_menu() {
 #[test]
 fn job_context_menu_escape_restores_keyboard_focus_and_filtering_closes_the_owner() {
     let mut h = navigation_harness();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     open_from_shortcut(&mut h);
     h.key_press(egui::Key::ArrowDown);
@@ -136,7 +136,7 @@ fn job_context_menu_does_not_dispatch_in_a_navigation_or_hide_frame() {
                 desktop.action(action, ctx);
             }
         });
-        h.get_by_label("Compact view").click_accesskit();
+        h.get_by_label("Compact").click_accesskit();
         h.run();
         open_from_shortcut(&mut h);
         h.get_by_label("Open console").click_accesskit();
@@ -241,7 +241,7 @@ fn parameterized_build_opens_the_validated_form_from_both_layouts_and_keyboard_m
     assert!(h.query_by_label("Run build").is_none());
     h.get_by_label(PARAMETER_ACTION).click_accesskit();
     h.run();
-    h.get_by_label("Compact view").click_accesskit();
+    h.get_by_label("Compact").click_accesskit();
     h.run();
     open_from_shortcut(&mut h);
     for _ in 0..10 {

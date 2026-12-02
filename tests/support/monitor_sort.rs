@@ -102,7 +102,7 @@ fn date_choices_sort_each_group_and_keep_default_ties_and_missing_dates() {
     assert_rows(&h, &base);
     choose(&mut h, "Default order", "Latest build");
     assert_rows(&h, &[base[2], base[1], base[0], base[3]]);
-    h.get_by_label("Compact view").click();
+    h.get_by_label("Compact").click();
     h.run();
     choose(&mut h, "Latest build", "Latest success");
     assert_rows(
@@ -141,7 +141,7 @@ fn date_choices_sort_each_group_and_keep_default_ties_and_missing_dates() {
 #[test]
 fn compact_sort_shows_the_selected_build_date_and_keeps_keyboard_disclosure() {
     let (mut h, _) = sorted_monitor();
-    h.get_by_label("Compact view").click();
+    h.get_by_label("Compact").click();
     h.run();
     h.get_by_label("Platform / API").focus();
     h.run();

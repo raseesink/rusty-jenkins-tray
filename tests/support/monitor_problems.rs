@@ -78,11 +78,13 @@ fn problems_filter_combines_with_search_and_restores_group_disclosure() {
     h.run();
     h.key_press(egui::Key::Space);
     h.run();
-    for compact in [false, true] {
-        if compact {
-            h.get_by_label("Compact view").click_accesskit();
-            h.run();
+    for layout in ["Detailed", "Compact", "Table"] {
+        if layout == "Table" {
+            h.set_size(egui::vec2(640.0, 680.0)).run();
         }
+        h.get_by_label(layout).click_accesskit();
+        h.run();
+        assert!(h.query_by_label("5 matching jobs").is_some());
         for name in [
             "Platform / API",
             "Test failure",
@@ -90,7 +92,7 @@ fn problems_filter_combines_with_search_and_restores_group_disclosure() {
             "Stale job",
             "Stuck job",
         ] {
-            assert!(h.query_by_label(name).is_some(), "{name}");
+            assert!(h.query_by_label(name).is_some(), "{layout}: {name}");
         }
         for name in [
             "Healthy job",
@@ -106,6 +108,7 @@ fn problems_filter_combines_with_search_and_restores_group_disclosure() {
     h.state_mut().search = "sTaLe".into();
     h.run();
     assert!(h.query_by_label("Stale job").is_some());
+    assert!(h.query_by_label("1 matching job").is_some());
     assert!(h.query_by_label("Platform / API").is_none());
     h.state_mut().search = "healthy".into();
     h.run();
@@ -117,6 +120,7 @@ fn problems_filter_combines_with_search_and_restores_group_disclosure() {
     assert!(h.query_by_label("Stale job").is_none());
     assert!(h.query_by_label("Production CI").is_some());
     assert!(h.query_by_label("Delivery CI").is_some());
+    assert!(h.query_by_label("10 matching jobs").is_some());
     assert_eq!(h.state().report.as_ref(), Some(&accepted.report));
     assert_eq!(h.state().configuration, configuration);
     assert_eq!(h.state().status(), status);

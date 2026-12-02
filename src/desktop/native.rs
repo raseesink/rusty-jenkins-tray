@@ -14,9 +14,9 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicU32, Ordering},
-        mpsc::{Receiver, TryRecvError},
+        mpsc::{self, Receiver, TryRecvError},
     },
     time::{Duration, Instant},
 };
@@ -96,11 +96,22 @@ impl LaunchOptions {
 pub struct WorkerMonitor {
     worker: Worker,
     updates: Receiver<WorkerUpdate>,
+    wake_context: Arc<OnceLock<egui::Context>>,
 }
 impl WorkerMonitor {
     pub fn spawn(configuration: Configuration, source: Box<dyn SnapshotSource>) -> Self {
-        let (worker, updates) = Worker::spawn(configuration, source);
-        Self { worker, updates }
+        let wake_context = Arc::new(OnceLock::<egui::Context>::new());
+        let target = wake_context.clone();
+        let (worker, updates) = Worker::spawn_with_wake(configuration, source, move || {
+            if let Some(ctx) = target.get() {
+                ctx.request_repaint();
+            }
+        });
+        Self {
+            worker,
+            updates,
+            wake_context,
+        }
     }
 }
 impl Monitoring for WorkerMonitor {
@@ -139,6 +150,7 @@ impl Monitoring for WorkerMonitor {
 
 struct NativeTray {
     icon: TrayIcon,
+    actions: Receiver<Action>,
 }
 fn tray_menu(settings_available: bool, preview: bool) -> [(&'static str, &'static str, bool); 7] {
     let (open, quit) = if preview {
@@ -160,6 +172,7 @@ impl NativeTray {
     fn create(
         settings_available: bool,
         preview: bool,
+        ctx: &egui::Context,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let menu = Menu::new();
         for (id, label, enabled) in tray_menu(settings_available, preview) {
@@ -167,15 +180,41 @@ impl NativeTray {
             menu.append(&MenuItem::with_id(id, label, enabled, None))
                 .expect("new menu owns each unique item once");
         }
-        TrayIconBuilder::new()
+        let (actions, menu_events, tray_events) = native_action_channel(ctx);
+        MenuEvent::set_event_handler(Some(menu_events));
+        TrayIconEvent::set_event_handler(Some(tray_events));
+        let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_tooltip("Jenkins: Unknown")
-            .build()
-            .map(|icon| Self { icon })
-            .map_err(Into::into)
+            .build()?;
+        Ok(Self { icon, actions })
     }
 }
+fn native_action_channel(
+    ctx: &egui::Context,
+) -> (
+    Receiver<Action>,
+    impl Fn(MenuEvent) + Send + Sync + 'static,
+    impl Fn(TrayIconEvent) + Send + Sync + 'static,
+) {
+    let (submit, actions) = mpsc::channel();
+    let ctx = ctx.clone();
+    let enqueue = move |action| {
+        if let Some(action) = action
+            && submit.send(action).is_ok()
+        {
+            ctx.request_repaint();
+        }
+    };
+    let enqueue_menu = enqueue.clone();
+    (
+        actions,
+        move |event| enqueue_menu(menu_action(event)),
+        move |event| enqueue(click_action(event)),
+    )
+}
+
 fn menu_action(event: MenuEvent) -> Option<Action> {
     match event.id.as_ref() {
         "open" => Some(Action::Open),
@@ -201,15 +240,7 @@ fn click_action(event: TrayIconEvent) -> Option<Action> {
 }
 impl Tray for NativeTray {
     fn actions(&mut self) -> Vec<Action> {
-        MenuEvent::receiver()
-            .try_iter()
-            .filter_map(menu_action)
-            .chain(
-                TrayIconEvent::receiver()
-                    .try_iter()
-                    .filter_map(click_action),
-            )
-            .collect()
+        self.actions.try_iter().collect()
     }
     fn update(&mut self, update: TrayUpdate<'_>) -> Result<(), DesktopError> {
         install_tray_update(
@@ -316,6 +347,7 @@ impl eframe::App for NativeApp {
             }
         }
         if self.smoke {
+            ctx.request_repaint_after(Duration::from_millis(tray::FRAME_INTERVAL_MS));
             let mut flags = 0;
             if self.desktop.report.is_some() {
                 flags |= 1;
@@ -650,8 +682,10 @@ fn run_with_directory(
         let result = with_runtime_journal(journal.as_mut(), |runtime_journal| {
             launch(
                 native_options,
-                Box::new(move |_| {
-                    NativeTray::create(settings.is_some(), options.preview_tray).map(|tray| {
+                Box::new(move |creation| {
+                    let ctx = &creation.egui_ctx;
+                    let _ = monitor.wake_context.set(ctx.clone());
+                    NativeTray::create(settings.is_some(), options.preview_tray, ctx).map(|tray| {
                         let mut desktop =
                             Desktop::new(configuration, Box::new(monitor), Box::new(tray));
                         desktop.visible = !options.background;
