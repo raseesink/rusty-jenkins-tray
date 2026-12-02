@@ -206,18 +206,29 @@ fn missing_windows_setting_requires_explicit_allow() {
         Ok(Permission::Denied),
         "Windows permission must be read again after initializing"
     );
-    assert_eq!(
-        allow.trace,
-        [
-            "create",
-            "display",
-            "settings",
-            "notifier",
-            "setting",
-            "initialize",
-            "setting",
-        ]
-    );
+    let expected = [
+        "create",
+        "display",
+        "settings",
+        "notifier",
+        "setting",
+        "initialize",
+        "setting",
+    ];
+    assert_eq!(allow.trace, expected);
+
+    for (fail, calls) in [(6, 6), (0, 7)] {
+        let mut allow = Calls {
+            fail,
+            settings: [Err(missing), Err(missing)].into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            backend.permission_with(true, &mut allow),
+            Err(AlertError::Native),
+        );
+        assert_eq!(allow.trace, expected[..calls]);
+    }
 }
 
 #[test]

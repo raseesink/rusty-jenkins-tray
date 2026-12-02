@@ -1,0 +1,11 @@
+# Windows toast permission initialization review
+
+The interactive acceptance run at `81ffbf2f82b346f73623ca654da3c0c9ebb97876` stopped before the first click. Windows 11 Pro 25H2 build 26200.9974 accepted creation of the disposable current-user registration and the notifier, then returned `0x80070490` from `ToastNotifier.Setting`.
+
+A disposable diagnostic reproduced the error with a registry-only identity and with a matching Start shortcut. For both configurations, a silent first submission with its popup suppressed returned success, the next setting query returned Enabled and the diagnostic cleared its owned history. The scratch source and logs are under `target/toast-registration-diagnostic/`.
+
+The [OpenSpec change](../../openspec/changes/windows-toast-activation/proposal.md) was updated at `abd2bd394324402653bf3c2be7e5d7f6d661990d`. The two regression tests first failed with `Err(Native)` in place of Not determined, including the test using a fresh Windows registration. Implementation commit `70fca2571ae9ce7c2b8a0501515bedc3b559184c` passed the same focused Windows suite with 10 passed and the manual click probe ignored.
+
+Explicit Allow now handles the missing setting by submitting one fixed, silent notification with its popup suppressed and no activation handler. History cleanup uses the app identity and a reserved tag and group after the submission attempt. Only the subsequent Windows setting can establish permission. A read-only check on a missing setting reports Not determined and leaves registration and history untouched. The review added checks that a failed initialization stops before requery and that a still-missing setting after initialization returns a redacted native failure. The actual Windows test verifies a fresh identity, a repeatable permission read and empty owned history. [WinRT popup suppression](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotification.suppresspopup) · [WinRT exact history removal](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationhistory.remove)
+
+Formatting, strict all-target and all-feature Clippy, and strict OpenSpec validation passed. Full Windows coverage and the three interactive controls remain pending at this checkpoint.
