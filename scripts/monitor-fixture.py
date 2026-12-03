@@ -143,12 +143,18 @@ def process_metrics(pid):
     return int(rss) * 1024, seconds
 
 
-def window_info(helper, pid):
+def window_info(helper, pid, visible):
     output = subprocess.check_output([helper, str(pid)], text=True)
     windows = json.loads(output)
+    # A background launch can poll with no normal window registered in WindowServer.
+    if not windows and not visible:
+        return {"onscreen": False, "registered": False}
     if len(windows) != 1:
         raise RuntimeError(f"Expected one fixture window for PID {pid}; found {windows}")
-    return windows[0]
+    window = windows[0]
+    if visible and (window["width"] < 640 or window["height"] < 420):
+        raise RuntimeError(f"Fixture window is smaller than the monitor minimum: {window}")
+    return {**window, "registered": True}
 
 
 def run(args, jobs, phase, seconds, visible):
@@ -176,7 +182,7 @@ def run(args, jobs, phase, seconds, visible):
                         )
                     time.sleep(0.1)
                 time.sleep(1)
-                window = window_info(args.window_helper, app.pid)
+                window = window_info(args.window_helper, app.pid, visible)
                 if window["onscreen"] != visible:
                     raise RuntimeError(f"Fixture viewport visibility differs from requested state: {window}")
                 print(f"{key}: sampling for {seconds:g} seconds", flush=True)
@@ -206,7 +212,7 @@ def run(args, jobs, phase, seconds, visible):
                 }
                 samples_path = args.output / f"{key}-samples.json"
                 samples_path.write_text(json.dumps(measurement, indent=2) + "\n")
-                final_window = window_info(args.window_helper, app.pid)
+                final_window = window_info(args.window_helper, app.pid, visible)
                 measurement["final_window"] = final_window
                 measurement["visibility_verified"] = final_window["onscreen"] == visible
                 samples_path.write_text(json.dumps(measurement, indent=2) + "\n")

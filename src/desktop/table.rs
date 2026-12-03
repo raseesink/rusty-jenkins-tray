@@ -278,7 +278,10 @@ impl Table {
             .and_then(|key| rows.iter().position(|row| row.matches(&key)));
         let next_focus = restored.or_else(|| {
             focused.as_ref().and_then(|(owner, index)| {
-                let navigate = interaction.menu.as_ref().is_none_or(|menu| !menu.is_open())
+                let navigate = interaction
+                    .menu
+                    .as_ref()
+                    .is_some_and(|menu| !menu.is_open())
                     && self.detail.is_none();
                 if navigate && let Some(next) = navigation_target(ui, &rows, *index) {
                     Some(next)
@@ -289,21 +292,19 @@ impl Table {
                 }
             })
         });
+        let mut previous_menu_position = self.menu_position.take();
         let menu_row = interaction
             .menu
             .as_ref()
             .and_then(|menu| menu.owner())
             .and_then(|owner| {
                 rows.iter().position(|row| row.matches(owner)).map(|index| {
-                    let moved = self
-                        .menu_position
+                    let moved = previous_menu_position
                         .as_ref()
                         .is_some_and(|(key, prev)| key == owner && *prev != index);
                     (index, moved)
                 })
             });
-        self.menu_position = None;
-
         let origin = ui.next_widget_position();
         let row_width = columns.0.iter().sum();
         let total_height = ROW_HEIGHT * rows.len() as f32;
@@ -361,9 +362,13 @@ impl Table {
                     }
                     if next_focus == Some(index) {
                         response.request_focus();
-                        response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+                        ui.scroll_to_rect_animation(
+                            rect,
+                            None,
+                            egui::style::ScrollAnimation::none(),
+                        );
                     } else if response.gained_focus() {
-                        response.scroll_to_me(None);
+                        ui.scroll_to_rect(rect, None);
                     }
                     if response.has_focus() || next_focus == Some(index) {
                         self.focused = Some(FocusedRow {
@@ -381,22 +386,28 @@ impl Table {
                             )
                         });
                     }
-                    if let Some(menu) = &mut interaction.menu
-                        && (ui.is_rect_visible(rect) || menu_row == Some((index, true)))
-                    {
-                        if next_focus.is_none() && menu_row == Some((index, true)) {
-                            response
-                                .scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-                        }
-                        let destinations = navigation::Destinations::for_job(key, view);
-                        let controls = job_actions::Controls {
-                            desktop,
-                            key,
-                            destinations: destinations.as_ref(),
-                        };
-                        menu.show(&response, &controls, interaction.jobs);
-                        if menu.owner() == Some(key) {
-                            self.menu_position = Some((key.clone(), index));
+                    if let Some(menu) = &mut interaction.menu {
+                        if ui.is_rect_visible(response.rect) {
+                            let destinations = navigation::Destinations::for_job(key, view);
+                            let controls = job_actions::Controls {
+                                desktop,
+                                key,
+                                destinations: destinations.as_ref(),
+                            };
+                            menu.show(&response, &controls, interaction.jobs);
+                            if menu.owner() == Some(key) {
+                                self.menu_position = Some((key.clone(), index));
+                            }
+                        } else if menu_row == Some((index, true)) {
+                            // Reopen at the new anchor after the scroll area reveals it.
+                            ui.scroll_to_rect_animation(
+                                rect,
+                                Some(egui::Align::Center),
+                                egui::style::ScrollAnimation::none(),
+                            );
+                            menu.keep_open_for_frame();
+                            self.menu_position = previous_menu_position.take();
+                            ui.request_repaint();
                         }
                     }
 
@@ -613,17 +624,16 @@ fn show_status(ui: &mut egui::Ui, status: BuildStatus, stale: bool, dark: bool) 
         status_color(status.result, dark),
         tray::result_label(status.result),
     );
-    let activity = match (status.building, status.stuck) {
-        (true, true) => Some("Building · Stuck"),
-        (true, false) => Some("Building"),
-        (false, true) => Some("Stuck"),
-        (false, false) => None,
+    let activity = match (status.building, status.stuck, stale) {
+        (true, _, true) => Some("Building · Stale"),
+        (false, _, true) => Some("Stale"),
+        (true, true, false) => Some("Building · Stuck"),
+        (true, false, false) => Some("Building"),
+        (false, true, false) => Some("Stuck"),
+        (false, false, false) => None,
     };
     if let Some(activity) = activity {
         ui.label(RichText::new(activity).small());
-    }
-    if stale {
-        ui.label(RichText::new("Stale").small());
     }
 }
 

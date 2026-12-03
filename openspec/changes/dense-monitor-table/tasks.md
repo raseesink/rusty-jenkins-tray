@@ -12,5 +12,5 @@
 ## 3. Performance and acceptance
 
 - [x] 3.1 Investigate measured tray repaint or offscreen work and apply justified changes. Verify polling cadence, native tray actions, build animation and notification behavior with the applicable tests.
-- [ ] 3.2 Rerun the release fixture at all three job counts and compare native CPU/RSS, sustained polling, scrolling and sorting with the baseline. Capture light and dark screenshots at regular and narrow sizes.
-- [ ] 3.3 Run the repository verification gates and document macOS and Windows runtime or cross-build results and remaining platform limitations. Complete OpenSpec verification and record the disposition of each requirement.
+- [x] 3.2 Rerun the release fixture at all three job counts and compare native CPU/RSS, sustained polling, scrolling and sorting with the baseline. Capture light and dark screenshots at regular and narrow sizes.
+- [x] 3.3 Run the repository verification gates and document macOS and Windows runtime or cross-build results and remaining platform limitations. Complete OpenSpec verification and record the disposition of each requirement.

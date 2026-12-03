@@ -16,7 +16,7 @@ let fixture = windows.compactMap { window -> [String: Any]? in
           let id = window[kCGWindowNumber as String] as? Int,
           let bounds = window[kCGWindowBounds as String] as? NSDictionary,
           let rect = CGRect(dictionaryRepresentation: bounds),
-          rect.width >= 640 && rect.height >= 420
+          !rect.isEmpty
     else {
         return nil
     }

@@ -157,10 +157,10 @@ fn manage_projects_routes_from_collapsed_and_filtered_groups() {
     harness.run();
     assert!(harness.query_by_label("Platform / API").is_none());
 
-    for endpoint in [primary, BETA] {
+    for (layout, endpoint) in [("Detailed", primary), ("Compact", BETA), ("Table", BETA)] {
         if endpoint == BETA {
             harness.state_mut().search = "beta job".into();
-            harness.get_by_label("Compact").click_accesskit();
+            harness.get_by_label(layout).click_accesskit();
             harness.run();
             assert_eq!(
                 harness

@@ -60,7 +60,7 @@ fn fixture(
 
 #[test]
 fn table_sorts_both_directions_with_stable_ties_and_missing_dates_at_minimum_width() {
-    let (desktop, monitor, report) = fixture(&[
+    let (mut desktop, monitor, mut report) = fixture(&[
         (PRIMARY, "job/a/", "Missing", None),
         (PRIMARY, "job/b/", "Tied first", Some(2000)),
         (PRIMARY, "job/c/", "Tied second", Some(2000)),
@@ -68,6 +68,9 @@ fn table_sorts_both_directions_with_stable_ties_and_missing_dates_at_minimum_wid
         (PRIMARY, "job/e/", "Invalid date", Some(u64::MAX)),
         (SECONDARY, "job/a/", "Newest", Some(3000)),
     ]);
+    report.report.jobs.values_mut().next().unwrap().snapshot = None;
+    monitor.borrow_mut().updates.push(report.clone());
+    desktop.tick(&egui::Context::default(), 0);
     let mut h = Harness::builder()
         .with_size([960.0, 680.0])
         .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
@@ -151,6 +154,7 @@ fn table_sorts_both_directions_with_stable_ties_and_missing_dates_at_minimum_wid
         }
         assert!(h.get_all_by_label("Building · Stuck").next().is_some());
         assert!(h.get_all_by_label("—").next().is_some());
+        assert!(h.get_all_by_label_contains("00:00:02 UTC").next().is_some());
         assert!(h.query_by_label("2 matching jobs").is_some());
     }
     assert_eq!(h.state().report.as_ref(), Some(&report.report));
@@ -202,11 +206,16 @@ fn all_controllers_identifies_duplicate_jobs_and_keeps_actions_on_their_controll
         .as_mut()
         .unwrap()
         .timestamp = Some(9000);
+    report.report.jobs.values_mut().next_back().unwrap().error =
+        Some(rusty_jenkins_tray::polling::PollError::Read(
+            rusty_jenkins_tray::jenkins::ReadError::Transport,
+        ));
     monitor.borrow_mut().updates.push(report);
     let ctx = h.ctx.clone();
     h.state_mut().tick(&ctx, 125);
     h.run();
     assert!(h.get_by_label("Close job details").is_focused());
+    assert!(h.query_by_label("Stale · Read(Transport)").is_some());
     assert!(
         h.query_by_label("https://ci2.example/job/release/")
             .is_some()
@@ -303,11 +312,23 @@ fn focused_table_job_reveals_its_new_position_after_an_observed_refresh() {
 
 #[test]
 fn an_open_table_menu_tracks_the_job_through_a_refresh_and_reorder() {
-    let (desktop, monitor, mut report) = fixture(&[
-        (PRIMARY, "job/a/", "First job", Some(3000)),
-        (PRIMARY, "job/b/", "Second job", Some(2000)),
-    ]);
-    let mut h = Harness::new_ui_state(
+    let names: Vec<_> = (0..24)
+        .map(|job| (format!("job/item-{job:02}/"), format!("Item {job:02}")))
+        .collect();
+    let jobs: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(index, (path, name))| {
+            (
+                PRIMARY,
+                path.as_str(),
+                name.as_str(),
+                Some(50_000 - index as u64 * 1000),
+            )
+        })
+        .collect();
+    let (desktop, monitor, mut report) = fixture(&jobs);
+    let mut h = Harness::builder().with_size([640.0, 420.0]).build_ui_state(
         |ui, (desktop, opened): &mut (Desktop, Vec<String>)| {
             desktop.show(ui);
             ui.ctx().output_mut(|output| {
@@ -325,7 +346,8 @@ fn an_open_table_menu_tracks_the_job_through_a_refresh_and_reorder() {
     );
     h.get_by_label("Last success").click_accesskit();
     h.run();
-    h.get_by_label("First job").focus();
+    assert!(h.query_by_label("Item 23").is_none());
+    h.get_by_label("Item 00").focus();
     h.run();
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
     h.run();
@@ -342,16 +364,83 @@ fn an_open_table_menu_tracks_the_job_through_a_refresh_and_reorder() {
         .last_successful_build
         .as_mut()
         .unwrap()
-        .timestamp = Some(1000);
+        .timestamp = None;
     monitor.borrow_mut().updates.push(report);
     let ctx = h.ctx.clone();
     h.state_mut().0.tick(&ctx, 125);
     h.run();
-    assert!(h.get_by_label("Second job").rect().top() < h.get_by_label("First job").rect().top());
+    assert!(h.get_by_label("Item 23").rect().top() < h.get_by_label("Item 00").rect().top());
     h.get_by_label("Open project").click_accesskit();
     h.run();
-    assert_eq!(h.state().1, ["https://ci.example/job/a/"]);
+    assert_eq!(h.state().1, ["https://ci.example/job/item-00/"]);
     assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn table_title_double_click_uses_the_same_jenkins_destination_as_its_actions() {
+    let (desktop, monitor, _) = fixture(&[(PRIMARY, "job/a/", "Build and test", Some(3000))]);
+    let mut h = navigation_harness_for_desktop(desktop, |_, _| {});
+    h.set_size(egui::vec2(640.0, 420.0)).run();
+    h.get_by_label("Build and test").click();
+    h.run();
+    assert!(h.query_by_label("Close job details").is_some());
+    assert!(h.state().1.is_empty());
+    let title_under_details = h
+        .get_all_by_label("Build and test")
+        .find(|node| node.accesskit_node().data().description() == Some(PRIMARY))
+        .unwrap();
+    title_under_details.click();
+    h.run();
+    assert_eq!(h.state().1, ["https://ci.example/job/a/123/console"]);
+    let report = h.state_mut().0.report.as_mut().unwrap();
+    let (mut key, view) = report.jobs.pop_first().unwrap();
+    key.relative_url = "https://unrelated.example/job/a/".into();
+    report.jobs.insert(key, view);
+    h.run_steps(30);
+    assert!(h.query_by_label("Close job details").is_none());
+    h.get_by_label("Build and test").click();
+    h.run();
+    assert!(
+        h.get_by_label("Open project")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.get_all_by_label("Build and test")
+        .find(|node| node.accesskit_node().data().description() == Some(PRIMARY))
+        .unwrap()
+        .click();
+    h.run();
+    assert_eq!(h.state().1.len(), 1);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
+fn table_keeps_retained_build_and_stale_text_readable_at_minimum_width() {
+    let (desktop, monitor, _) = fixture(&[(PRIMARY, "job/a/", "Build and test", Some(3000))]);
+    let mut h = Harness::builder()
+        .with_size([640.0, 420.0])
+        .build_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    monitor.borrow_mut().fail = true;
+    let ctx = h.ctx.clone();
+    h.state_mut().tick(&ctx, 125);
+    h.run();
+    h.get_by_label("Build and test").focus();
+    h.run();
+
+    assert!(h.query_by_label("Building · Stale").is_some());
+    assert!(h.query_by_label("Stuck").is_none());
+    assert!(h.output().shapes.iter().any(|clip| {
+        matches!(&clip.shape, egui::Shape::Text(text)
+            if text.galley.text() == "Building · Stale"
+                && clip.clip_rect.contains_rect(text.visual_bounding_rect()))
+    }));
+    h.input_mut().focused = false;
+    h.run();
+    h.input_mut().focused = true;
+    h.get_by_label("Build and test").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Stale").is_some());
+    assert!(h.query_by_label("Close job details").is_some());
 }
 
 #[test]
@@ -366,7 +455,7 @@ fn large_card_lists_cull_offscreen_rows_and_keep_the_match_count() {
         .map(|(path, name)| (PRIMARY, path.as_str(), name.as_str(), None))
         .collect();
     for layout in [MonitorLayout::Detailed, MonitorLayout::Compact] {
-        let (mut desktop, monitor, _) = fixture(&jobs);
+        let (mut desktop, monitor, mut report) = fixture(&jobs);
         desktop.configuration.set_monitor_layout(layout);
         let mut h = Harness::builder()
             .with_size([960., 680.])
@@ -374,10 +463,22 @@ fn large_card_lists_cull_offscreen_rows_and_keep_the_match_count() {
         assert!(h.query_by_label("Item 00").is_some());
         assert!(h.query_by_label("Item 59").is_none());
         assert!(h.query_by_label("60 matching jobs").is_some());
+        h.get_by_label("Item 00").focus();
+        h.run();
+        assert!(h.get_by_label("Item 00").is_focused());
         h.state_mut().search = "Item 59".into();
         h.run();
         assert!(h.query_by_label("Item 59").is_some());
         assert!(h.query_by_label("1 matching job").is_some());
+        let (mut key, view) = report.report.jobs.pop_last().unwrap();
+        key.controller = "https://archived.example/".into();
+        report.report.jobs.insert(key, view);
+        monitor.borrow_mut().updates.push(report);
+        let ctx = h.ctx.clone();
+        h.state_mut().tick(&ctx, 125);
+        h.run();
+        assert!(h.query_by_label("0 matching jobs").is_some());
+        assert!(h.query_by_label("Item 59").is_none());
         assert_eq!(monitor.borrow().refreshes, 0);
     }
 }
@@ -392,6 +493,7 @@ fn other_table_headers_activate_and_status_text_retains_independent_cues() {
     let mut jobs = report.report.jobs.values_mut();
     let running = jobs.next().unwrap().snapshot.as_mut().unwrap();
     running.queue_item = None;
+    running.display_name = Some("Release candidate".into());
     let stale = jobs.next().unwrap();
     stale.error = Some(rusty_jenkins_tray::polling::PollError::Read(
         rusty_jenkins_tray::jenkins::ReadError::Transport,
@@ -449,5 +551,13 @@ fn other_table_headers_activate_and_status_text_retains_independent_cues() {
             );
         }
     }
+    h.state_mut()
+        .configuration
+        .set_show_project_display_names(true);
+    h.state_mut().search = "cANDIDATE".into();
+    h.run();
+    assert!(h.query_by_label("Release candidate").is_some());
+    assert!(h.query_by_label("Zeta").is_none());
+    assert!(h.query_by_label("1 matching job").is_some());
     assert_eq!(monitor.borrow().refreshes, 0);
 }

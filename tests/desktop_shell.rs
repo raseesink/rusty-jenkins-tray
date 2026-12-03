@@ -2258,7 +2258,12 @@ fn signed_bundle_has_runtime_identity_and_runs_from_an_unrelated_directory() {
     let executable = restored_app.join("Contents/MacOS/rusty-jenkins-tray");
     let captures = directory.path().join("captures");
     let mut child = Command::new(&executable)
-        .args(["--smoke", "--require-bundle", "--smoke-output"])
+        .args([
+            "--smoke",
+            "--background",
+            "--require-bundle",
+            "--smoke-output",
+        ])
         .arg(&captures)
         .current_dir(directory.path())
         .stdout(Stdio::null())

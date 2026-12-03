@@ -220,6 +220,10 @@ impl Menu {
         self.owner.as_ref()
     }
 
+    pub fn keep_open_for_frame(&mut self) {
+        self.seen = true;
+    }
+
     pub fn show(
         &mut self,
         title: &egui::Response,

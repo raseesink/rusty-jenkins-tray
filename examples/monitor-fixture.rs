@@ -168,7 +168,18 @@ fn timing(desktop: Desktop, count: usize, layout: &str) {
             sorting.push(started.elapsed().as_secs_f64() * 1_000.0);
         }
         harness.run();
-        if layout != "table" {
+        if layout == "table" {
+            let header = harness.get_by_label("Last success");
+            let direction = if index % 2 == 0 {
+                egui::accesskit::SortDirection::Descending
+            } else {
+                egui::accesskit::SortDirection::Ascending
+            };
+            assert_eq!(
+                header.accesskit_node().data().sort_direction(),
+                Some(direction)
+            );
+        } else {
             let selector = harness.get_by_role(egui::accesskit::Role::ComboBox);
             assert_eq!(
                 selector.accesskit_node().value().as_deref(),
@@ -226,7 +237,9 @@ fn capture(desktop: Desktop, path: PathBuf, size: [f32; 2]) {
         "Rusty Jenkins Tray Release Fixture",
         eframe::NativeOptions {
             renderer: rusty_jenkins_tray::desktop::platform_renderer(),
-            viewport: egui::ViewportBuilder::default().with_inner_size(size),
+            viewport: egui::ViewportBuilder::default()
+                .with_inner_size(size)
+                .with_clamp_size_to_monitor_size(false),
             ..Default::default()
         },
         Box::new(move |_| {

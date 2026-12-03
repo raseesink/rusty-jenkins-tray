@@ -183,12 +183,13 @@ impl NativeTray {
         let (actions, menu_events, tray_events) = native_action_channel(ctx);
         MenuEvent::set_event_handler(Some(menu_events));
         TrayIconEvent::set_event_handler(Some(tray_events));
-        let icon = TrayIconBuilder::new()
+        TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_tooltip("Jenkins: Unknown")
-            .build()?;
-        Ok(Self { icon, actions })
+            .build()
+            .map(|icon| Self { icon, actions })
+            .map_err(Into::into)
     }
 }
 fn native_action_channel(

@@ -70,8 +70,10 @@ The independent version-two `delivery` section controls desktop alerts and defau
 
 `automatic_update_checks()` returns whether configured builds should check automatically at startup and hourly. `set_automatic_update_checks(bool)` changes that preference; use ConfigStore for persistence. Version-one and older version-two documents default to true without being rewritten. Version-two saves include the strict boolean `automatic_update_checks`; null, non-booleans and duplicates are rejected. Before downgrading to an older strict executable, remove only this optional field from a backup copy of the settings file. This preference does not configure a release feed or change Jenkins polling.
 
-The monitor's **Compact view** toggle saves `compact_monitor: true` in version
-two. Version one and version two without the field open in the detailed layout.
-Returning to Detailed view removes the optional field. Legacy preference imports
-preserve the current layout. For a downgrade to a version that predates this
-field, switch to Detailed view first or remove the field from a backup copy.
+The monitor saves Compact or Table in the optional version-two `monitor_layout`
+field as `compact` or `table`. Selecting Detailed removes the field. Version-one
+files open in Detailed. Version-two files without `monitor_layout` restore Compact
+if the earlier `compact_monitor` flag is true and Detailed otherwise. An explicit
+`monitor_layout` takes precedence. Legacy preference imports preserve the current
+layout. Before downgrading to a strict reader that predates `monitor_layout`,
+select Detailed or remove the field from a backup copy of the settings file.

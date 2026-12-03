@@ -7,10 +7,11 @@ this does not promise coverage of every writing system. About includes the bundl
 font copyright and SIL Open Font License notice. Font provenance and digests are
 recorded in `assets/fonts/source-sans-3/README.md`.
 
-Each monitor layout shows the raw job result and any build activity in a
-tinted badge. Hover over the badge for build details. Acknowledging a project
-changes its contribution to the tray while the badge continues to show the
-Jenkins result. See the native fixture captures in
+Detailed and Compact show the raw job result and build activity in a tinted
+badge. Hover over the badge for build details. Table lists the raw result and
+building, stuck and stale states in the Status column. Acknowledging a project
+changes its contribution to the tray while the monitor continues to show the
+Jenkins result. See the card layout fixture captures in
 [light](screenshots/monitor-status-badges-light.png) and
 [dark](screenshots/monitor-status-badges-dark.png).
 
@@ -38,30 +39,38 @@ Discovery uses the saved controller identity, not an unsaved URL draft. It share
 
 Settings also offers immediate-save build-activity filters. Accepted events appear in Recent activity, with at most 100 retained for this session. Clearing activity does not replay previously observed builds. These controls record in-app activity; native alerts and sounds remain pending.
 
-The window groups jobs by controller, searches hierarchical names without case sensitivity, offers light/dark themes, and shows raw status, build number and stale errors. Build/project acknowledgement changes effective tray health without overwriting raw rows. Refresh supersedes the accepted worker revision; obsolete results cannot replace current state. Cancel remains cooperative and does not interrupt a blocking read.
+The window groups jobs by controller by default, searches hierarchical names without case sensitivity, and offers light and dark themes. Detailed and Compact show the raw status, build number and stale errors. Refresh supersedes the accepted worker revision so obsolete results cannot replace current state. Cancel remains cooperative between reads.
 
 Select a controller heading with the mouse or keyboard to collapse or expand
-its jobs. Collapsing affects the visible rows in both layouts while monitoring
-and accepted build actions continue. Search shows matching rows regardless of
-disclosure, and clearing the search restores the session's group choices.
+its jobs in any grouped layout. Monitoring and accepted build actions continue.
+Search shows matching rows regardless of disclosure, and clearing the search
+restores the session's group choices.
 
 Enable **Problems only** beside search to show failed, unstable, indeterminate,
-stale, or currently stuck jobs in either layout. Acknowledged failures remain
-visible. Search further narrows the list by name. Clearing both controls
-restores the previous controller disclosure. The filter starts off each
+stale, or currently stuck jobs in any layout. Acknowledged failures remain
+visible. Search further narrows the list by name. The match count includes every
+job that passes the filters, including jobs in collapsed groups. Clearing both
+controls restores the previous controller disclosure. The filter starts off each
 session and background monitoring continues for every selected job.
 [Light preview](screenshots/monitor-problems-light.png) ·
 [Dark preview](screenshots/monitor-problems-dark.png).
 
-Enable **Compact view** beside search to scan more jobs at once. Select a
+Select **Compact** beside search to scan more jobs at once. Select a
 job's title with the mouse or keyboard to show its actions and build details.
 Selecting another title closes the previous job. Build requests and their
 feedback continue when the controls are closed. The layout is saved per settings
 file and restored on launch. If a save fails, the current layout stays active and
-you can retry the toggle. [Light preview](screenshots/compact-monitor-light.png) ·
+you can retry the selection. [Light preview](screenshots/compact-monitor-light.png) ·
 [Dark preview](screenshots/compact-monitor-dark.png).
 
-Use **Sort jobs** to order each controller's visible jobs by latest build,
+Select **Table** to compare jobs and their last build, success and failure dates
+in UTC. Use the mouse or keyboard to activate a column header and activate it again
+to reverse the arrow and sort order. Equal values keep their usual order. Missing
+dates appear last in either direction. Use **All controllers** to sort across
+controllers. Press Up or Down to move between job titles and Enter to open details.
+The headers stay visible as you scroll. [Table fixture and benchmarks](reviews/dense-monitor-performance.md).
+
+In Detailed and Compact, use **Sort jobs** to order each controller's visible jobs by latest build,
 success, or failure. Dated jobs appear newest first, followed by jobs without
 a usable date. Ties keep the default URL order. Compact rows show the chosen
 UTC date. Sorting lasts for the current session and uses the observed report,
@@ -89,7 +98,7 @@ shell displays a single frame. A small amber badge indicates a stuck job.
 A tray update failure brings the window back and disables hiding. Closing
 without a healthy tray quits.
 
-Right-click a job title for its actions in either monitor layout. With a job
+Right-click a job title for its actions in any monitor layout. With a job
 title focused, press the Menu key or Shift+F10, use the arrows to choose an
 action, and press Enter. Escape closes the menu and returns focus to the title.
 The same confirmations apply to build actions from either surface.
@@ -202,7 +211,7 @@ Each job shows last-success and last-failure references with UTC scheduling time
 
 **Build details** also shows the full Jenkins project address used by **Open
 project**. Use **Copy project address** to copy it, including the controller
-context and any encoded folder or branch names. This works in both layouts
+context and any encoded folder or branch names. This works in all layouts
 and remains available when the build observation is missing or stale.
 
 The status row shows estimated time remaining or time over the estimate for an
@@ -243,9 +252,10 @@ Accepted requests show **Abort request accepted for build #N. Check Jenkins for 
 
 ## Cancel an observed queued build
 
-Both monitor layouts show **Queued** for a current queue item, even if a build
-is running or the queue ID is unavailable. The row shows **Possibly stuck** when
-Jenkins marks the item stuck. The row includes the reported queue entry time
+Detailed and Compact rows and Table job details show **Queued** for a current
+queue item, even if a build is running or the queue ID is unavailable. The Table
+Status column also shows **Stuck** when Jenkins reports it. Queue details include
+the reported queue entry time
 in UTC and any readable Jenkins reason as bounded plain text. The monitor
 hides queue cues when the observation is stale, cancelled or retained after
 a worker failure.

@@ -132,6 +132,45 @@ fn compact_view_restores_on_restart_and_failed_save_keeps_disclosure() {
 }
 
 #[test]
+fn attaching_saved_layout_restores_it_without_polling_or_rewriting_an_existing_choice() {
+    use rusty_jenkins_tray::config::MonitorLayout;
+
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first.json");
+    let second = directory.path().join("second.json");
+    let (desktop, monitor, _) = removal_desktop(&first);
+    let mut store = ConfigStore::open(&second).unwrap();
+    store
+        .update(|configuration| {
+            *configuration = desktop.configuration.clone();
+            configuration.set_monitor_layout(MonitorLayout::Compact);
+            Ok(())
+        })
+        .unwrap();
+    let mut h = Harness::new_ui_state(|ui, desktop: &mut Desktop| desktop.show(ui), desktop);
+    let ctx = h.ctx.clone();
+    h.state_mut().settings = Some(ControllerSettings::open(&second).unwrap());
+    h.state_mut().settings_changed(&ctx);
+    h.run();
+    assert!(h.query_by_label("Open project").is_none());
+    assert!(h.query_by_label("Platform / API").is_some());
+
+    store
+        .update(|configuration| {
+            configuration.set_monitor_layout(MonitorLayout::Table);
+            Ok(())
+        })
+        .unwrap();
+    h.state_mut().settings = Some(ControllerSettings::open(&second).unwrap());
+    let saved = std::fs::read(&second).unwrap();
+    h.get_by_label("Table").click_accesskit();
+    h.run();
+    assert!(h.query_by_label("Last build").is_some());
+    assert_eq!(std::fs::read(&second).unwrap(), saved);
+    assert_eq!(monitor.borrow().refreshes, 0);
+}
+
+#[test]
 fn saving_layout_during_a_build_preserves_the_accepted_command() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("settings.json");
