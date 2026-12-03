@@ -2,6 +2,13 @@
 
 The baseline uses production revision `905fc30038ee8c06843372e6461a1a2192b6fd00`. The application binary was built with Rust 1.99.1 and `cargo build --release --locked --bin rusty-jenkins-tray`. The native host was arm64 macOS 26.7.3 (25G342) using the production Glow renderer.
 
+## Findings
+
+- **Visible CPU.** In the matched macOS run with 1,000 jobs, the baseline Detailed view used 43.71% of one core and the reviewed Table view used 1.27%. Median resident memory fell from 136.69 MiB to 123.69 MiB.
+- **Hidden operation.** During a 305-second run with 1,000 jobs, Table completed 20 polls and used 2.70% of one core, compared with 3.02% for baseline Detailed. Neither follow-up layout showed sustained memory growth.
+- **Interaction latency.** At 1,000 jobs, baseline Detailed took 19.76 ms to scroll and 25.01 ms to sort at the median. Reviewed Table took 0.17 ms and 0.27 ms, respectively. These timings cover CPU work before native GPU presentation.
+- **Platform verification.** The macOS run passed the native smoke checks and strict coverage gate. The Windows cross-build passed checking, Clippy, and linking. Native Windows performance remains unmeasured.
+
 ## Reproduce the baseline
 
 ```sh
@@ -42,9 +49,9 @@ WindowServer checks the owned process's nonempty normal windows at the start and
 | 250 | 2.80% | 112.22 (112.22–112.23) | 10.06% | 122.42 (122.23–122.42) |
 | 1,000 | 3.10% | 122.58 (122.52–122.59) | 25.42% | 146.62 (146.11–146.69) |
 
-Each interval included two complete polls. [Raw native samples and stack profiles](../../target/dense-monitor-baseline-macos/)
+Each interval included two complete polls.
 
-The sustained hidden 1,000-job run completed 20 polls in 305 seconds and used 3.02% CPU. RSS started at 121.05 MiB and ended at 121.25 MiB, which was also the peak. The first- and last-minute medians were 121.06 and 121.25 MiB. [Sustained samples](../../target/dense-monitor-baseline-macos/1000-sustained-samples.json)
+The sustained hidden 1,000-job run completed 20 polls in 305 seconds and used 3.02% CPU. RSS started at 121.05 MiB and ended at 121.25 MiB, which was also the peak. The first- and last-minute medians were 121.06 and 121.25 MiB.
 
 The visible 1,000-job profile samples the scroll-area job widget path in `Desktop::show`, including row construction and text layout. The card loop constructs every expanded matching row on every pass, including rows outside the viewport. The hidden app still requests repaints every 125 ms and derives its tray summary from every job each tick. The baseline points to viewport rendering for large visible lists and to repaint scheduling and tray summary work for hidden windows. Worker and tray action delivery currently depend on the desktop loop draining their receivers, which constrains changes to the repaint cadence.
 
@@ -61,17 +68,9 @@ Durations are in milliseconds. Each cell shows the median and the nearest-rank 9
 | Compact | 250 | 1.78 / 1.80 | 3.69 / 3.74 |
 | Compact | 1,000 | 7.14 / 7.30 | 15.82 / 16.85 |
 
-[Raw timing data](../../target/dense-monitor-baseline-evidence/)
+## Baseline fixture screenshot
 
-## Baseline fixture screenshots
-
-| Layout | Jobs | Theme | Viewport |
-| --- | ---: | --- | --- |
-| Detailed | 50 | Light | [960 × 680](../../target/dense-monitor-baseline-evidence/light/50.png) |
-| Detailed | 250 | Light | [960 × 680](../../target/dense-monitor-baseline-evidence/light/250.png) |
-| Detailed | 1,000 | Light | [960 × 680](../screenshots/monitor-detailed-baseline-light.png), [640 × 420](../../target/dense-monitor-baseline-evidence/light/1000-narrow.png) |
-| Detailed | 1,000 | Dark | [960 × 680](../../target/dense-monitor-baseline-evidence/dark/1000.png), [640 × 420](../../target/dense-monitor-baseline-evidence/dark/1000-narrow.png) |
-| Compact | 1,000 | Light | [960 × 680](../../target/dense-monitor-baseline-evidence/compact/1000.png) |
+The Detailed layout at 1,000 jobs uses the light theme and a 960 × 680 viewport. [Baseline screenshot](../screenshots/monitor-detailed-baseline-light.png)
 
 Detailed opens at the same top rows in all three fixtures. Before this change, the layout shows no total match count.
 
@@ -79,7 +78,7 @@ Native process and renderer verification for this baseline ran on Apple Silicon 
 
 ## macOS release after the change
 
-The production runs used the optimized `b07c2c5` app with the same compiler, macOS version and Glow renderer as the baseline. Its SHA-256 was `e44ed997aa97102aab351df4264889ebbe81010859176883014a8e1d81344637`. Both layouts used the 30-second samples at each job count, with two completed polls per sample. WindowServer reported an 864 × 642 foreground window in the current session, versus 960 × 712 in the original baseline. The background process completed its polls without a registered nonempty normal window. [Detailed measurements](../../target/dense-monitor-after-detailed-macos-final/), [Table measurements](../../target/dense-monitor-after-table-macos-final/)
+The production runs used the optimized `b07c2c5` app with the same compiler, macOS version and Glow renderer as the baseline. Its SHA-256 was `e44ed997aa97102aab351df4264889ebbe81010859176883014a8e1d81344637`. Both layouts used the 30-second samples at each job count, with two completed polls per sample. WindowServer reported an 864 × 642 foreground window in the current session, versus 960 × 712 in the original baseline. The background process completed its polls without a registered nonempty normal window.
 
 | Layout | Jobs | Hidden CPU | Hidden RSS median (range), MiB | Visible CPU | Visible RSS median (range), MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -96,13 +95,13 @@ The production runs used the optimized `b07c2c5` app with the same compiler, mac
 | Detailed | 20 completed polls | 2.77% | 114.16 → 114.33 (114.39) | 114.25 → 114.33 |
 | Table | 20 completed polls | 2.70% | 114.59 → 113.70 (114.81) | 114.73 → 113.70 |
 
-Neither 305-second follow-up showed sustained RSS growth. Between polls, the desktop now wakes immediately for worker and native tray events, checks the remaining background services every 500 ms when idle, and aligns build animation to its 125 ms frame boundaries. Tray status and tooltip recompute when report or acknowledgement state changes. The Detailed and Compact layouts measure cards near the viewport and reserve space for offscreen cards. Table uses fixed-height viewport rows. The short 1,000-job visible stack sample went from 36 samples in `Desktop::show` to one in the Detailed follow-up.
+Between polls, the desktop now wakes immediately for worker and native tray events, checks the remaining background services every 500 ms when idle, and aligns build animation to its 125 ms frame boundaries. Tray status and tooltip recompute when report or acknowledgement state changes. The Detailed and Compact layouts measure cards near the viewport and reserve space for offscreen cards. Table uses fixed-height viewport rows. The short 1,000-job visible stack sample went from 36 samples in `Desktop::show` to one in the Detailed follow-up.
 
-A same-session 1,000-job check used the original baseline binary (SHA-256 `376d57eda16b707ed7e6daa7eb2b4ad5e18c8d3d37193ecb728d564f104b7ca2`) and the reviewed release (SHA-256 `b83a4ea64f40d000d1d538790869c1f12308c5f3c7de9fa236f7cd8222fb269e`). Both windows were 864 × 642 and both 30-second samples included two polls. Baseline Detailed used 43.71% CPU and 136.69 MiB median RSS. Reviewed Table used 1.27% CPU and 123.69 MiB median RSS. The original longer matrix and this control used different desktop sessions, so the baseline CPU varied between runs. [Matched baseline](../../target/dense-monitor-matching-baseline-macos/), [Reviewed Table](../../target/dense-monitor-reviewed-table-macos/)
+A same-session 1,000-job check used the original baseline binary (SHA-256 `376d57eda16b707ed7e6daa7eb2b4ad5e18c8d3d37193ecb728d564f104b7ca2`) and the reviewed release (SHA-256 `b83a4ea64f40d000d1d538790869c1f12308c5f3c7de9fa236f7cd8222fb269e`). Both windows were 864 × 642 and both 30-second samples included two polls. The original longer matrix and this control used different desktop sessions, so the baseline CPU varied between runs.
 
 ## Interaction timings after review
 
-Durations are median / p95 in milliseconds. Review keeps an open action menu attached while the moved row scrolls back into view. Keyboard focus reveals the entire row, including its date and status text. The 1,000-job Detailed scroll and sort medians fell from 19.76 and 25.01 ms to 0.19 and 0.23 ms. Table took 0.17 and 0.27 ms. [Raw timing data](../../target/dense-monitor-after-evidence/)
+Durations are median / p95 in milliseconds. Review keeps an open action menu attached while the moved row scrolls back into view. Keyboard focus reveals the entire row, including its date and status text.
 
 | Layout | Jobs | Scroll median / p95 | Sort median / p95 |
 | --- | ---: | ---: | ---: |
@@ -127,9 +126,9 @@ All captures show the 1,000-job release fixture at its default grouped scope. Al
 
 ## Platform verification
 
-- Apple Silicon macOS passed formatting, strict Clippy, the full ordinary suite, four disposable native credential tests, and the unchanged strict coverage gate. The final coverage run passed 722 ordinary tests and six opt-in desktop and alert tests. Production coverage reached 12,680/12,680 lines, 1,345/1,345 functions and 19,407/19,407 regions. The desktop tests exercise foreground and background launch, tray animation across all 16 frames, duplicate activation, and signed bundle launch and visibility. The alert tests query the signed bundle's permission and play a generated silent WAV. Policy tests cover notification filtering and delivery after polls. [Coverage log](../../target/dense-monitor-cycle3-coverage-recheck.log), [Native credential log](../../target/dense-monitor-cycle3-native-credentials.log)
-- The old signed-preview verifier required a normal-sized hidden window to be registered. The exact baseline also failed that check in the current desktop session. The verifier now requires an operative WindowServer listing and rejects any nonempty normal onscreen window owned by the preview. The preview process must stay alive and leave its directory untouched throughout the 21-second probe. The signed artifact also passes a background smoke that reveals, renders, hides and reopens its window. [Baseline preview check](../../target/dense-monitor-baseline-hidden-probe/result.log), [Final native smoke](../../target/dense-monitor-cycle3-coverage-recheck.log)
-- Windows x64 passed locked all-target/all-feature checking and strict Clippy for `x86_64-pc-windows-gnullvm`. The cross-link produced an x86-64 PE32+ GUI application. An interactive Windows desktop was unavailable, so Windows renderer, native tray, Windows benchmarks and Windows credential/notification behavior remain unverified for this change. The release measurements and captures above are macOS arm64. [Windows check](../../target/dense-monitor-cycle3-windows-check.log), [Windows link](../../target/dense-monitor-cycle3-windows-link.log)
+- Apple Silicon macOS passed formatting, strict Clippy, the full ordinary suite, four disposable native credential tests, and the unchanged strict coverage gate. The final coverage run passed 722 ordinary tests and six opt-in desktop and alert tests. Production coverage reached 12,680/12,680 lines, 1,345/1,345 functions and 19,407/19,407 regions. The desktop tests exercise foreground and background launch, tray animation across all 16 frames, duplicate activation, and signed bundle launch and visibility. The alert tests query the signed bundle's permission and play a generated silent WAV. Policy tests cover notification filtering and delivery after polls.
+- The old signed-preview verifier required a normal-sized hidden window to be registered. The exact baseline also failed that check in the current desktop session. The verifier now requires an operative WindowServer listing and rejects any nonempty normal onscreen window owned by the preview. The preview process must stay alive and leave its directory untouched throughout the 21-second probe. The signed artifact also passes a background smoke that reveals, renders, hides and reopens its window.
+- Windows x64 passed locked all-target/all-feature checking and strict Clippy for `x86_64-pc-windows-gnullvm`. The cross-link produced an x86-64 PE32+ GUI application. An interactive Windows desktop was unavailable, so Windows renderer, native tray, Windows benchmarks and Windows credential/notification behavior remain unverified for this change. The release measurements and captures above are macOS arm64.
 
 ## OpenSpec requirement checks
 
